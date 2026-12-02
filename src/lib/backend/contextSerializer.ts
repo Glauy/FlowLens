@@ -52,6 +52,10 @@ export function serializeWorkflowSnapshot(
       .filter((_, idx) => conn?.inputs.has(idx))
       .map(inp => inp.name);
 
+    const unconnectedInputs = (node.inputs || [])
+      .filter((_, idx) => !conn?.inputs.has(idx))
+      .map(inp => inp.name);
+
     const connectedOutputs = (node.outputs || [])
       .filter((_, idx) => conn?.outputs.has(idx))
       .map(out => out.name);
@@ -70,6 +74,7 @@ export function serializeWorkflowSnapshot(
       type: node.type,
       ...(node.title && node.title !== node.type ? { title: node.title } : {}),
       connectedInputs,
+      ...(unconnectedInputs.length > 0 ? { unconnectedInputs } : {}),
       connectedOutputs,
       summaryParams
     };

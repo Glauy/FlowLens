@@ -24,17 +24,54 @@ import { BindAssetModal } from './BindAssetModal';
 import { AgentCopilotDrawer } from '../AgentCopilot/AgentCopilotDrawer';
 import { useComfySimulation } from '../../hooks/useComfySimulation';
 import { useWorkflowOrganizer } from '../../hooks/useWorkflowOrganizer';
-import { useProductAgent } from '../../hooks/useProductAgent';
+import { FocusNodesOptions, useProductAgent } from '../../hooks/useProductAgent';
 
 interface ReaderViewProps {
   workflowId: string;
   onBack: () => void;
-  onOpenWorkflow?: (workflowId: string) => void;
+  onOpenWorkflow?: (workflowId: string, focusNodeIds?: string[]) => void;
+  initialFocusNodeIds?: string[] | null;
+  onConsumeInitialFocus?: () => void;
 }
 
-export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOpenWorkflow }) => {
+export interface CanvasControlParamEdit {
+  nodeId: string;
+  widgetIndex: number;
+  value: string | number;
+}
+
+function buildRawWithControlEdits(
+  baseRaw: ComfyWorkflowRaw,
+  edits: CanvasControlParamEdit[]
+): ComfyWorkflowRaw {
+  const cloned = JSON.parse(JSON.stringify(baseRaw)) as ComfyWorkflowRaw;
+  if (edits.length === 0) return cloned;
+
+  const nodeMap = new Map<string, ComfyNode>();
+  for (const node of cloned.nodes || []) {
+    nodeMap.set(String(node.id), node);
+  }
+
+  for (const edit of edits) {
+    const targetNode = nodeMap.get(String(edit.nodeId));
+    if (!targetNode) continue;
+    if (Array.isArray(targetNode.widgets_values)) {
+      targetNode.widgets_values[edit.widgetIndex] = edit.value;
+    }
+  }
+  return cloned;
+}
+
+export const ReaderView: React.FC<ReaderViewProps> = ({
+  workflowId,
+  onBack,
+  onOpenWorkflow,
+  initialFocusNodeIds,
+  onConsumeInitialFocus
+}) => {
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null);
   const [raw, setRaw] = useState<ComfyWorkflowRaw | null>(null);
+  const [lastControlEditUndoRaw, setLastControlEditUndoRaw] = useState<ComfyWorkflowRaw | null>(null);
 
   // Dock Panel State (Zero-overlay, defaults to closed for immersion)
   const [isSheetOpen, setIsSheetOpen] = useState(false);
@@ -66,11 +103,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
   // Decoupled Headless ComfyUI Simulation Hook
   const sim = useComfySimulation(raw);
 
-  // Agent Copilot Drawer & Focus Nodes Request
+  // Agent Copilot Drawer & Focus Nodes / Spotlight State
   const [isAgentOpen, setIsAgentOpen] = useState(false);
+  const [spotlightNodeIds, setSpotlightNodeIds] = useState<string[] | null>(null);
   const [focusNodesRequest, setFocusNodesRequest] = useState<{
     nodeIds: string[];
     seq: number;
+    fitGroup?: boolean;
+    spotlight?: boolean;
   } | null>(null);
 
   const handleRefreshActiveWorkflow = useCallback(async () => {
@@ -88,24 +128,132 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
     setAssets(wfAssets);
   }, [workflowId]);
 
-  const handleFocusCanvasNodes = useCallback((nodeIds: string[]) => {
-    setFocusNodesRequest(prev => ({
-      nodeIds,
-      seq: (prev?.seq || 0) + 1
-    }));
-  }, []);
+  const handleFocusCanvasNodes = useCallback(
+    (nodeIds: string[], options?: FocusNodesOptions) => {
+      if (options?.spotlight) {
+        setSpotlightNodeIds(nodeIds);
+      } else if (options?.spotlight === false) {
+        setSpotlightNodeIds(null);
+      }
+      setFocusNodesRequest(prev => ({
+        nodeIds,
+        seq: (prev?.seq || 0) + 1,
+        fitGroup: options?.fitGroup,
+        spotlight: options?.spotlight
+      }));
+    },
+    []
+  );
+
+  const handlePatchWorkflowRaw = useCallback(
+    (patchedRaw: ComfyWorkflowRaw, highlightNodeIds?: string[]) => {
+      setRaw(patchedRaw);
+      organizer.mergePositionsForPatchedRaw(patchedRaw);
+      void handleRefreshActiveWorkflow();
+      if (highlightNodeIds && highlightNodeIds.length > 0) {
+        window.setTimeout(() => {
+          handleFocusCanvasNodes(highlightNodeIds, {
+            fitGroup: highlightNodeIds.length > 1,
+            spotlight: true
+          });
+        }, 80);
+      }
+    },
+    [handleFocusCanvasNodes, handleRefreshActiveWorkflow, organizer.mergePositionsForPatchedRaw]
+  );
+
+  const handleApplyControlEdits = useCallback(
+    async (edits: CanvasControlParamEdit[]) => {
+      if (!raw || !workflow || edits.length === 0) return;
+      const previousRaw = JSON.parse(JSON.stringify(raw)) as ComfyWorkflowRaw;
+      const patchedRaw = buildRawWithControlEdits(raw, edits);
+      const { extractMetadata } = await import('../../lib/parser');
+      const { meta, modelInfo } = extractMetadata(patchedRaw);
+      const nextRawJson = JSON.stringify(patchedRaw, null, 2);
+
+      await StorageService.saveWorkflow({
+        ...workflow,
+        rawJson: nextRawJson,
+        nodeCount: patchedRaw.nodes.length,
+        linkCount: patchedRaw.links.length,
+        modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
+        extractedMeta: meta,
+        updatedAt: Date.now()
+      });
+
+      setLastControlEditUndoRaw(previousRaw);
+      const touchedIds = Array.from(new Set(edits.map(e => String(e.nodeId))));
+      handlePatchWorkflowRaw(patchedRaw, touchedIds);
+    },
+    [handlePatchWorkflowRaw, raw, workflow]
+  );
+
+  const handleUndoControlEdits = useCallback(async () => {
+    if (!lastControlEditUndoRaw || !workflow) return;
+    const { extractMetadata } = await import('../../lib/parser');
+    const { meta, modelInfo } = extractMetadata(lastControlEditUndoRaw);
+    const prevRawJson = JSON.stringify(lastControlEditUndoRaw, null, 2);
+
+    await StorageService.saveWorkflow({
+      ...workflow,
+      rawJson: prevRawJson,
+      nodeCount: lastControlEditUndoRaw.nodes.length,
+      linkCount: lastControlEditUndoRaw.links.length,
+      modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
+      extractedMeta: meta,
+      updatedAt: Date.now()
+    });
+
+    handlePatchWorkflowRaw(lastControlEditUndoRaw);
+    setLastControlEditUndoRaw(null);
+  }, [handlePatchWorkflowRaw, lastControlEditUndoRaw, workflow]);
+
+  const handleExportControlJson = useCallback(
+    async (edits: CanvasControlParamEdit[], mode: 'copy' | 'download') => {
+      if (!raw || !workflow) return;
+      const patchedRaw = buildRawWithControlEdits(raw, edits);
+      const jsonStr = JSON.stringify(patchedRaw, null, 2);
+      if (mode === 'copy') {
+        await navigator.clipboard.writeText(jsonStr);
+        return;
+      }
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${workflow.name.replace(/[^a-zA-Z0-9_\u4e00-\u9fa5]/g, '_')}_tuned_comfy.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
+    [raw, workflow]
+  );
+
+  const selectedNodesArray = Array.from(selectedNodeIds);
+  const selectedNodesSummary = (() => {
+    if (selectedNodesArray.length === 0) return null;
+    if (selectedNodesArray.length === 1) {
+      const node = raw?.nodes.find(n => String(n.id) === selectedNodesArray[0]);
+      return `已选中节点：#${selectedNodesArray[0]} ${node?.title || node?.type || ''}`.trim();
+    }
+    return `已选中 ${selectedNodesArray.length} 个画布节点 (#${selectedNodesArray.slice(0, 3).join(', #')}${selectedNodesArray.length > 3 ? '...' : ''})`;
+  })();
 
   const agent = useProductAgent({
     activeView: 'canvas',
     activeWorkflow: workflow,
     activeRaw: raw,
-    onOpenWorkflow: id => {
-      onOpenWorkflow?.(id);
+    selectedNodeIds: selectedNodesArray,
+    onOpenWorkflow: (id, focusIds) => {
+      onOpenWorkflow?.(id, focusIds);
     },
     onApplyCanvasGroups: assignments => {
       organizer.executeCommand({ type: 'ASSIGN_GROUPS', assignments });
     },
+    onUndoCanvasGroups: () => {
+      organizer.undo();
+    },
     onFocusCanvasNodes: handleFocusCanvasNodes,
+    onPatchWorkflowRaw: handlePatchWorkflowRaw,
     onRefreshActiveWorkflow: handleRefreshActiveWorkflow
   });
 
@@ -169,6 +317,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
         parsedRaw = { nodes: [], links: [] };
       }
       setRaw(parsedRaw);
+      setLastControlEditUndoRaw(null);
       organizer.hydrateLayout(parsedRaw, savedLayout);
     }
 
@@ -178,6 +327,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
       isMounted = false;
     };
   }, [workflowId, organizer.hydrateLayout]);
+
+  // Apply cross-workflow landing spotlight when navigated with focusNodeIds
+  useEffect(() => {
+    if (!raw || !initialFocusNodeIds || initialFocusNodeIds.length === 0) return;
+    const validIds = initialFocusNodeIds.filter(id =>
+      raw.nodes.some(n => String(n.id) === String(id))
+    );
+    const timer = window.setTimeout(() => {
+      if (validIds.length > 0) {
+        handleFocusCanvasNodes(validIds, {
+          fitGroup: validIds.length > 1,
+          spotlight: true
+        });
+      }
+      onConsumeInitialFocus?.();
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [raw, initialFocusNodeIds, handleFocusCanvasNodes, onConsumeInitialFocus]);
 
   // Single click: Selection & Highlight (keeps inspecting node in sync)
   const handleSelectNode = (nId: string | null) => {
@@ -438,6 +605,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
             onSimToggleAutoPan={sim.toggleAutoPan}
             onSimClose={sim.close}
             focusNodesRequest={focusNodesRequest}
+            spotlightNodeIds={spotlightNodeIds}
+            onClearSpotlight={() => setSpotlightNodeIds(null)}
           />
         </div>
 
@@ -479,21 +648,36 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOp
         {/* Docked Product Agent Copilot Drawer */}
         <AgentCopilotDrawer
           isOpen={isAgentOpen}
-          onClose={() => setIsAgentOpen(false)}
+          onClose={() => {
+            setIsAgentOpen(false);
+            setSpotlightNodeIds(null);
+          }}
           scopeLabel={`当前画布：${workflow.name} (${workflow.nodeCount} 节点)`}
           scopeMode="canvas"
+          selectedNodesSummary={selectedNodesSummary}
           profiles={agent.profiles}
           activeProfileId={agent.activeProfileId}
           onSelectProfile={agent.setActiveProfileId}
+          executionMode={agent.executionMode}
+          onChangeExecutionMode={agent.setExecutionMode}
           messages={agent.messages}
           isStreaming={agent.isStreaming}
           onSendMessage={agent.sendMessage}
           onAbort={agent.abortCurrentTask}
-          onClear={agent.clearMessages}
+          onClear={() => {
+            agent.clearMessages();
+            setSpotlightNodeIds(null);
+          }}
           onApplyAction={agent.applyProposalAction}
           onApplyAllActions={agent.applyAllProposals}
-          onOpenWorkflow={id => onOpenWorkflow?.(id)}
+          onUndoAction={agent.undoProposalAction}
+          onOpenWorkflow={(id, focusIds) => onOpenWorkflow?.(id, focusIds)}
           onFocusNodes={handleFocusCanvasNodes}
+          onClearSpotlight={() => setSpotlightNodeIds(null)}
+          onApplyControlEdits={handleApplyControlEdits}
+          onUndoControlEdits={handleUndoControlEdits}
+          canUndoControlEdits={Boolean(lastControlEditUndoRaw)}
+          onExportControlJson={handleExportControlJson}
         />
 
         {/* Dedicated Bind Asset to Node & Parameter Modal */}

@@ -48,6 +48,7 @@ export interface WorkflowOrganizerController {
   redo: () => void;
   triggerFitToView: () => void;
   executeCommand: (cmd: WorkflowOrganizeCommand) => void;
+  mergePositionsForPatchedRaw: (patchedRaw: ComfyWorkflowRaw) => void;
 }
 
 export function useWorkflowOrganizer(
@@ -406,6 +407,48 @@ export function useWorkflowOrganizer(
     [applyLayout, applyAutoGroupOrganize, applyGroupAssignments, resetOriginal]
   );
 
+  const mergePositionsForPatchedRaw = useCallback(
+    (patchedRaw: ComfyWorkflowRaw) => {
+      const nextPositions: Record<string, { x: number; y: number }> = {};
+      for (const n of patchedRaw.nodes || []) {
+        const id = String(n.id);
+        if (nodePositions[id]) {
+          nextPositions[id] = nodePositions[id];
+        } else if (Array.isArray(n.pos)) {
+          nextPositions[id] = { x: Math.round(n.pos[0] || 0), y: Math.round(n.pos[1] || 0) };
+        } else {
+          nextPositions[id] = { x: 0, y: 0 };
+        }
+      }
+      setNodePositions(nextPositions);
+      pushHistory({
+        nodePositions: nextPositions,
+        groupPositions,
+        organizedGroups,
+        layoutType: currentLayout
+      });
+      persistLayout(
+        nextPositions,
+        groupPositions,
+        organizedGroups,
+        currentLayout,
+        currentDirection,
+        viewport,
+        true
+      );
+    },
+    [
+      nodePositions,
+      groupPositions,
+      organizedGroups,
+      currentLayout,
+      currentDirection,
+      viewport,
+      pushHistory,
+      persistLayout
+    ]
+  );
+
   return {
     currentLayout,
     currentDirection,
@@ -425,6 +468,7 @@ export function useWorkflowOrganizer(
     undo,
     redo,
     triggerFitToView,
-    executeCommand
+    executeCommand,
+    mergePositionsForPatchedRaw
   };
 }

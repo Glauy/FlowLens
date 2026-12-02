@@ -13,12 +13,20 @@ import { SemanticGroupAssignment } from '../workflowOrganizer/organizerTypes';
 
 export type WorkflowAssistTaskType =
   | 'product_command'
+  | 'guided_tour'
+  | 'extract_controls'
+  | 'preflight_audit'
+  | 'compare_workflows'
+  | 'modify_workflow'
+  | 'match_workflow'
   | 'semantic_group'
   | 'explain_workflow'
   | 'diagnose_graph'
   | 'suggest_metadata'
   | 'create_workflow'
-  | 'link_asset';
+  | 'link_asset'
+  | 'inspect_selection'
+  | 'audit_library';
 
 export interface BackendAgentProfile {
   /** Opaque profile identifier managed by Python backend (e.g. "opencode-product-copilot") */
@@ -36,11 +44,9 @@ export interface CompactNodeSnapshot {
   id: string;
   type: string;
   title?: string;
-  /** Connected input slot names */
   connectedInputs: string[];
-  /** Connected output slot names */
+  unconnectedInputs?: string[];
   connectedOutputs: string[];
-  /** Truncated key widget parameters (filenames, numbers, short prompt excerpts) */
   summaryParams: (string | number | boolean)[];
 }
 
@@ -80,6 +86,7 @@ export interface CompactWorkflowRef {
   isFavorite: boolean;
   tags: string[];
   linkedAssetIds: string[];
+  hasCustomNote?: boolean;
   inputNodes?: { id: string; type: string; title?: string }[];
 }
 
@@ -102,14 +109,180 @@ export interface WorkflowAssistRequest {
   requestId: string;
   workflowId?: string;
   taskType: WorkflowAssistTaskType;
-  /** Optional Python-managed agent profile ID for runtime switching */
   profileId?: string;
+  selectedNodeIds?: string[];
   snapshot?: WorkflowGraphSnapshot;
   workspaceCatalog?: WorkspaceCatalogSummary;
   userIntent?: string;
 }
 
+export interface AgentPlanStep {
+  id: string;
+  title: string;
+  status: 'pending' | 'running' | 'completed' | 'skipped';
+  detail?: string;
+}
+
+/* ============================================================================
+ * Structured Product-Native Agent Artifacts
+ * ============================================================================ */
+
+export interface WorkflowTourChapter {
+  id: string;
+  order: number;
+  title: string;
+  stageLabel: string;
+  summary: string;
+  signalFlow: string;
+  nodeIds: string[];
+  keyKnobs: {
+    nodeId: string;
+    nodeTitle: string;
+    paramLabel: string;
+    value: string;
+  }[];
+}
+
+export interface ModelDependencyItem {
+  role: string;
+  fileName: string;
+  precision?: string;
+  nodeId: string;
+}
+
+export interface WorkflowControlKnob {
+  id: string;
+  category: 'prompt' | 'sampler' | 'resolution' | 'model' | 'input';
+  categoryLabel: string;
+  nodeId: string;
+  nodeTitle: string;
+  paramLabel: string;
+  currentValue: string;
+  /** Exact slot in node.widgets_values for live AI-App form editing */
+  widgetIndex?: number;
+  valueType?: 'text' | 'number' | 'select';
+  editableValue?: string | number;
+  options?: string[];
+}
+
+export interface PreflightDiagnostic {
+  id: string;
+  severity: 'critical' | 'warning' | 'ok';
+  title: string;
+  detail: string;
+  suggestion?: string;
+  nodeIds: string[];
+}
+
+export interface WorkflowDiffRow {
+  dimension: string;
+  leftValue: string;
+  rightValue: string;
+  changed: boolean;
+}
+
+export interface LibraryHealthEntry {
+  workflowId: string;
+  workflowName: string;
+  modelInfo: string;
+  nodeCount: number;
+  hasNote: boolean;
+  linkedAssetCount: number;
+  inputSlotCount: number;
+  recommendedAssetName?: string;
+}
+
+export interface WorkflowTaskMatchCandidate {
+  workflowId: string;
+  workflowName: string;
+  modelInfo: string;
+  nodeCount: number;
+  scoreReason: string;
+  recommendedAsset?: {
+    id: string;
+    name: string;
+    type: AssetType;
+  };
+  targetNodeId?: string;
+  targetNodeTitle?: string;
+  controlNodeIds: string[];
+}
+
+export type AgentRichArtifact =
+  | {
+      kind: 'guided_tour';
+      workflowId: string;
+      workflowName: string;
+      chapters: WorkflowTourChapter[];
+    }
+  | {
+      kind: 'control_surface';
+      workflowId: string;
+      workflowName: string;
+      modelFamily: string;
+      estimatedVramTier: string;
+      dependencies: ModelDependencyItem[];
+      knobs: WorkflowControlKnob[];
+    }
+  | {
+      kind: 'preflight_audit';
+      workflowId: string;
+      workflowName: string;
+      modelFamily: string;
+      quantization?: string;
+      estimatedVramTier: string;
+      diagnostics: PreflightDiagnostic[];
+      dependencies: ModelDependencyItem[];
+    }
+  | {
+      kind: 'workflow_diff';
+      leftWorkflow: {
+        id: string;
+        name: string;
+        modelInfo: string;
+        nodeCount: number;
+        linkCount: number;
+      };
+      rightWorkflow: {
+        id: string;
+        name: string;
+        modelInfo: string;
+        nodeCount: number;
+        linkCount: number;
+      };
+      rows: WorkflowDiffRow[];
+      addedNodeTypes: string[];
+      removedNodeTypes: string[];
+      verdict: string;
+    }
+  | {
+      kind: 'library_health';
+      totalWorkflows: number;
+      totalAssets: number;
+      missingNoteCount: number;
+      unlinkedWorkflowCount: number;
+      entries: LibraryHealthEntry[];
+    }
+  | {
+      kind: 'task_match';
+      intentSummary: string;
+      candidates: WorkflowTaskMatchCandidate[];
+    };
+
+/* ============================================================================
+ * Reversible State Mutation Proposals
+ * ============================================================================ */
+
 export type WorkflowProposalAction =
+  | {
+      type: 'MODIFY_WORKFLOW_GRAPH';
+      workflowId: string;
+      workflowName: string;
+      summaryTitle: string;
+      operationsSummary: string[];
+      patchedRaw: ComfyWorkflowRaw;
+      highlightedNodeIds: string[];
+    }
   | {
       type: 'ASSIGN_GROUPS';
       workflowId?: string;
@@ -121,6 +294,8 @@ export type WorkflowProposalAction =
       workflowId?: string;
       nodeIds: string[];
       reason?: string;
+      fitGroup?: boolean;
+      spotlight?: boolean;
     }
   | {
       type: 'SUGGEST_TAGS';
@@ -162,6 +337,7 @@ export type WorkflowProposalAction =
       workflowId: string;
       workflowName: string;
       reason?: string;
+      focusNodeIds?: string[];
     };
 
 export type BackendAssistStage =
@@ -173,8 +349,16 @@ export type BackendAssistStage =
 
 export type BackendStreamEvent =
   | { event: 'stage'; stage: BackendAssistStage; message?: string }
+  | { event: 'plan'; steps: AgentPlanStep[] }
+  | {
+      event: 'plan_step_update';
+      stepId: string;
+      status: AgentPlanStep['status'];
+      detail?: string;
+    }
   | { event: 'tool_call'; toolName: string; detail: string }
   | { event: 'delta_text'; text: string }
+  | { event: 'artifact'; artifact: AgentRichArtifact }
   | { event: 'proposal'; actions: WorkflowProposalAction[]; summary?: string }
   | { event: 'error'; code: string; message: string }
   | { event: 'done'; requestId: string };

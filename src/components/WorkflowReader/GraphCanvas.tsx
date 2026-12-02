@@ -87,7 +87,14 @@ interface GraphCanvasProps {
   onSimChangeSpeed?: (speed: any) => void;
   onSimToggleAutoPan?: () => void;
   onSimClose?: () => void;
-  focusNodesRequest?: { nodeIds: string[]; seq: number } | null;
+  focusNodesRequest?: {
+    nodeIds: string[];
+    seq: number;
+    fitGroup?: boolean;
+    spotlight?: boolean;
+  } | null;
+  spotlightNodeIds?: string[] | null;
+  onClearSpotlight?: () => void;
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
@@ -130,7 +137,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onSimChangeSpeed,
   onSimToggleAutoPan,
   onSimClose,
-  focusNodesRequest
+  focusNodesRequest,
+  spotlightNodeIds = null,
+  onClearSpotlight
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -255,6 +264,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   // Lookup map of connected slot indices per node from raw.links
   const connectedPortsMap = useMemo(() => buildConnectedPortsMap(raw), [raw]);
+
+  // Agent Guided Walkthrough / Audit Subgraph Spotlight Set
+  const spotlightSet = useMemo(
+    () => new Set((spotlightNodeIds || []).map(String)),
+    [spotlightNodeIds]
+  );
 
   // Canvas Display Preferences (Settings Popover)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -435,7 +450,46 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     [nodeMap, nodePositions, viewport.zoom, onUpdateViewport, getNodeSize]
   );
 
-  // External node focus request (e.g. from Agent Copilot FOCUS_NODES proposal)
+  // Frame multiple nodes' bounding box smoothly inside the viewport
+  const fitNodesToView = useCallback(
+    (nodeIds: string[]) => {
+      if (!containerRef.current || nodeIds.length === 0) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+
+      nodeIds.forEach(id => {
+        const node = nodeMap.get(id);
+        if (!node) return;
+        const pos = nodePositions[id] || { x: 0, y: 0 };
+        const [w, h] = getNodeSize(node);
+        minX = Math.min(minX, pos.x);
+        minY = Math.min(minY, pos.y);
+        maxX = Math.max(maxX, pos.x + w);
+        maxY = Math.max(maxY, pos.y + h);
+      });
+
+      if (minX === Infinity) return;
+      const padX = 220;
+      const padY = 180;
+      const spanW = Math.max(260, maxX - minX + padX);
+      const spanH = Math.max(180, maxY - minY + padY);
+      const zoom = Math.min(Math.max(Math.min(rect.width / spanW, rect.height / spanH), 0.35), 1.05);
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+
+      onUpdateViewport({
+        x: Math.round(rect.width / 2 - centerX * zoom),
+        y: Math.round(rect.height / 2 - centerY * zoom),
+        zoom
+      });
+    },
+    [nodeMap, nodePositions, getNodeSize, onUpdateViewport]
+  );
+
+  // External node focus request (e.g. from Agent Guided Tour, Control Surface, or Audit)
   useEffect(() => {
     if (!focusNodesRequest || focusNodesRequest.nodeIds.length === 0) return;
     const targetIds = focusNodesRequest.nodeIds.filter(id => nodeMap.has(id));
@@ -443,10 +497,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     if (targetIds.length === 1) {
       onSelectNode(targetIds[0]);
+      panToNode(targetIds[0]);
     } else {
       onSelectMultipleNodes(new Set(targetIds));
+      if (focusNodesRequest.fitGroup !== false) {
+        fitNodesToView(targetIds);
+      } else {
+        panToNode(targetIds[0]);
+      }
     }
-    panToNode(targetIds[0]);
     setFinderHighlightNodeId(targetIds[0]);
   }, [focusNodesRequest]);
 
@@ -594,7 +653,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         return;
       }
 
-      // Escape closes settings popover first, otherwise deselects nodes
+      // Escape closes settings popover first, otherwise clears spotlight & deselects nodes
       if (e.key === 'Escape') {
         if (isSettingsOpen) {
           setIsSettingsOpen(false);
@@ -604,6 +663,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           cancelWireTooltipClose();
           setWireTooltip(null);
           setHoveredLinkId(null);
+        }
+        if (spotlightSet.size > 0) {
+          onClearSpotlight?.();
         }
         onSelectNode(null);
         return;
@@ -817,6 +879,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         setIsPanning(false);
         if (!canvasClickTracker.current.moved) {
           onSelectNode(null);
+          if (spotlightSet.size > 0) {
+            onClearSpotlight?.();
+          }
         }
       }
       if (isDraggingNode) {
@@ -970,6 +1035,25 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         onDistributeVertical={() => handleDistribute('vertical')}
       />
 
+      {/* Agent Spotlight Active HUD Bar */}
+      {spotlightSet.size > 0 && (
+        <div
+          data-canvas-overlay="true"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-3 py-1.5 rounded-md bg-surface-popover border border-primary-border shadow-popover text-xs select-none"
+        >
+          <span className="text-text-strong font-medium">
+            画布聚光聚焦中 · <span className="font-mono tabular-nums text-primary-text">{spotlightSet.size}</span> 个阶段节点
+          </span>
+          <button
+            type="button"
+            onClick={() => onClearSpotlight?.()}
+            className="px-2 py-0.5 rounded-sm bg-surface-sunken hover:bg-state-hover border border-border-base text-[11px] text-text-muted hover:text-text-strong cursor-pointer transition-colors"
+          >
+            退出聚焦 (Esc)
+          </button>
+        </div>
+      )}
+
       {/* Transform Container */}
       <div
         className="absolute origin-top-left will-change-transform"
@@ -1091,16 +1175,33 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   ? 'animate-wire-stream-slow'
                   : 'animate-wire-stream-normal';
 
+              const touchesSpotlight =
+                spotlightSet.size > 0 &&
+                (spotlightSet.has(String(originId)) || spotlightSet.has(String(targetId)));
+              const insideSpotlight =
+                spotlightSet.size > 0 &&
+                spotlightSet.has(String(originId)) &&
+                spotlightSet.has(String(targetId));
+
               const isDimmedLink =
                 !isHovered &&
-                ((selectedNodeId &&
-                  canvasSettings.focusMode &&
-                  !canvasSettings.focusOnlyActiveEdges &&
-                  !isLinkActive) ||
-                (isSimulating && !isLinkActive));
+                (spotlightSet.size > 0
+                  ? !touchesSpotlight
+                  : (selectedNodeId &&
+                      canvasSettings.focusMode &&
+                      !canvasSettings.focusOnlyActiveEdges &&
+                      !isLinkActive) ||
+                    (isSimulating && !isLinkActive));
+
+              const linkOpacity =
+                isDimmedLink
+                  ? 0.12
+                  : spotlightSet.size > 0 && !insideSpotlight
+                    ? 0.55
+                    : 1;
 
               return (
-                <g key={lId} opacity={isDimmedLink ? 0.14 : 1}>
+                <g key={lId} opacity={linkOpacity}>
                   {/* Layer 0: Dark cable backing - provides depth and separates cables from background grid */}
                   <path
                     d={pathD}
@@ -1239,12 +1340,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           const isUpstream = upstreamNodeIds.has(idStr);
           const isDownstream = downstreamNodeIds.has(idStr);
 
-          // Focus dimming: Dim nodes not part of upstream/downstream/selected when a node is picked
-          const isDimmed = Boolean(
-            selectedNodeId &&
-              canvasSettings.focusMode &&
-              !relevantNodeIds.has(idStr)
-          );
+          // Focus dimming: Agent Spotlight takes precedence when active, otherwise Focus Mode dims non-branch nodes
+          const isDimmed =
+            spotlightSet.size > 0
+              ? !spotlightSet.has(idStr)
+              : Boolean(
+                  selectedNodeId &&
+                    canvasSettings.focusMode &&
+                    !relevantNodeIds.has(idStr)
+                );
 
           const isSimActive = activeSimNodeIds?.has(idStr);
           const isSimCompleted = completedSimNodeIds?.has(idStr);

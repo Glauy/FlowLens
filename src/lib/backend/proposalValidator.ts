@@ -5,7 +5,7 @@
 
 import { ComfyWorkflowRaw } from '../../types/workflow';
 import { SemanticGroupAssignment } from '../workflowOrganizer/organizerTypes';
-import { WorkflowProposalAction } from './protocol';
+import { AgentRichArtifact, WorkflowProposalAction } from './protocol';
 
 const ALLOWED_CSS_COLOR_TOKENS = new Set([
   'var(--color-primary-text)',
@@ -63,6 +63,51 @@ export function sanitizeGroupAssignments(
 }
 
 /**
+ * Sanitizes read-only interactive artifacts so node ID references strictly match real graph nodes.
+ */
+export function sanitizeRichArtifact(
+  raw: ComfyWorkflowRaw | null,
+  artifact: AgentRichArtifact
+): AgentRichArtifact {
+  if (!raw) return artifact;
+  const validNodeIds = new Set((raw.nodes || []).map(n => String(n.id)));
+
+  switch (artifact.kind) {
+    case 'guided_tour':
+      return {
+        ...artifact,
+        chapters: artifact.chapters
+          .map(ch => ({
+            ...ch,
+            nodeIds: ch.nodeIds.map(String).filter(id => validNodeIds.has(id)),
+            keyKnobs: ch.keyKnobs.filter(k => validNodeIds.has(String(k.nodeId)))
+          }))
+          .filter(ch => ch.nodeIds.length > 0)
+      };
+
+    case 'control_surface':
+      return {
+        ...artifact,
+        dependencies: artifact.dependencies.filter(d => validNodeIds.has(String(d.nodeId))),
+        knobs: artifact.knobs.filter(k => validNodeIds.has(String(k.nodeId)))
+      };
+
+    case 'preflight_audit':
+      return {
+        ...artifact,
+        dependencies: artifact.dependencies.filter(d => validNodeIds.has(String(d.nodeId))),
+        diagnostics: artifact.diagnostics.map(d => ({
+          ...d,
+          nodeIds: d.nodeIds.map(String).filter(id => validNodeIds.has(id))
+        }))
+      };
+
+    default:
+      return artifact;
+  }
+}
+
+/**
  * Validates and sanitizes all proposal actions returned by Python Backend before Web state mutation.
  * When `raw` is omitted (e.g., library-wide context), node-level canvas checks skip gracefully.
  */
@@ -107,7 +152,9 @@ export function validateAndSanitizeProposal(
             type: 'FOCUS_NODES',
             workflowId: action.workflowId,
             nodeIds: Array.from(new Set(cleanIds)),
-            reason: action.reason
+            reason: action.reason,
+            fitGroup: action.fitGroup,
+            spotlight: action.spotlight
           });
         }
         break;
@@ -140,6 +187,26 @@ export function validateAndSanitizeProposal(
             mode: action.mode || 'append',
             markdown: action.markdown.trim()
           });
+        }
+        break;
+      }
+
+      case 'MODIFY_WORKFLOW_GRAPH': {
+        if (
+          action.workflowId &&
+          action.patchedRaw &&
+          Array.isArray(action.patchedRaw.nodes) &&
+          action.patchedRaw.nodes.length > 0
+        ) {
+          const validPatchedIds = new Set(action.patchedRaw.nodes.map(n => String(n.id)));
+          validActions.push({
+            ...action,
+            highlightedNodeIds: (action.highlightedNodeIds || [])
+              .map(String)
+              .filter(id => validPatchedIds.has(id))
+          });
+        } else {
+          warnings.push('Ignored malformed MODIFY_WORKFLOW_GRAPH proposal');
         }
         break;
       }

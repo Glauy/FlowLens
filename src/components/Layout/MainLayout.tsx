@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 interface MainLayoutProps {
-  onOpenWorkflow: (workflowId: string) => void;
+  onOpenWorkflow: (workflowId: string, focusNodeIds?: string[]) => void;
 }
 
 export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
@@ -270,6 +270,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
             profiles={agent.profiles}
             activeProfileId={agent.activeProfileId}
             onSelectProfile={agent.setActiveProfileId}
+            executionMode={agent.executionMode}
+            onChangeExecutionMode={agent.setExecutionMode}
             messages={agent.messages}
             isStreaming={agent.isStreaming}
             onSendMessage={agent.sendMessage}
@@ -277,6 +279,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
             onClear={agent.clearMessages}
             onApplyAction={agent.applyProposalAction}
             onApplyAllActions={agent.applyAllProposals}
+            onUndoAction={agent.undoProposalAction}
             onOpenWorkflow={onOpenWorkflow}
           />
         </div>

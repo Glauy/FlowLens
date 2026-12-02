@@ -15,6 +15,7 @@ export default function App() {
     }
     return null;
   });
+  const [pendingFocusNodeIds, setPendingFocusNodeIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -30,12 +31,14 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const handleOpenWorkflow = (id: string) => {
+  const handleOpenWorkflow = (id: string, focusNodeIds?: string[]) => {
+    setPendingFocusNodeIds(focusNodeIds && focusNodeIds.length > 0 ? focusNodeIds : null);
     window.location.hash = `#/workflow/${id}`;
     setActiveWorkflowId(id);
   };
 
   const handleBackToLibrary = () => {
+    setPendingFocusNodeIds(null);
     window.location.hash = '#/workflows';
     setActiveWorkflowId(null);
   };
@@ -46,6 +49,8 @@ export default function App() {
         workflowId={activeWorkflowId}
         onBack={handleBackToLibrary}
         onOpenWorkflow={handleOpenWorkflow}
+        initialFocusNodeIds={pendingFocusNodeIds}
+        onConsumeInitialFocus={() => setPendingFocusNodeIds(null)}
       />
     );
   }
