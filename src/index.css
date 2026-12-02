@@ -1,51 +1,5 @@
 @import "tailwindcss";
-
-@layer base {
-  body {
-    background-color: #0e0f12;
-    color: #f4f4f5;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-  }
-
-  /* Custom minimal dark scrollbars */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: #27272a;
-    border-radius: 9999px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: #3f3f46;
-  }
-}
-
-/* ComfyUI High-End Wire Energy & Photon Pulse Animations */
-@keyframes linkStreamFlow {
-  from {
-    stroke-dashoffset: 260;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.animate-wire-stream-normal {
-  animation: linkStreamFlow 2.8s linear infinite;
-}
-
-.animate-wire-stream-fast {
-  animation: linkStreamFlow 1.4s linear infinite;
-}
-
-.animate-wire-stream-slow {
-  animation: linkStreamFlow 4.5s linear infinite;
-}
-
+@import "./styles/primitives.css";
+@import "./styles/tokens.css";
+@import "./styles/theme.css";
+@import "./styles/base.css";

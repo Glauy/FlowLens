@@ -13,13 +13,13 @@ import {
   Download,
   Database
 } from 'lucide-react';
-import { parseComfyUIWorkflow } from '../../services/parser';
-import { StorageService } from '../../services/storage';
+import { parseComfyUIWorkflow } from '../../lib/parser';
+import { StorageService } from '../../lib/storage';
 import { WorkflowRecord } from '../../types/workflow';
 
 interface ImportModalProps {
   existingWorkflows: WorkflowRecord[];
-  onImportSuccess: () => void;
+  onImportSuccess: (importedId?: string) => void;
   onClose: () => void;
 }
 
@@ -32,19 +32,20 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [jsonText, setJsonText] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [resultMessage, setResultMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
+  const [resultMessage, setResultMessage] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
 
   const existingFingerprints = new Set(existingWorkflows.map(w => w.fingerprint));
 
-  // Process JSON content
   const processWorkflowString = async (content: string, fileName?: string) => {
     try {
       const { raw, record, suggestedTags } = parseComfyUIWorkflow(content, fileName);
 
-      // Check duplicate
       const isDuplicate = existingFingerprints.has(record.fingerprint);
       if (isDuplicate) {
         setResultMessage({
@@ -53,10 +54,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         });
       }
 
-      // Save workflow
       await StorageService.saveWorkflow(record);
 
-      // Save initial smart layout
       await StorageService.saveWorkflowLayout({
         workflowId: record.id,
         layoutType: 'smart',
@@ -67,13 +66,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         updatedAt: Date.now()
       });
 
-      // Save default note
       await StorageService.saveWorkflowNote(
         record.id,
-        `### 📥 工作流导入备忘\n\n- 来源: ${record.source || '本地导入'}\n- 包含节点数: ${raw.nodes.length}\n- 识别模型: ${record.modelInfo}\n\n在此记录您的第一印象与使用心得...`
+        `### 工作流导入备忘\n\n- 来源: ${record.source || '本地导入'}\n- 包含节点数: ${raw.nodes.length}\n- 识别模型: ${record.modelInfo}\n\n在此记录您的第一印象与使用心得...`
       );
 
-      // Apply suggested auto-detected tags
       const allCats = await StorageService.getAllCategories();
       const allTags = await StorageService.getAllTags();
       const tagsToLink: { tagId: string; isAutoDetected: boolean }[] = [];
@@ -101,18 +98,18 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       });
 
       setTimeout(() => {
-        onImportSuccess();
+        onImportSuccess(record.id);
         onClose();
-      }, 1200);
-    } catch (err: any) {
+      }, 800);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '文件解析错误';
       setResultMessage({
         type: 'error',
-        text: '导入失败: ' + (err.message || '文件解析错误')
+        text: '导入失败: ' + msg
       });
     }
   };
 
-  // Handle file select
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setIsProcessing(true);
@@ -123,14 +120,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       try {
         const text = await file.text();
         await processWorkflowString(text, file.name);
-      } catch (e: any) {
-        setResultMessage({ type: 'error', text: '读取文件出错: ' + e.message });
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : '未知错误';
+        setResultMessage({ type: 'error', text: '读取文件出错: ' + msg });
       }
     }
     setIsProcessing(false);
   };
 
-  // Full backup export
   const handleFullBackupExport = async () => {
     try {
       const backupJson = await StorageService.exportFullBackup();
@@ -141,54 +138,66 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       a.download = `FlowLens_Full_Backup_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (err: any) {
-      alert('导出备份失败: ' + err.message);
+      setResultMessage({ type: 'success', text: '全量备份文件已生成并开始下载。' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '未知错误';
+      setResultMessage({ type: 'error', text: '导出备份失败: ' + msg });
     }
   };
 
-  // Full backup import
   const handleFullBackupImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
     try {
       const text = await e.target.files[0].text();
       const res = await StorageService.importFullBackup(text);
-      alert(`全量备份恢复成功！共恢复 ${res.importedCount} 个工作流及关联数据。`);
-      onImportSuccess();
-      onClose();
-    } catch (err: any) {
-      alert('恢复备份失败，请检查文件是否为有效的 FlowLens 备份包: ' + err.message);
+      setResultMessage({
+        type: 'success',
+        text: `全量备份恢复成功！共恢复 ${res.importedCount} 个工作流及关联数据。`
+      });
+      setTimeout(() => {
+        onImportSuccess();
+        onClose();
+      }, 900);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '文件格式无效';
+      setResultMessage({
+        type: 'error',
+        text: '恢复备份失败，请检查文件是否为有效的 FlowLens 备份包: ' + msg
+      });
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-zinc-200"
+        className="w-full max-w-xl bg-surface-dialog border border-border-base rounded-lg shadow-dialog overflow-hidden flex flex-col text-text-base"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+        <div className="p-4 border-b border-border-subtle bg-surface-sidebar flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Upload className="w-4 h-4 text-cyan-400" />
-            <h3 className="text-sm font-bold text-white">收录 ComfyUI 工作流</h3>
+            <Upload className="w-4 h-4 text-primary-text" />
+            <h3 className="text-sm font-bold text-text-strong">收录 ComfyUI 工作流</h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className="p-1 hover:bg-state-hover rounded-sm text-text-muted hover:text-text-strong transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-zinc-800 text-xs font-medium">
+        <div className="flex border-b border-border-subtle bg-surface-card text-xs font-medium">
           <button
             onClick={() => setActiveTab('upload')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
-              activeTab === 'upload' ? 'border-cyan-400 text-cyan-400 bg-zinc-900/60' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+              activeTab === 'upload'
+                ? 'border-primary-base text-primary-text bg-surface-sunken/50'
+                : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <FileCode className="w-3.5 h-3.5" />
@@ -197,8 +206,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
           <button
             onClick={() => setActiveTab('paste')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
-              activeTab === 'paste' ? 'border-cyan-400 text-cyan-400 bg-zinc-900/60' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+              activeTab === 'paste'
+                ? 'border-primary-base text-primary-text bg-surface-sunken/50'
+                : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
@@ -207,8 +218,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
           <button
             onClick={() => setActiveTab('backup')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer ${
-              activeTab === 'backup' ? 'border-purple-400 text-purple-400 bg-zinc-900/60' : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+              activeTab === 'backup'
+                ? 'border-primary-base text-primary-text bg-surface-sunken/50'
+                : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <Database className="w-3.5 h-3.5" />
@@ -232,17 +245,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   handleFiles(e.dataTransfer.files);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
+                className={`border-2 border-dashed rounded-lg p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
                   isDragging
-                    ? 'border-cyan-400 bg-cyan-950/20'
-                    : 'border-zinc-800 hover:border-zinc-700 bg-zinc-900/40'
+                    ? 'border-primary-border bg-primary-soft'
+                    : 'border-border-strong hover:border-primary-border bg-surface-sunken'
                 }`}
               >
-                <Upload className="w-8 h-8 text-cyan-400 mb-3 animate-bounce" />
-                <div className="text-sm font-semibold text-white">
+                <Upload className="w-8 h-8 text-primary-text mb-3" />
+                <div className="text-sm font-semibold text-text-strong">
                   点击选择或拖拽 ComfyUI 工作流 JSON 到此处
                 </div>
-                <div className="text-xs text-zinc-400 mt-1 max-w-sm">
+                <div className="text-xs text-text-muted mt-1 max-w-sm">
                   支持标准 Web UI 导出的工作流 JSON 及 API Prompt 格式
                 </div>
                 <input
@@ -264,12 +277,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 onChange={e => setJsonText(e.target.value)}
                 placeholder="直接粘贴 ComfyUI 工作流的原始 JSON 代码..."
                 rows={9}
-                className="w-full bg-zinc-900 border border-zinc-800 focus:border-cyan-500 rounded-xl p-3 text-xs text-zinc-200 font-mono outline-none resize-none leading-relaxed"
+                className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-md p-3 text-xs text-text-base font-mono outline-none resize-none leading-relaxed"
               />
               <button
                 disabled={!jsonText.trim() || isProcessing}
                 onClick={() => processWorkflowString(jsonText)}
-                className="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                className="w-full py-2.5 bg-primary-base hover:bg-primary-hover disabled:bg-surface-sunken disabled:text-text-subtle text-text-on-primary rounded-md text-xs font-semibold transition-colors cursor-pointer"
               >
                 {isProcessing ? '正在解析工作流...' : '解析并收录'}
               </button>
@@ -278,28 +291,28 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
           {activeTab === 'backup' && (
             <div className="space-y-4">
-              <div className="p-4 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-2">
-                <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Download className="w-4 h-4 text-purple-400" />
+              <div className="p-4 bg-surface-card border border-border-base rounded-md space-y-2">
+                <div className="text-xs font-semibold text-text-strong flex items-center gap-1.5">
+                  <Download className="w-4 h-4 text-primary-text" />
                   <span>导出 FlowLens 完整数据库</span>
                 </div>
-                <p className="text-xs text-zinc-400 leading-relaxed">
+                <p className="text-xs text-text-muted leading-relaxed">
                   将所有工作流、多维标签、个人整理布局、使用心得笔记与关联素材打包备份为单文件。
                 </p>
                 <button
                   onClick={handleFullBackupExport}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                  className="px-4 py-2 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-md text-xs font-medium transition-colors cursor-pointer"
                 >
                   立即下载全量备份 (.json)
                 </button>
               </div>
 
-              <div className="p-4 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-2">
-                <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                  <Database className="w-4 h-4 text-emerald-400" />
+              <div className="p-4 bg-surface-card border border-border-base rounded-md space-y-2">
+                <div className="text-xs font-semibold text-text-strong flex items-center gap-1.5">
+                  <Database className="w-4 h-4 text-text-muted" />
                   <span>恢复数据库备份</span>
                 </div>
-                <p className="text-xs text-zinc-400 leading-relaxed">
+                <p className="text-xs text-text-muted leading-relaxed">
                   选择之前导出的 FlowLens 备份文件进行一键还原。
                 </p>
                 <input
@@ -311,7 +324,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 />
                 <button
                   onClick={() => backupInputRef.current?.click()}
-                  className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                  className="px-4 py-2 bg-surface-sunken hover:bg-state-hover border border-border-base text-text-base rounded-md text-xs font-medium transition-colors cursor-pointer"
                 >
                   选择备份文件还原
                 </button>
@@ -319,15 +332,14 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             </div>
           )}
 
-          {/* Feedback Result Message */}
           {resultMessage && (
             <div
-              className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
+              className={`p-3 rounded-md text-xs flex items-center gap-2 border ${
                 resultMessage.type === 'success'
-                  ? 'bg-emerald-950/60 border border-emerald-800/60 text-emerald-300'
+                  ? 'bg-status-success-soft border-status-success-border text-status-success-text'
                   : resultMessage.type === 'warning'
-                  ? 'bg-amber-950/60 border border-amber-800/60 text-amber-300'
-                  : 'bg-red-950/60 border border-red-800/60 text-red-300'
+                  ? 'bg-status-warning-soft border-status-warning-border text-status-warning-text'
+                  : 'bg-status-danger-soft border-status-danger-border text-status-danger-text'
               }`}
             >
               {resultMessage.type === 'success' ? (

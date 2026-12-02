@@ -1,0 +1,125 @@
+/* ==========================================================================
+   BASE LAYER (Global Typography, Optical Compensation, Scrollbars, Motion)
+   ========================================================================== */
+
+@layer base {
+  html {
+    color-scheme: dark;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  html[data-mode="light"] {
+    color-scheme: light;
+  }
+
+  html[data-mode="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-surface-canvas);
+    color: var(--color-text-base);
+    font-family: var(--font-sans);
+    line-height: 1.6;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Accessible keyboard focus ring across interactive controls */
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: var(--focus-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* Native form options match current popover surface */
+  option,
+  optgroup {
+    background-color: var(--color-surface-popover);
+    color: var(--color-text-base);
+  }
+
+  /* Custom minimal scrollbars aligned with border tokens */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border-base);
+    border-radius: var(--radius-full);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-border-strong);
+  }
+}
+
+/* Material-Representative Theme Swatch Chips (used in Appearance Switcher) */
+.theme-swatch-porcelain-slate {
+  background: linear-gradient(135deg, #f0f4f7 0%, #f0f4f7 52%, #2c5954 52%, #2c5954 100%);
+}
+html[data-mode="dark"] .theme-swatch-porcelain-slate {
+  background: linear-gradient(135deg, #0c0f12 0%, #0c0f12 52%, #3e6b66 52%, #3e6b66 100%);
+}
+
+.theme-swatch-ivory-press {
+  background: linear-gradient(135deg, #f6f2ea 0%, #f6f2ea 52%, #1f3a5f 52%, #1f3a5f 100%);
+}
+html[data-mode="dark"] .theme-swatch-ivory-press {
+  background: linear-gradient(135deg, #13100c 0%, #13100c 52%, #2f5587 52%, #2f5587 100%);
+}
+
+.theme-swatch-greige-atelier {
+  background: linear-gradient(135deg, #f3ede9 0%, #f3ede9 52%, #5a2b35 52%, #5a2b35 100%);
+}
+html[data-mode="dark"] .theme-swatch-greige-atelier {
+  background: linear-gradient(135deg, #120f0c 0%, #120f0c 52%, #8a4453 52%, #8a4453 100%);
+}
+
+/* ComfyUI Wire Energy & Photon Pulse Animations */
+@keyframes linkStreamFlow {
+  from {
+    stroke-dashoffset: 260;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-wire-stream-normal {
+  animation: linkStreamFlow 2.8s linear infinite;
+}
+
+.animate-wire-stream-fast {
+  animation: linkStreamFlow 1.4s linear infinite;
+}
+
+.animate-wire-stream-slow {
+  animation: linkStreamFlow 4.5s linear infinite;
+}
+
+/* Respect user motion preferences across transitions & wire streams */
+@media (prefers-reduced-motion: reduce) {
+  .animate-wire-stream-normal,
+  .animate-wire-stream-fast,
+  .animate-wire-stream-slow {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

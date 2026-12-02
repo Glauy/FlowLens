@@ -1,0 +1,144 @@
+/* ==========================================================================
+   SEMANTIC TOKENS LAYER (Canonical Design System Contract)
+   --------------------------------------------------------------------------
+   Naming: category.role.state (kebab-case; 'base' instead of 'default').
+   All UI components consume ONLY these semantic roles via Tailwind utilities
+   or CSS custom properties.
+
+   Cross-theme & mode invariants: Typography, Spacing, Radii, Motion.
+   ========================================================================== */
+
+:root {
+  /* --- Surfaces (Orthogonal Depth Ladder) --- */
+  --color-surface-sunken: var(--_surface-sunken);
+  --color-surface-canvas: var(--_surface-canvas);
+  --color-surface-sidebar: var(--_surface-sidebar);
+  --color-surface-card: var(--_surface-card);
+  --color-surface-popover: var(--_surface-popover);
+  --color-surface-dialog: var(--_surface-dialog);
+  --color-surface-media: var(--_media-backdrop);
+
+  /* --- Modal & Media Scrims (Never use as UI surface) --- */
+  --color-scrim: var(--_scrim-modal);
+  --color-media-scrim: var(--_scrim-media);
+
+  /* --- Text Hierarchy --- */
+  --color-text-strong: var(--_text-strong);
+  --color-text-base: var(--_text-base);
+  --color-text-muted: var(--_text-muted);
+  --color-text-subtle: var(--_text-subtle);
+  --color-text-on-primary: var(--_brand-on);
+  --color-text-on-status: var(--_green-on);
+  --color-text-on-danger: var(--_red-on);
+
+  /* Invariant foregrounds on always-dark media backdrops, scrims & node headers */
+  --color-text-on-media: var(--_on-media-strong);
+  --color-text-on-media-muted: var(--_on-media-muted);
+  --color-border-on-media: var(--_on-media-border);
+
+  /* --- Borders & Focus Ring --- */
+  --color-border-subtle: var(--_line-subtle);
+  --color-border-base: var(--_line-base);
+  --color-border-strong: var(--_line-strong);
+  --color-focus-ring: var(--_brand-ring);
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* --- Primary Action & Focus Accent (<= 10% viewport budget) --- */
+  --color-primary-base: var(--_brand-base);
+  --color-primary-hover: var(--_brand-hover);
+  --color-primary-active: var(--_brand-active);
+  --color-primary-soft: var(--_brand-soft);
+  --color-primary-border: var(--_brand-border);
+  --color-primary-text: var(--_brand-text);
+
+  /* --- Status Signals (Strictly for execution / health / validation / destructive) --- */
+  --color-status-success-base: var(--_green-base);
+  --color-status-success-soft: var(--_green-soft);
+  --color-status-success-border: var(--_green-border);
+  --color-status-success-text: var(--_green-text);
+  --color-status-success-on: var(--_green-on);
+
+  --color-status-warning-base: var(--_amber-base);
+  --color-status-warning-soft: var(--_amber-soft);
+  --color-status-warning-border: var(--_amber-border);
+  --color-status-warning-text: var(--_amber-text);
+  --color-status-warning-on: var(--_amber-on);
+
+  --color-status-danger-base: var(--_red-base);
+  --color-status-danger-hover: var(--_red-hover);
+  --color-status-danger-soft: var(--_red-soft);
+  --color-status-danger-border: var(--_red-border);
+  --color-status-danger-text: var(--_red-text);
+  --color-status-danger-on: var(--_red-on);
+
+  --color-status-info-base: var(--_blue-base);
+  --color-status-info-soft: var(--_blue-soft);
+  --color-status-info-border: var(--_blue-border);
+  --color-status-info-text: var(--_blue-text);
+  --color-status-info-on: var(--_blue-on);
+
+  /* --- Interaction State Layers --- */
+  --color-state-hover: var(--_state-hover);
+  --color-state-selected: var(--_brand-soft);
+  --color-state-disabled: var(--_state-disabled);
+
+  /* --- Typography (Invariant across themes & modes) --- */
+  --font-sans: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* --- Shape & Radii (Invariant across themes & modes) --- */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* --- Shadows (Material-derived ink shadows) --- */
+  --shadow-card: var(--_shadow-card-val);
+  --shadow-popover: var(--_shadow-popover-val);
+  --shadow-dialog: var(--_shadow-dialog-val);
+
+  /* --- Motion (Invariant across themes & modes) --- */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+
+  /* --- ComfyUI Canvas Domain Tokens (Adapts seamlessly to theme & light/dark mode) --- */
+  --canvas-bg: var(--_canvas-bg);
+  --canvas-grid: var(--_canvas-grid);
+  --canvas-node-bg: var(--_canvas-node-bg);
+  --canvas-node-border: var(--_canvas-node-border);
+  --canvas-node-selected: var(--color-primary-text);
+  --canvas-node-running: var(--color-status-success-text);
+  --canvas-group-bg: var(--_canvas-group-bg);
+  --canvas-group-border: var(--_canvas-group-border);
+
+  --canvas-slot-model: var(--_graph-slot-model);
+  --canvas-slot-clip: var(--_graph-slot-clip);
+  --canvas-slot-vae: var(--_graph-slot-vae);
+  --canvas-slot-latent: var(--_graph-slot-latent);
+  --canvas-slot-image: var(--_graph-slot-image);
+  --canvas-slot-conditioning: var(--_graph-slot-conditioning);
+  --canvas-slot-mask: var(--_graph-slot-mask);
+  --canvas-slot-controlnet: var(--_graph-slot-controlnet);
+  --canvas-slot-pulid: var(--_graph-slot-pulid);
+  --canvas-slot-number: var(--_graph-slot-number);
+  --canvas-slot-string: var(--_graph-slot-string);
+  --canvas-slot-boolean: var(--_graph-slot-boolean);
+  --canvas-slot-any: var(--_graph-slot-any);
+
+  --canvas-header-checkpoint: var(--_graph-hdr-checkpoint);
+  --canvas-header-clip: var(--_graph-hdr-clip);
+  --canvas-header-sampler: var(--_graph-hdr-sampler);
+  --canvas-header-vae: var(--_graph-hdr-vae);
+  --canvas-header-latent: var(--_graph-hdr-latent);
+  --canvas-header-output: var(--_graph-hdr-output);
+  --canvas-header-controlnet: var(--_graph-hdr-controlnet);
+  --canvas-header-face: var(--_graph-hdr-face);
+  --canvas-header-lora: var(--_graph-hdr-lora);
+  --canvas-header-inpaint: var(--_graph-hdr-inpaint);
+  --canvas-header-video: var(--_graph-hdr-video);
+  --canvas-header-default: var(--_graph-hdr-default);
+}

@@ -8,6 +8,8 @@ export type FlowSpeed = 'slow' | 'normal' | 'fast';
 export type WireStyle = 'bezier' | 'step' | 'straight';
 
 export interface CanvasSettings {
+  /** 隐藏未连接的节点端口，聚焦实际连线信号流 */
+  hideUnconnectedPorts: boolean;
   /** 全局隐藏所有边 */
   hideAllEdges: boolean;
   /** 节点聚焦模式：点击节点时高亮上下游节点，淡化无关节点 */
@@ -22,14 +24,37 @@ export interface CanvasSettings {
   wireStyle: WireStyle;
   /** 是否显示背景点阵网格 */
   showGrid: boolean;
+  /** 是否开启右下角鹰眼缩略小地图 */
+  showMinimap: boolean;
 }
 
 export const DEFAULT_CANVAS_SETTINGS: CanvasSettings = {
+  hideUnconnectedPorts: true,
   hideAllEdges: false,
   focusMode: true,
   focusOnlyActiveEdges: true,
   flowAnimation: 'active_only',
   flowSpeed: 'normal',
   wireStyle: 'bezier',
-  showGrid: true
+  showGrid: true,
+  showMinimap: true
 };
+
+const CANVAS_SETTINGS_STORAGE_KEY = 'flowlens_canvas_settings';
+
+export function loadCanvasSettings(): CanvasSettings {
+  try {
+    const saved = localStorage.getItem(CANVAS_SETTINGS_STORAGE_KEY);
+    if (saved) {
+      return { ...DEFAULT_CANVAS_SETTINGS, ...JSON.parse(saved) };
+    }
+  } catch {}
+  return { ...DEFAULT_CANVAS_SETTINGS };
+}
+
+export function saveCanvasSettings(settings: CanvasSettings): void {
+  try {
+    localStorage.setItem(CANVAS_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {}
+}
+

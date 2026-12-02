@@ -1,0 +1,95 @@
+/* ==========================================================================
+   TAILWIND V4 SEMANTIC THEME BRIDGE
+   --------------------------------------------------------------------------
+   Exposes canonical semantic tokens as first-class Tailwind utility classes
+   (e.g., bg-surface-card, text-text-strong, border-border-base, bg-primary-base).
+   Raw hues (zinc-*, cyan-*, etc.) are intentionally NOT surfaced here.
+   ========================================================================== */
+
+@theme inline {
+  /* Surfaces */
+  --color-surface-sunken: var(--color-surface-sunken);
+  --color-surface-canvas: var(--color-surface-canvas);
+  --color-surface-sidebar: var(--color-surface-sidebar);
+  --color-surface-card: var(--color-surface-card);
+  --color-surface-popover: var(--color-surface-popover);
+  --color-surface-dialog: var(--color-surface-dialog);
+  --color-surface-media: var(--color-surface-media);
+
+  /* Scrims */
+  --color-scrim: var(--color-scrim);
+  --color-media-scrim: var(--color-media-scrim);
+
+  /* Text */
+  --color-text-strong: var(--color-text-strong);
+  --color-text-base: var(--color-text-base);
+  --color-text-muted: var(--color-text-muted);
+  --color-text-subtle: var(--color-text-subtle);
+  --color-text-on-primary: var(--color-text-on-primary);
+  --color-text-on-status: var(--color-text-on-status);
+  --color-text-on-danger: var(--color-text-on-danger);
+  --color-text-on-media: var(--color-text-on-media);
+  --color-text-on-media-muted: var(--color-text-on-media-muted);
+
+  /* Borders & Focus */
+  --color-border-subtle: var(--color-border-subtle);
+  --color-border-base: var(--color-border-base);
+  --color-border-strong: var(--color-border-strong);
+  --color-border-on-media: var(--color-border-on-media);
+  --color-focus-ring: var(--color-focus-ring);
+
+  /* Primary */
+  --color-primary-base: var(--color-primary-base);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-active: var(--color-primary-active);
+  --color-primary-soft: var(--color-primary-soft);
+  --color-primary-border: var(--color-primary-border);
+  --color-primary-text: var(--color-primary-text);
+
+  /* Status */
+  --color-status-success-base: var(--color-status-success-base);
+  --color-status-success-soft: var(--color-status-success-soft);
+  --color-status-success-border: var(--color-status-success-border);
+  --color-status-success-text: var(--color-status-success-text);
+  --color-status-success-on: var(--color-status-success-on);
+
+  --color-status-warning-base: var(--color-status-warning-base);
+  --color-status-warning-soft: var(--color-status-warning-soft);
+  --color-status-warning-border: var(--color-status-warning-border);
+  --color-status-warning-text: var(--color-status-warning-text);
+  --color-status-warning-on: var(--color-status-warning-on);
+
+  --color-status-danger-base: var(--color-status-danger-base);
+  --color-status-danger-hover: var(--color-status-danger-hover);
+  --color-status-danger-soft: var(--color-status-danger-soft);
+  --color-status-danger-border: var(--color-status-danger-border);
+  --color-status-danger-text: var(--color-status-danger-text);
+  --color-status-danger-on: var(--color-status-danger-on);
+
+  --color-status-info-base: var(--color-status-info-base);
+  --color-status-info-soft: var(--color-status-info-soft);
+  --color-status-info-border: var(--color-status-info-border);
+  --color-status-info-text: var(--color-status-info-text);
+  --color-status-info-on: var(--color-status-info-on);
+
+  /* Interaction State Layers */
+  --color-state-hover: var(--color-state-hover);
+  --color-state-selected: var(--color-state-selected);
+  --color-state-disabled: var(--color-state-disabled);
+
+  /* Typography */
+  --font-sans: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+
+  /* Radii */
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-full: var(--radius-full);
+
+  /* Shadows */
+  --shadow-card: var(--shadow-card);
+  --shadow-popover: var(--shadow-popover);
+  --shadow-dialog: var(--shadow-dialog);
+}

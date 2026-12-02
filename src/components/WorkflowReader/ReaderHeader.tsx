@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   ArrowLeft,
   Star,
@@ -17,12 +17,20 @@ import {
   Download,
   Layers,
   BookOpen,
-  Link2
+  Link2,
+  Video,
+  Music,
+  Cpu,
+  Edit2,
+  FolderKanban
 } from 'lucide-react';
 import { LayoutAlgorithm, LayoutDirection } from '../../types/workflow';
+import { getModelVisualTheme } from '../../utils/modelBadges';
+import { AppearancePopover } from '../Navigation/AppearancePopover';
 
 interface ReaderHeaderProps {
   workflowName: string;
+  onRenameWorkflow?: (newName: string) => void;
   modelInfo: string;
   nodeCount: number;
   linkCount: number;
@@ -32,6 +40,7 @@ interface ReaderHeaderProps {
   currentLayout: LayoutAlgorithm;
   currentDirection: LayoutDirection;
   onApplyLayout: (algorithm: LayoutAlgorithm, direction?: LayoutDirection) => void;
+  onAutoGroupOrganize?: () => void;
   onResetOriginal: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -42,10 +51,13 @@ interface ReaderHeaderProps {
   onToggleSheet: () => void;
   assetCount: number;
   onOpenBindModal?: () => void;
+  isAgentOpen?: boolean;
+  onToggleAgent?: () => void;
 }
 
 export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
   workflowName,
+  onRenameWorkflow,
   modelInfo,
   nodeCount,
   linkCount,
@@ -55,6 +67,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
   currentLayout,
   currentDirection,
   onApplyLayout,
+  onAutoGroupOrganize,
   onResetOriginal,
   onUndo,
   onRedo,
@@ -64,33 +77,91 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
   isSheetOpen,
   onToggleSheet,
   assetCount,
-  onOpenBindModal
+  onOpenBindModal,
+  isAgentOpen = false,
+  onToggleAgent
 }) => {
   const [isLayoutMenuOpen, setIsLayoutMenuOpen] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(workflowName);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const modelTheme = getModelVisualTheme(modelInfo);
+
+  useEffect(() => {
+    setNameDraft(workflowName);
+  }, [workflowName]);
+
+  useEffect(() => {
+    if (isEditingName && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditingName]);
+
+  const handleSaveRename = () => {
+    setIsEditingName(false);
+    const trimmed = nameDraft.trim();
+    if (trimmed && trimmed !== workflowName && onRenameWorkflow) {
+      onRenameWorkflow(trimmed);
+    } else {
+      setNameDraft(workflowName);
+    }
+  };
 
   return (
-    <header className="h-14 px-4 bg-zinc-950/95 border-b border-zinc-800/90 backdrop-blur-md flex items-center justify-between z-30 select-none shrink-0">
+    <header className="h-14 px-4 bg-surface-sidebar border-b border-border-base flex items-center justify-between z-30 select-none shrink-0">
       {/* Left: Back & Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
           onClick={onBack}
-          className="p-2 text-zinc-400 hover:text-white hover:bg-zinc-800/80 rounded-xl transition-colors cursor-pointer"
+          className="p-2 text-text-muted hover:text-text-strong hover:bg-state-hover rounded-lg transition-colors cursor-pointer"
           title="返回工作流库"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
 
         <div className="flex items-center gap-2 min-w-0">
-          <h1 className="text-sm font-semibold text-zinc-100 truncate max-w-[200px] sm:max-w-[340px]" title={workflowName}>
-            {workflowName}
-          </h1>
+          {isEditingName ? (
+            <input
+              ref={inputRef}
+              type="text"
+              value={nameDraft}
+              onChange={e => setNameDraft(e.target.value)}
+              onBlur={handleSaveRename}
+              onKeyDown={e => {
+                if (e.key === 'Enter') handleSaveRename();
+                if (e.key === 'Escape') {
+                  setNameDraft(workflowName);
+                  setIsEditingName(false);
+                }
+              }}
+              className="text-sm font-semibold bg-surface-sunken border border-primary-border rounded-md px-2 py-0.5 text-text-strong outline-none ring-1 ring-focus-ring min-w-[180px] max-w-[280px]"
+            />
+          ) : (
+            <div className="flex items-center gap-1.5 group/name min-w-0">
+              <h1
+                onDoubleClick={() => setIsEditingName(true)}
+                className="text-sm font-semibold text-text-strong truncate max-w-[180px] sm:max-w-[320px] cursor-pointer hover:text-primary-text transition-colors"
+                title={`${workflowName} (双击直接重命名)`}
+              >
+                {workflowName}
+              </h1>
+              <button
+                onClick={() => setIsEditingName(true)}
+                className="opacity-0 group-hover/name:opacity-100 p-1 text-text-subtle hover:text-text-base hover:bg-state-hover rounded-sm transition-all cursor-pointer"
+                title="重命名工作流 (或双击标题)"
+              >
+                <Edit2 className="w-3 h-3" />
+              </button>
+            </div>
+          )}
 
           <button
             onClick={onToggleFavorite}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`p-1.5 rounded-md transition-colors cursor-pointer ${
               isFavorite
-                ? 'text-amber-400 hover:text-amber-300 hover:bg-amber-400/10'
-                : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/60'
+                ? 'text-status-warning-text hover:bg-status-warning-soft'
+                : 'text-text-subtle hover:text-text-base hover:bg-state-hover'
             }`}
             title={isFavorite ? '取消收藏' : '加入收藏'}
           >
@@ -102,12 +173,12 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
       {/* Middle: Layout & Undo/Redo Controls */}
       <div className="flex items-center gap-2">
         {/* Undo & Redo */}
-        <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-xl p-0.5">
+        <div className="flex items-center bg-surface-sunken border border-border-base rounded-lg p-0.5">
           <button
             onClick={onUndo}
             disabled={!canUndo}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-              canUndo ? 'text-zinc-300 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 cursor-not-allowed'
+            className={`p-1.5 rounded-md transition-colors ${
+              canUndo ? 'text-text-base hover:text-text-strong hover:bg-state-hover cursor-pointer' : 'text-text-subtle opacity-40 cursor-not-allowed'
             }`}
             title="撤销布局调整 (Ctrl+Z)"
           >
@@ -116,8 +187,8 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
           <button
             onClick={onRedo}
             disabled={!canRedo}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-              canRedo ? 'text-zinc-300 hover:text-white hover:bg-zinc-800' : 'text-zinc-600 cursor-not-allowed'
+            className={`p-1.5 rounded-md transition-colors ${
+              canRedo ? 'text-text-base hover:text-text-strong hover:bg-state-hover cursor-pointer' : 'text-text-subtle opacity-40 cursor-not-allowed'
             }`}
             title="重做布局调整 (Ctrl+Y)"
           >
@@ -129,39 +200,61 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
         <div className="relative">
           <button
             onClick={() => setIsLayoutMenuOpen(!isLayoutMenuOpen)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 rounded-xl text-xs font-medium text-zinc-200 transition-colors cursor-pointer shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-card hover:bg-surface-popover border border-border-base rounded-lg text-xs font-medium text-text-base transition-colors cursor-pointer shadow-card"
           >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+            <Sparkles className="w-3.5 h-3.5 text-primary-text" />
             <span>自动布局</span>
-            <span className="text-[10px] text-zinc-400 uppercase bg-zinc-800 px-1 py-0.2 rounded font-mono">
+            <span className="text-[10px] text-text-muted uppercase bg-surface-sunken border border-border-subtle px-1.5 py-0.5 rounded-sm font-mono">
               {currentLayout}
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-text-muted" />
           </button>
 
           {isLayoutMenuOpen && (
             <div
-              className="absolute top-full mt-1.5 left-0 w-64 bg-zinc-900 border border-zinc-800 rounded-xl shadow-2xl p-2 z-50 text-xs text-zinc-200"
+              className="absolute top-full mt-1.5 left-0 w-72 bg-surface-popover border border-border-strong rounded-lg shadow-popover p-2 z-50 text-xs text-text-base"
               onMouseLeave={() => setIsLayoutMenuOpen(false)}
             >
-              <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider px-2 py-1">
-                选择布局算法
+              <div className="text-[10px] font-semibold text-text-muted uppercase tracking-wider px-2 py-1">
+                选择布局与整理策略
               </div>
+
+              <button
+                onClick={() => {
+                  onApplyLayout('semantic');
+                  setIsLayoutMenuOpen(false);
+                }}
+                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer mb-1 border ${
+                  currentLayout === 'semantic'
+                    ? 'bg-primary-soft text-primary-text border-primary-border'
+                    : 'border-transparent hover:bg-state-hover'
+                }`}
+              >
+                <div className="font-semibold flex items-center justify-between w-full">
+                  <span>智能语义分组整理</span>
+                  <span className="text-[10px] font-mono text-primary-text">Auto-Group</span>
+                </div>
+                <div className="text-[11px] text-text-muted mt-0.5">
+                  基于节点类型与端口规则自动划分阶段分组，防重叠重排。
+                </div>
+              </button>
 
               <button
                 onClick={() => {
                   onApplyLayout('smart');
                   setIsLayoutMenuOpen(false);
                 }}
-                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer mb-1 ${
-                  currentLayout === 'smart' ? 'bg-cyan-500/20 text-cyan-300' : 'hover:bg-zinc-800'
+                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer mb-1 border ${
+                  currentLayout === 'smart'
+                    ? 'bg-primary-soft text-primary-text border-primary-border'
+                    : 'border-transparent hover:bg-state-hover'
                 }`}
               >
                 <div className="font-semibold flex items-center justify-between w-full">
                   <span>Smart 分层 (推荐)</span>
-                  <span className="text-[10px] font-mono text-zinc-400">Dagre</span>
+                  <span className="text-[10px] font-mono text-text-muted">Dagre</span>
                 </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-[11px] text-text-muted mt-0.5">
                   智能拓扑分层，计算真实节点宽高与跨级连线。
                 </div>
               </button>
@@ -171,15 +264,17 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                   onApplyLayout('advanced');
                   setIsLayoutMenuOpen(false);
                 }}
-                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer mb-1 ${
-                  currentLayout === 'advanced' ? 'bg-cyan-500/20 text-cyan-300' : 'hover:bg-zinc-800'
+                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer mb-1 border ${
+                  currentLayout === 'advanced'
+                    ? 'bg-primary-soft text-primary-text border-primary-border'
+                    : 'border-transparent hover:bg-state-hover'
                 }`}
               >
                 <div className="font-semibold flex items-center justify-between w-full">
                   <span>Advanced 紧凑对齐</span>
-                  <span className="text-[10px] font-mono text-zinc-400">Enhanced</span>
+                  <span className="text-[10px] font-mono text-text-muted">Enhanced</span>
                 </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-[11px] text-text-muted mt-0.5">
                   主干拉直、Reroute 压缩与群组自适应吸附。
                 </div>
               </button>
@@ -189,21 +284,23 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                   onApplyLayout('quick');
                   setIsLayoutMenuOpen(false);
                 }}
-                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer mb-1 ${
-                  currentLayout === 'quick' ? 'bg-cyan-500/20 text-cyan-300' : 'hover:bg-zinc-800'
+                className={`w-full flex flex-col items-start px-2.5 py-1.5 rounded-md text-left transition-colors cursor-pointer mb-1 border ${
+                  currentLayout === 'quick'
+                    ? 'bg-primary-soft text-primary-text border-primary-border'
+                    : 'border-transparent hover:bg-state-hover'
                 }`}
               >
                 <div className="font-semibold flex items-center justify-between w-full">
                   <span>Quick 轻量级分级</span>
-                  <span className="text-[10px] font-mono text-zinc-400">Topological</span>
+                  <span className="text-[10px] font-mono text-text-muted">Topological</span>
                 </div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">
+                <div className="text-[11px] text-text-muted mt-0.5">
                   快速依赖深层排布，结构直观简洁。
                 </div>
               </button>
 
-              <div className="border-t border-zinc-800 my-1 pt-1">
-                <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider px-2 py-1">
+              <div className="border-t border-border-subtle my-1 pt-1">
+                <div className="text-[10px] font-semibold text-text-muted uppercase tracking-wider px-2 py-1">
                   布局方向
                 </div>
                 <div className="grid grid-cols-2 gap-1 px-1">
@@ -212,8 +309,10 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                       onApplyLayout(currentLayout, 'LR');
                       setIsLayoutMenuOpen(false);
                     }}
-                    className={`flex items-center justify-center gap-1.5 py-1 px-2 rounded font-medium cursor-pointer ${
-                      currentDirection === 'LR' ? 'bg-zinc-700 text-white' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'
+                    className={`flex items-center justify-center gap-1.5 py-1 px-2 rounded-sm font-medium cursor-pointer border ${
+                      currentDirection === 'LR'
+                        ? 'bg-primary-soft text-primary-text border-primary-border'
+                        : 'bg-surface-sunken text-text-muted hover:text-text-strong border-transparent'
                     }`}
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -224,8 +323,10 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
                       onApplyLayout(currentLayout, 'TB');
                       setIsLayoutMenuOpen(false);
                     }}
-                    className={`flex items-center justify-center gap-1.5 py-1 px-2 rounded font-medium cursor-pointer ${
-                      currentDirection === 'TB' ? 'bg-zinc-700 text-white' : 'bg-zinc-800/60 text-zinc-400 hover:text-white'
+                    className={`flex items-center justify-center gap-1.5 py-1 px-2 rounded-sm font-medium cursor-pointer border ${
+                      currentDirection === 'TB'
+                        ? 'bg-primary-soft text-primary-text border-primary-border'
+                        : 'bg-surface-sunken text-text-muted hover:text-text-strong border-transparent'
                     }`}
                   >
                     <ArrowUpDown className="w-3.5 h-3.5" />
@@ -237,11 +338,27 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
           )}
         </div>
 
+        {/* One-Click Semantic Auto-Group & Organize */}
+        {onAutoGroupOrganize && (
+          <button
+            onClick={onAutoGroupOrganize}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border shadow-card ${
+              currentLayout === 'semantic'
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'bg-surface-card hover:bg-surface-popover text-text-base border-border-base hover:border-primary-border'
+            }`}
+            title="按规则自动识别节点职责、创建阶段分组并防重叠重排"
+          >
+            <FolderKanban className="w-3.5 h-3.5 text-primary-text" />
+            <span className="hidden sm:inline">智能分组</span>
+          </button>
+        )}
+
         {/* Reset Original Layout */}
         <button
           onClick={onResetOriginal}
-          className="flex items-center gap-1 px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 rounded-xl text-xs text-zinc-300 transition-colors cursor-pointer"
-          title="恢复作者保存的原始节点坐标"
+          className="flex items-center gap-1 px-2.5 py-1.5 bg-surface-card hover:bg-surface-popover border border-border-base rounded-lg text-xs text-text-base transition-colors cursor-pointer"
+          title="恢复作者保存的原始节点坐标与分组"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">恢复原始</span>
@@ -250,7 +367,7 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
         {/* Export JSON */}
         <button
           onClick={onExportWorkflow}
-          className="p-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-xl transition-colors cursor-pointer"
+          className="p-2 text-text-muted hover:text-text-strong hover:bg-state-hover rounded-lg transition-colors cursor-pointer"
           title="导出工作流 JSON"
         >
           <Download className="w-4 h-4" />
@@ -258,46 +375,74 @@ export const ReaderHeader: React.FC<ReaderHeaderProps> = ({
       </div>
 
       {/* Right: Quick Graph Statistics & Single Unified Sheet Trigger Button */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
         {/* Model stats */}
-        <div className="hidden lg:flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 rounded-xl px-3 py-1 text-xs font-mono">
-          <span className="text-cyan-400 font-semibold">{modelInfo}</span>
-          <span className="text-zinc-600">|</span>
-          <span className="text-zinc-300 flex items-center gap-1">
-            <Layers className="w-3 h-3 text-zinc-500" />
+        <div className="hidden lg:flex items-center gap-2 bg-surface-sunken border border-border-base rounded-lg px-3 py-1 text-xs font-mono tabular-nums">
+          <span className="flex items-center gap-1.5 font-semibold text-text-strong">
+            {modelTheme.category === 'video' && <Video className="w-3 h-3 shrink-0 text-primary-text" />}
+            {modelTheme.category === 'audio' && <Music className="w-3 h-3 shrink-0 text-primary-text" />}
+            {modelTheme.category === 'image' && <Sparkles className="w-3 h-3 shrink-0 text-primary-text" />}
+            {modelTheme.category === 'universal' && <Cpu className="w-3 h-3 shrink-0 text-primary-text" />}
+            <span>{modelInfo}</span>
+          </span>
+          <span className="text-border-strong">|</span>
+          <span className="text-text-base flex items-center gap-1">
+            <Layers className="w-3 h-3 text-text-subtle" />
             {nodeCount} 节点
           </span>
-          <span className="text-zinc-500">/ {linkCount} 连线</span>
+          <span className="text-text-subtle">/ {linkCount} 连线</span>
         </div>
 
         {/* Direct 'Bind Asset' Quick Trigger Button */}
         {onOpenBindModal && (
           <button
             onClick={onOpenBindModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700/80 hover:border-cyan-500/50 hover:text-cyan-300 transition-all cursor-pointer shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-card hover:bg-surface-popover text-text-base border border-border-base hover:border-primary-border hover:text-primary-text transition-colors cursor-pointer shadow-card"
             title="选择工作流节点与输入参数，绑定素材库素材"
           >
-            <Link2 className="w-3.5 h-3.5 text-cyan-400" />
+            <Link2 className="w-3.5 h-3.5 text-primary-text" />
             <span className="hidden sm:inline">绑定素材</span>
           </button>
         )}
 
-        {/* 隐藏式入口：单个优雅的“资料与沉淀”按钮，点击呼出 Sheet 对话框 */}
+        {/* Unified Sheet Trigger */}
         <button
           onClick={onToggleSheet}
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-sm border ${
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-card border whitespace-nowrap shrink-0 ${
             isSheetOpen
-              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50 shadow-cyan-950/40'
-              : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700/80 hover:border-zinc-600'
+              ? 'bg-primary-soft text-primary-text border-primary-border'
+              : 'bg-surface-card hover:bg-surface-popover text-text-base border-border-base hover:border-border-strong'
           }`}
           title="打开工作流档案与知识备忘 (快捷键: I)"
         >
-          <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+          <BookOpen className="w-3.5 h-3.5 text-primary-text" />
           <span>资料与备忘</span>
           {assetCount > 0 && (
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            <span className="text-[10px] font-mono tabular-nums text-text-muted">
+              ({assetCount})
+            </span>
           )}
         </button>
+
+        {/* Product Agent Copilot Trigger */}
+        {onToggleAgent && (
+          <button
+            type="button"
+            onClick={onToggleAgent}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-card border whitespace-nowrap shrink-0 ${
+              isAgentOpen
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'bg-surface-card hover:bg-surface-popover text-text-base border-border-base hover:border-border-strong'
+            }`}
+            title="打开工作流智能助手 (快捷键: ⌘J)"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-primary-text" />
+            <span>智能助手</span>
+          </button>
+        )}
+
+        {/* Theme & Light/Dark Appearance Switcher */}
+        <AppearancePopover placement="header" />
       </div>
     </header>
   );

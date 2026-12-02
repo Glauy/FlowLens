@@ -7,27 +7,49 @@ import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react'
 import {
   ComfyWorkflowRaw,
   ComfyNode,
-  getNodeDimensions
+  ComfyGroup
 } from '../../types/workflow';
 import { NodeView } from './NodeView';
 import { AlignmentToolbar } from './AlignmentToolbar';
 import { getSlotColor } from '../../utils/theme';
 import {
   CanvasSettings,
-  DEFAULT_CANVAS_SETTINGS
+  DEFAULT_CANVAS_SETTINGS,
+  loadCanvasSettings,
+  saveCanvasSettings
 } from '../../types/canvasSettings';
 import {
+  buildConnectedPortsMap,
+  getEffectiveNodeDimensions,
   getSlotCoordinates,
   createWirePath
 } from '../../utils/graphGeometry';
 import { CanvasSettingsPopover } from './CanvasSettingsPopover';
-import { SlidersHorizontal, EyeOff, X, Download } from 'lucide-react';
+import { MediaViewerModal } from '../MediaViewer';
+import { CanvasMinimap } from './CanvasMinimap';
+import { CanvasNodeFinder } from './CanvasNodeFinder';
+import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import {
+  SlidersHorizontal,
+  EyeOff,
+  X,
+  Download,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Crosshair,
+  Search,
+  Map as MapIcon,
+  HelpCircle
+} from 'lucide-react';
 import { AssetRecord, WorkflowAssetRecord } from '../../types/workflow';
 
 interface GraphCanvasProps {
   raw: ComfyWorkflowRaw;
   nodePositions: Record<string, { x: number; y: number }>;
   groupPositions: Record<string, [number, number, number, number]>;
+  organizedGroups?: ComfyGroup[];
   viewport: { x: number; y: number; zoom: number };
   onUpdatePositions: (positions: Record<string, { x: number; y: number }>, addToHistory?: boolean) => void;
   onUpdateViewport: (viewport: { x: number; y: number; zoom: number }) => void;
@@ -44,12 +66,35 @@ interface GraphCanvasProps {
   assets?: AssetRecord[];
   workflowAssetLinks?: { link: WorkflowAssetRecord; asset: AssetRecord }[];
   onBindNodeAsset?: (node: ComfyNode) => void;
+  isSimulating?: boolean;
+  activeSimNodeIds?: Set<string>;
+  completedSimNodeIds?: Set<string>;
+  activeSimLinkIds?: Set<number>;
+  simNodeStatusMap?: Map<string, any>;
+  simSamplerProgress?: number;
+  simCurrentStageTitle?: string;
+  simCurrentStageIndex?: number;
+  simTotalStages?: number;
+  simPlaybackState?: 'idle' | 'running' | 'paused' | 'completed';
+  simSpeed?: number;
+  simAutoPan?: boolean;
+  autoPanTrigger?: number;
+  onStartSimulation?: () => void;
+  onSimPlay?: () => void;
+  onSimPause?: () => void;
+  onSimStepForward?: () => void;
+  onSimStepBackward?: () => void;
+  onSimChangeSpeed?: (speed: any) => void;
+  onSimToggleAutoPan?: () => void;
+  onSimClose?: () => void;
+  focusNodesRequest?: { nodeIds: string[]; seq: number } | null;
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   raw,
   nodePositions,
   groupPositions,
+  organizedGroups,
   viewport,
   onUpdatePositions,
   onUpdateViewport,
@@ -63,12 +108,124 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   fitTrigger,
   assets = [],
   workflowAssetLinks = [],
-  onBindNodeAsset
+  onBindNodeAsset,
+  isSimulating = false,
+  activeSimNodeIds = new Set(),
+  completedSimNodeIds = new Set(),
+  activeSimLinkIds = new Set(),
+  simNodeStatusMap,
+  simSamplerProgress = 0,
+  simCurrentStageTitle,
+  simCurrentStageIndex = 0,
+  simTotalStages = 1,
+  simPlaybackState = 'idle',
+  simSpeed = 1,
+  simAutoPan = true,
+  autoPanTrigger,
+  onStartSimulation,
+  onSimPlay,
+  onSimPause,
+  onSimStepForward,
+  onSimStepBackward,
+  onSimChangeSpeed,
+  onSimToggleAutoPan,
+  onSimClose,
+  focusNodesRequest
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Lightbox Media Preview State
   const [previewAsset, setPreviewAsset] = useState<AssetRecord | null>(null);
+
+  // In-Canvas Fast Node Finder State (⌘F / Ctrl+F)
+  const [isFinderOpen, setIsFinderOpen] = useState(false);
+  const [finderHighlightNodeId, setFinderHighlightNodeId] = useState<string | null>(null);
+
+  // Minimap Open State
+  const [isMinimapOpen, setIsMinimapOpen] = useState(true);
+
+  // Keyboard Shortcuts Modal State
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+
+  // Interactive Wire Hover Probe State
+  const [hoveredLinkId, setHoveredLinkId] = useState<number | null>(null);
+  const [wireTooltip, setWireTooltip] = useState<{
+    x: number;
+    y: number;
+    link: [number, number | string, number, number | string, number, string];
+    originNode: ComfyNode;
+    targetNode: ComfyNode;
+    originSlotName: string;
+    targetSlotName: string;
+    type: string;
+  } | null>(null);
+  const wireTooltipTimerRef = useRef<number | null>(null);
+
+  const cancelWireTooltipClose = useCallback(() => {
+    if (wireTooltipTimerRef.current !== null) {
+      window.clearTimeout(wireTooltipTimerRef.current);
+      wireTooltipTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleWireTooltipClose = useCallback((linkId?: number) => {
+    cancelWireTooltipClose();
+    wireTooltipTimerRef.current = window.setTimeout(() => {
+      setHoveredLinkId(prev => (linkId === undefined || prev === linkId ? null : prev));
+      setWireTooltip(null);
+      wireTooltipTimerRef.current = null;
+    }, 220);
+  }, [cancelWireTooltipClose]);
+
+  useEffect(() => {
+    return () => {
+      if (wireTooltipTimerRef.current !== null) {
+        window.clearTimeout(wireTooltipTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Responsive Container Dimensions
+  const [containerDimensions, setContainerDimensions] = useState<{ width: number; height: number }>({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800
+  });
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const updateDims = () => {
+      if (containerRef.current) {
+        const w = containerRef.current.clientWidth || window.innerWidth;
+        const h = containerRef.current.clientHeight || window.innerHeight;
+        setContainerDimensions(prev => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      }
+    };
+    updateDims();
+    const observer = new ResizeObserver(updateDims);
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keyboard shortcut listener: ⌘F / Ctrl+F (Finder), ? (Shortcuts)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isInput = ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName);
+      if (isInput) return;
+
+      if (
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') ||
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')
+      ) {
+        e.preventDefault();
+        setIsFinderOpen(prev => !prev);
+      } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setIsShortcutsOpen(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Dragging Canvas Pan
   const [isPanning, setIsPanning] = useState(false);
@@ -81,6 +238,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     startY: number;
     initialPositions: Record<string, { x: number; y: number }>;
     activeNodeId: string;
+    hasMoved: boolean;
   } | null>(null);
 
   // Marquee Selection Box
@@ -95,32 +253,34 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return map;
   }, [raw.nodes]);
 
+  // Lookup map of connected slot indices per node from raw.links
+  const connectedPortsMap = useMemo(() => buildConnectedPortsMap(raw), [raw]);
+
   // Canvas Display Preferences (Settings Popover)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [canvasSettings, setCanvasSettings] = useState<CanvasSettings>(() => {
-    try {
-      const saved = localStorage.getItem('flowlens_canvas_settings');
-      if (saved) return { ...DEFAULT_CANVAS_SETTINGS, ...JSON.parse(saved) };
-    } catch {}
-    return DEFAULT_CANVAS_SETTINGS;
-  });
+  const [canvasSettings, setCanvasSettings] = useState<CanvasSettings>(loadCanvasSettings);
 
   const handleUpdateSettings = (updated: Partial<CanvasSettings>) => {
     setCanvasSettings(prev => {
       const next = { ...prev, ...updated };
-      try {
-        localStorage.setItem('flowlens_canvas_settings', JSON.stringify(next));
-      } catch {}
+      saveCanvasSettings(next);
       return next;
     });
   };
 
   const handleResetSettings = () => {
     setCanvasSettings(DEFAULT_CANVAS_SETTINGS);
-    try {
-      localStorage.setItem('flowlens_canvas_settings', JSON.stringify(DEFAULT_CANVAS_SETTINGS));
-    } catch {}
+    saveCanvasSettings(DEFAULT_CANVAS_SETTINGS);
   };
+
+  const getNodeSize = useCallback(
+    (node: ComfyNode) =>
+      getEffectiveNodeDimensions(node, {
+        hideUnconnectedPorts: canvasSettings.hideUnconnectedPorts,
+        connectedPorts: connectedPortsMap.get(String(node.id))
+      }),
+    [canvasSettings.hideUnconnectedPorts, connectedPortsMap]
+  );
 
   // Compute Upstream & Downstream sets for path highlighting
   const { upstreamNodeIds, downstreamNodeIds, activeLinkIds, relevantNodeIds } = useMemo(() => {
@@ -181,6 +341,66 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     };
   }, [selectedNodeId, raw.links]);
 
+  const hoveredLink = useMemo(() => {
+    if (!hoveredLinkId) return null;
+    return raw.links.find(l => l[0] === hoveredLinkId) || null;
+  }, [hoveredLinkId, raw.links]);
+
+  // Anti-occlusion Layer Sorting:
+  // Render order: Dimmed links first -> Normal unselected links -> Active/Traced links -> Hovered link on top
+  const sortedLinks = useMemo(() => {
+    if (canvasSettings.hideAllEdges) return [];
+    return [...raw.links].sort((a, b) => {
+      const aIsHovered = a[0] === hoveredLinkId;
+      const bIsHovered = b[0] === hoveredLinkId;
+      if (aIsHovered && !bIsHovered) return 1;
+      if (!aIsHovered && bIsHovered) return -1;
+
+      const aActive = isSimulating ? (activeSimLinkIds?.has(a[0]) || false) : activeLinkIds.has(a[0]);
+      const bActive = isSimulating ? (activeSimLinkIds?.has(b[0]) || false) : activeLinkIds.has(b[0]);
+      if (aActive && !bActive) return 1;
+      if (!aActive && bActive) return -1;
+
+      return 0;
+    });
+  }, [raw.links, hoveredLinkId, isSimulating, activeSimLinkIds, activeLinkIds, canvasSettings.hideAllEdges]);
+
+  // Auto-pan viewport to center the currently executing simulation nodes
+  useEffect(() => {
+    if (!autoPanTrigger || !containerRef.current || !activeSimNodeIds || activeSimNodeIds.size === 0) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const activeNodesList = Array.from(activeSimNodeIds)
+      .map(id => ({
+        id,
+        pos: nodePositions[id] || { x: 0, y: 0 },
+        node: nodeMap.get(id)
+      }))
+      .filter(item => Boolean(item.node));
+
+    if (activeNodesList.length === 0) return;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    activeNodesList.forEach(({ pos, node }) => {
+      const [w, h] = getNodeSize(node!);
+      minX = Math.min(minX, pos.x);
+      maxX = Math.max(maxX, pos.x + w);
+      minY = Math.min(minY, pos.y);
+      maxY = Math.max(maxY, pos.y + h);
+    });
+
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    const targetX = rect.width / 2 - centerX * viewport.zoom;
+    const targetY = rect.height / 2 - centerY * viewport.zoom;
+
+    onUpdateViewport({
+      x: Math.round(targetX),
+      y: Math.round(targetY),
+      zoom: viewport.zoom
+    });
+  }, [autoPanTrigger]);
+
   // Screen to World coords
   const screenToWorld = useCallback(
     (screenX: number, screenY: number) => {
@@ -191,6 +411,65 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       return { x, y };
     },
     [viewport]
+  );
+
+  // Smoothly center the canvas on a specific node (compute targetZoom BEFORE screen offset!)
+  const panToNode = useCallback(
+    (nodeId: string) => {
+      const node = nodeMap.get(nodeId);
+      if (!node || !containerRef.current) return;
+      const pos = nodePositions[nodeId] || { x: 0, y: 0 };
+      const [w, h] = getNodeSize(node);
+      const rect = containerRef.current.getBoundingClientRect();
+      const centerX = pos.x + w / 2;
+      const centerY = pos.y + h / 2;
+      const targetZoom = Math.max(viewport.zoom, 0.65);
+      const targetX = rect.width / 2 - centerX * targetZoom;
+      const targetY = rect.height / 2 - centerY * targetZoom;
+      onUpdateViewport({
+        x: Math.round(targetX),
+        y: Math.round(targetY),
+        zoom: targetZoom
+      });
+    },
+    [nodeMap, nodePositions, viewport.zoom, onUpdateViewport, getNodeSize]
+  );
+
+  // External node focus request (e.g. from Agent Copilot FOCUS_NODES proposal)
+  useEffect(() => {
+    if (!focusNodesRequest || focusNodesRequest.nodeIds.length === 0) return;
+    const targetIds = focusNodesRequest.nodeIds.filter(id => nodeMap.has(id));
+    if (targetIds.length === 0) return;
+
+    if (targetIds.length === 1) {
+      onSelectNode(targetIds[0]);
+    } else {
+      onSelectMultipleNodes(new Set(targetIds));
+    }
+    panToNode(targetIds[0]);
+    setFinderHighlightNodeId(targetIds[0]);
+  }, [focusNodesRequest]);
+
+  // Jump and trace upstream/downstream connection when a port is clicked
+  const handlePortClick = useCallback(
+    (nodeId: string, slotIndex: number, isInput: boolean) => {
+      if (isInput) {
+        const matched = raw.links.find(l => String(l[3]) === nodeId && l[4] === slotIndex);
+        if (matched) {
+          const originId = String(matched[1]);
+          onSelectNode(originId);
+          panToNode(originId);
+        }
+      } else {
+        const matched = raw.links.find(l => String(l[1]) === nodeId && l[2] === slotIndex);
+        if (matched) {
+          const targetId = String(matched[3]);
+          onSelectNode(targetId);
+          panToNode(targetId);
+        }
+      }
+    },
+    [raw.links, onSelectNode, panToNode]
   );
 
   // Fit to Viewport
@@ -206,14 +485,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     raw.nodes.forEach(node => {
       const id = String(node.id);
       const pos = nodePositions[id] || { x: 0, y: 0 };
-      const [w, h] = getNodeDimensions(node);
+      const [w, h] = getNodeSize(node);
       minX = Math.min(minX, pos.x);
       minY = Math.min(minY, pos.y);
       maxX = Math.max(maxX, pos.x + w);
       maxY = Math.max(maxY, pos.y + h);
     });
 
-    (raw.groups || []).forEach((grp, idx) => {
+    const activeGroups = organizedGroups ?? raw.groups ?? [];
+    activeGroups.forEach((grp, idx) => {
       const gId = String(grp.id || `group_${idx}`);
       const bounds = groupPositions[gId] || grp.bounding;
       if (bounds) {
@@ -239,7 +519,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     const y = (rect.height - (maxY - minY) * zoom) / 2 - minY * zoom;
 
     onUpdateViewport({ x, y, zoom });
-  }, [raw.nodes, raw.groups, nodePositions, groupPositions, onUpdateViewport]);
+  }, [raw.nodes, raw.groups, organizedGroups, nodePositions, groupPositions, onUpdateViewport, getNodeSize]);
 
   useEffect(() => {
     if (fitTrigger && fitTrigger > 0) {
@@ -247,29 +527,85 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     }
   }, [fitTrigger, handleFitToView]);
 
-  // Wheel Zoom anchored at cursor
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    if (!containerRef.current) return;
+  // Keep latest viewport ref for non-passive native wheel listener
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
 
-    const rect = containerRef.current.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
+  const zoomAroundPoint = useCallback(
+    (anchorX: number, anchorY: number, nextZoomRaw: number) => {
+      const vp = viewportRef.current;
+      const newZoom = Math.min(Math.max(nextZoomRaw, 0.15), 3.0);
+      if (newZoom === vp.zoom) return;
+      const ratio = newZoom / vp.zoom;
+      const newX = anchorX - (anchorX - vp.x) * ratio;
+      const newY = anchorY - (anchorY - vp.y) * ratio;
+      onUpdateViewport({ x: newX, y: newY, zoom: newZoom });
+    },
+    [onUpdateViewport]
+  );
 
-    const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
-    const newZoom = Math.min(Math.max(viewport.zoom * zoomFactor, 0.15), 3.0);
+  const zoomAroundCenter = useCallback(
+    (factor: number) => {
+      const cx = containerDimensions.width / 2;
+      const cy = containerDimensions.height / 2;
+      zoomAroundPoint(cx, cy, viewportRef.current.zoom * factor);
+    },
+    [containerDimensions.width, containerDimensions.height, zoomAroundPoint]
+  );
 
-    const newX = mouseX - (mouseX - viewport.x) * (newZoom / viewport.zoom);
-    const newY = mouseY - (mouseY - viewport.y) * (newZoom / viewport.zoom);
+  // Non-passive native Wheel Zoom anchored at cursor (eliminates passive listener warnings & smooths trackpads)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
 
-    onUpdateViewport({ x: newX, y: newY, zoom: newZoom });
-  };
+    const handleNativeWheel = (e: WheelEvent) => {
+      // Allow nested scrollable overlays (like finder dropdown or settings) to scroll normally
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-canvas-overlay="true"]')) return;
 
-  // Keyboard navigation
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      // Smooth exponential zoom clamped per tick so both trackpad pinch and mouse wheel feel natural
+      const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
+      const sensitivity = e.ctrlKey ? 0.008 : 0.0022;
+      const zoomFactor = Math.exp(-clampedDelta * sensitivity);
+
+      zoomAroundPoint(mouseX, mouseY, viewportRef.current.zoom * zoomFactor);
+    };
+
+    el.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleNativeWheel);
+  }, [zoomAroundPoint]);
+
+  // Keyboard navigation (properly isolated from open modals and synced with simulation state)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if user is typing in input or textarea
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
+      // Don't intercept if user is typing in input, textarea, or select
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        return;
+      }
+
+      // If any blocking modal/finder is open, do not trigger underlying canvas shortcuts
+      if (previewAsset || isShortcutsOpen || isFinderOpen) {
+        return;
+      }
+
+      // Escape closes settings popover first, otherwise deselects nodes
+      if (e.key === 'Escape') {
+        if (isSettingsOpen) {
+          setIsSettingsOpen(false);
+          return;
+        }
+        if (wireTooltip) {
+          cancelWireTooltipClose();
+          setWireTooltip(null);
+          setHoveredLinkId(null);
+        }
+        onSelectNode(null);
         return;
       }
 
@@ -287,19 +623,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       }
 
       // Fit to View ('F')
-      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey) {
+      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         handleFitToView();
         return;
       }
 
-      // Deselect ('Escape')
-      if (e.key === 'Escape') {
-        onSelectNode(null);
-        return;
-      }
-
-      // Arrow keys nudge selected nodes
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && selectedNodeIds.size > 0) {
+      // Arrow keys nudge selected nodes (disabled during simulation to avoid conflict with stage stepping)
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && selectedNodeIds.size > 0 && !isSimulating) {
         e.preventDefault();
         const delta = e.shiftKey ? 50 : 10;
         let dx = 0;
@@ -324,7 +654,22 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedNodeIds, nodePositions, onUpdatePositions, undo, redo, onSelectNode, handleFitToView]);
+  }, [
+    selectedNodeIds,
+    nodePositions,
+    onUpdatePositions,
+    undo,
+    redo,
+    onSelectNode,
+    handleFitToView,
+    isSimulating,
+    previewAsset,
+    isShortcutsOpen,
+    isFinderOpen,
+    isSettingsOpen,
+    wireTooltip,
+    cancelWireTooltipClose
+  ]);
 
   // Track click vs drag on canvas
   const canvasClickTracker = useRef<{ x: number; y: number; moved: boolean }>({ x: 0, y: 0, moved: false });
@@ -385,7 +730,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       startX: e.clientX,
       startY: e.clientY,
       initialPositions: { ...nodePositions },
-      activeNodeId: nodeId
+      activeNodeId: nodeId,
+      hasMoved: false
     };
   };
 
@@ -407,8 +753,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       }
 
       if (isDraggingNode && dragStartRef.current) {
-        const dx = (e.clientX - dragStartRef.current.startX) / viewport.zoom;
-        const dy = (e.clientY - dragStartRef.current.startY) / viewport.zoom;
+        const rawDx = e.clientX - dragStartRef.current.startX;
+        const rawDy = e.clientY - dragStartRef.current.startY;
+        if (!dragStartRef.current.hasMoved && Math.hypot(rawDx, rawDy) < 3) {
+          return;
+        }
+        dragStartRef.current.hasMoved = true;
+
+        const dx = rawDx / viewport.zoom;
+        const dy = rawDy / viewport.zoom;
 
         const newPos = { ...nodePositions };
         selectedNodeIds.forEach(id => {
@@ -441,7 +794,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         raw.nodes.forEach(node => {
           const id = String(node.id);
           const pos = nodePositions[id] || { x: 0, y: 0 };
-          const [nw, nh] = getNodeDimensions(node);
+          const [nw, nh] = getNodeSize(node);
 
           // Overlap check
           const overlaps =
@@ -468,8 +821,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       }
       if (isDraggingNode) {
         setIsDraggingNode(false);
-        // Push commit to history
-        onUpdatePositions(nodePositions, true);
+        // Only push history & switch to custom layout if the node was actually dragged
+        if (dragStartRef.current?.hasMoved) {
+          onUpdatePositions(nodePositions, true);
+        }
         dragStartRef.current = null;
       }
       if (isMarquee) {
@@ -496,7 +851,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     screenToWorld,
     onUpdateViewport,
     onUpdatePositions,
-    onSelectMultipleNodes
+    onSelectMultipleNodes,
+    getNodeSize
   ]);
 
   // Multi-node Alignment Actions
@@ -513,32 +869,32 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       const minX = Math.min(...nodes.map(n => n.pos.x));
       nodes.forEach(n => (newPos[n.id] = { ...newPos[n.id], x: minX }));
     } else if (type === 'right') {
-      const maxRight = Math.max(...nodes.map(n => n.pos.x + getNodeDimensions(n.node)[0]));
+      const maxRight = Math.max(...nodes.map(n => n.pos.x + getNodeSize(n.node)[0]));
       nodes.forEach(n => {
-        const [w] = getNodeDimensions(n.node);
+        const [w] = getNodeSize(n.node);
         newPos[n.id] = { ...newPos[n.id], x: maxRight - w };
       });
     } else if (type === 'top') {
       const minY = Math.min(...nodes.map(n => n.pos.y));
       nodes.forEach(n => (newPos[n.id] = { ...newPos[n.id], y: minY }));
     } else if (type === 'bottom') {
-      const maxBottom = Math.max(...nodes.map(n => n.pos.y + getNodeDimensions(n.node)[1]));
+      const maxBottom = Math.max(...nodes.map(n => n.pos.y + getNodeSize(n.node)[1]));
       nodes.forEach(n => {
-        const [, h] = getNodeDimensions(n.node);
+        const [, h] = getNodeSize(n.node);
         newPos[n.id] = { ...newPos[n.id], y: maxBottom - h };
       });
     } else if (type === 'centerX') {
       const avgCenter =
-        nodes.reduce((acc, n) => acc + (n.pos.x + getNodeDimensions(n.node)[0] / 2), 0) / nodes.length;
+        nodes.reduce((acc, n) => acc + (n.pos.x + getNodeSize(n.node)[0] / 2), 0) / nodes.length;
       nodes.forEach(n => {
-        const [w] = getNodeDimensions(n.node);
+        const [w] = getNodeSize(n.node);
         newPos[n.id] = { ...newPos[n.id], x: Math.round(avgCenter - w / 2) };
       });
     } else if (type === 'centerY') {
       const avgCenter =
-        nodes.reduce((acc, n) => acc + (n.pos.y + getNodeDimensions(n.node)[1] / 2), 0) / nodes.length;
+        nodes.reduce((acc, n) => acc + (n.pos.y + getNodeSize(n.node)[1] / 2), 0) / nodes.length;
       nodes.forEach(n => {
-        const [, h] = getNodeDimensions(n.node);
+        const [, h] = getNodeSize(n.node);
         newPos[n.id] = { ...newPos[n.id], y: Math.round(avgCenter - h / 2) };
       });
     }
@@ -584,10 +940,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full bg-[#121316] overflow-hidden select-none ${
+      className={`relative w-full h-full bg-[var(--canvas-bg)] overflow-hidden select-none ${
         isPanning ? 'cursor-grabbing' : 'cursor-grab'
       }`}
-      onWheel={handleWheel}
       onMouseDown={handleCanvasMouseDown}
     >
       {/* Background Dots Grid */}
@@ -595,7 +950,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.1) 1.2px, transparent 1.2px)',
+            backgroundImage: 'radial-gradient(circle, var(--canvas-grid) 1.2px, transparent 1.2px)',
             backgroundSize: `${30 * viewport.zoom}px ${30 * viewport.zoom}px`,
             backgroundPosition: `${viewport.x}px ${viewport.y}px`
           }}
@@ -627,30 +982,23 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           className="absolute overflow-visible pointer-events-none"
           style={{ width: 1, height: 1 }}
         >
-          {/* Neon Bloom and High-Tech Energy Glow Filters */}
+          {/* Subtle Wire Emphasis Filter */}
           <defs>
             <filter id="fl-wire-bloom" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feGaussianBlur stdDeviation="2.4" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="fl-photon-glow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="2.2" result="laserGlow" />
-              <feMerge>
-                <feMergeNode in="laserGlow" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
           </defs>
 
           {/* Groups */}
-          {(raw.groups || []).map((grp, idx) => {
+          {(organizedGroups ?? raw.groups ?? []).map((grp, idx) => {
             const gId = String(grp.id || `group_${idx}`);
             const bounds = groupPositions[gId] || grp.bounding || [0, 0, 400, 300];
             const [gx, gy, gw, gh] = bounds;
-            const color = grp.color || '#3f3f46';
+            const color = grp.color || 'var(--color-text-muted)';
 
             return (
               <g key={gId}>
@@ -659,18 +1007,19 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   y={gy}
                   width={gw}
                   height={gh}
-                  rx={16}
+                  rx={14}
                   fill={color}
-                  fillOpacity={0.12}
+                  fillOpacity={0.07}
                   stroke={color}
-                  strokeWidth={2}
-                  strokeDasharray="4 4"
+                  strokeWidth={1.75}
+                  strokeOpacity={0.65}
+                  strokeDasharray="6 4"
                 />
                 <text
-                  x={gx + 18}
-                  y={gy + 26}
+                  x={gx + 16}
+                  y={gy + 25}
                   fill={color}
-                  fontSize={grp.font_size || 16}
+                  fontSize={grp.font_size || 14}
                   fontWeight="bold"
                   className="select-none tracking-wide"
                 >
@@ -682,21 +1031,23 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
           {/* Links / Wires (Hidden entirely if hideAllEdges is active) */}
           {!canvasSettings.hideAllEdges &&
-            raw.links.map(link => {
+            sortedLinks.map(link => {
               const [lId, originId, originSlot, targetId, targetSlot, type] = link;
               const originNode = nodeMap.get(String(originId));
               const targetNode = nodeMap.get(String(targetId));
 
               if (!originNode || !targetNode) return null;
 
-              const isLinkActive = activeLinkIds.has(lId);
+              const isLinkActive = isSimulating ? (activeSimLinkIds?.has(lId) || false) : activeLinkIds.has(lId);
+              const isHovered = hoveredLinkId === lId;
 
-              // If in focus mode and focusOnlyActiveEdges is true: only show links on active branch
+              // If in focus mode and focusOnlyActiveEdges is true: only show links on active branch unless hovered
               if (
                 selectedNodeId &&
                 canvasSettings.focusMode &&
                 canvasSettings.focusOnlyActiveEdges &&
-                !isLinkActive
+                !isLinkActive &&
+                !isHovered
               ) {
                 return null;
               }
@@ -705,8 +1056,14 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               const targetPos = nodePositions[String(targetId)] || { x: 0, y: 0 };
 
               // Calculate pixel-perfect port anchors matching NodeView DOM
-              const src = getSlotCoordinates(originNode, originSlot, false, originPos);
-              const tgt = getSlotCoordinates(targetNode, targetSlot, true, targetPos);
+              const src = getSlotCoordinates(originNode, originSlot, false, originPos, {
+                hideUnconnectedPorts: canvasSettings.hideUnconnectedPorts,
+                connectedPorts: connectedPortsMap.get(String(originId))
+              });
+              const tgt = getSlotCoordinates(targetNode, targetSlot, true, targetPos, {
+                hideUnconnectedPorts: canvasSettings.hideUnconnectedPorts,
+                connectedPorts: connectedPortsMap.get(String(targetId))
+              });
 
               const pathD = createWirePath(
                 src.x,
@@ -720,21 +1077,27 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
               // Determine whether this wire streams flow animation
               const isStreamAnimated =
+                isHovered ||
                 canvasSettings.flowAnimation === 'always' ||
-                (canvasSettings.flowAnimation === 'active_only' && isLinkActive);
+                (canvasSettings.flowAnimation === 'active_only' && isLinkActive) ||
+                (isSimulating && isLinkActive);
 
               const speedClass =
-                canvasSettings.flowSpeed === 'fast'
+                isHovered
+                  ? 'animate-wire-stream-fast'
+                  : canvasSettings.flowSpeed === 'fast'
                   ? 'animate-wire-stream-fast'
                   : canvasSettings.flowSpeed === 'slow'
                   ? 'animate-wire-stream-slow'
                   : 'animate-wire-stream-normal';
 
               const isDimmedLink =
-                selectedNodeId &&
-                canvasSettings.focusMode &&
-                !canvasSettings.focusOnlyActiveEdges &&
-                !isLinkActive;
+                !isHovered &&
+                ((selectedNodeId &&
+                  canvasSettings.focusMode &&
+                  !canvasSettings.focusOnlyActiveEdges &&
+                  !isLinkActive) ||
+                (isSimulating && !isLinkActive));
 
               return (
                 <g key={lId} opacity={isDimmedLink ? 0.14 : 1}>
@@ -742,20 +1105,20 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   <path
                     d={pathD}
                     fill="none"
-                    stroke="#090a0f"
-                    strokeWidth={isLinkActive ? 5.5 : 3.8}
-                    strokeOpacity={0.85}
+                    stroke="var(--canvas-bg)"
+                    strokeWidth={isHovered ? 7 : isLinkActive ? 5.5 : 3.8}
+                    strokeOpacity={0.9}
                     strokeLinecap="round"
                   />
 
-                  {/* Layer 1: Ambient Neon Bloom Underlay when link is active or traced */}
-                  {isLinkActive && (
+                  {/* Layer 1: Subtle Underlay when link is active, traced, or hovered */}
+                  {(isLinkActive || isHovered) && (
                     <path
                       d={pathD}
                       fill="none"
-                      stroke={slotColor}
-                      strokeWidth={8}
-                      strokeOpacity={0.42}
+                      stroke={isHovered ? 'var(--color-primary-text)' : slotColor}
+                      strokeWidth={isHovered ? 9 : 7}
+                      strokeOpacity={isHovered ? 0.45 : 0.32}
                       strokeLinecap="round"
                       filter="url(#fl-wire-bloom)"
                     />
@@ -765,42 +1128,104 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   <path
                     d={pathD}
                     fill="none"
-                    stroke={slotColor}
-                    strokeWidth={isLinkActive ? 2.8 : 1.8}
-                    strokeOpacity={isLinkActive ? 0.98 : 0.72}
+                    stroke={isHovered ? 'var(--color-primary-text)' : slotColor}
+                    strokeWidth={isHovered ? 3.2 : isLinkActive ? 2.6 : 1.8}
+                    strokeOpacity={isHovered ? 1 : isLinkActive ? 0.96 : 0.72}
                     strokeLinecap="round"
                   />
 
-                  {/* Layer 3: High-End Fiber-Optic Energy Stream & Photon Pulse */}
+                  {/* Layer 3: Data Stream Flow */}
                   {isStreamAnimated && !isDimmedLink && (
                     <>
-                      {/* 3a: Trailing Comet-Tail Energy Beam */}
                       <path
                         d={pathD}
                         fill="none"
-                        stroke={isLinkActive ? '#a5f3fc' : slotColor}
-                        strokeWidth={isLinkActive ? 2.8 : 2}
-                        strokeDasharray={isLinkActive ? '44 216' : '36 224'}
+                        stroke={isHovered || isLinkActive ? 'var(--color-primary-text)' : slotColor}
+                        strokeWidth={isHovered ? 3 : isLinkActive ? 2.5 : 2}
+                        strokeDasharray={isHovered ? '48 202' : isLinkActive ? '40 220' : '32 228'}
                         strokeLinecap="round"
                         className={speedClass}
-                        strokeOpacity={isLinkActive ? 0.95 : 0.78}
-                        filter="url(#fl-wire-bloom)"
+                        strokeOpacity={isHovered ? 0.95 : isLinkActive ? 0.9 : 0.75}
                       />
 
-                      {/* 3b: White-Hot High-Frequency Photon Core (Smooth Flow) */}
                       <path
                         d={pathD}
                         fill="none"
-                        stroke="#ffffff"
-                        strokeWidth={isLinkActive ? 2.2 : 1.5}
+                        stroke="var(--color-text-strong)"
+                        strokeWidth={isHovered ? 2.4 : isLinkActive ? 2 : 1.4}
                         strokeDasharray="10 250"
                         strokeLinecap="round"
                         className={speedClass}
-                        strokeOpacity={0.92}
-                        filter="url(#fl-photon-glow)"
+                        strokeOpacity={0.9}
                       />
                     </>
                   )}
+
+                  {/* Layer 4: Cable Terminal Plugs / Dots on Source & Target Ports */}
+                  <circle
+                    cx={src.x}
+                    cy={src.y}
+                    r={isHovered ? 4.5 : isLinkActive ? 3.5 : 2.5}
+                    fill={isHovered ? 'var(--color-primary-text)' : slotColor}
+                    stroke="var(--canvas-bg)"
+                    strokeWidth={1.5}
+                  />
+                  <circle
+                    cx={tgt.x}
+                    cy={tgt.y}
+                    r={isHovered ? 4.5 : isLinkActive ? 3.5 : 2.5}
+                    fill={isHovered ? 'var(--color-primary-text)' : slotColor}
+                    stroke="var(--canvas-bg)"
+                    strokeWidth={1.5}
+                  />
+
+                  {/* Layer 5: Broad Invisible Hit-Test Stroke for Wire Hover & Path Inspection */}
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={18}
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    onMouseEnter={e => {
+                      cancelWireTooltipClose();
+                      setHoveredLinkId(lId);
+                      const rect = containerRef.current?.getBoundingClientRect();
+                      if (rect) {
+                        const originSlotName = originNode?.outputs?.[originSlot]?.name || `slot_${originSlot}`;
+                        const targetSlotName = targetNode?.inputs?.[targetSlot]?.name || `slot_${targetSlot}`;
+                        setWireTooltip({
+                          x: e.clientX - rect.left,
+                          y: e.clientY - rect.top,
+                          link,
+                          originNode,
+                          targetNode,
+                          originSlotName,
+                          targetSlotName,
+                          type: String(type)
+                        });
+                      }
+                    }}
+                    onMouseMove={e => {
+                      const rect = containerRef.current?.getBoundingClientRect();
+                      if (rect) {
+                        setWireTooltip(prev =>
+                          prev ? { ...prev, x: e.clientX - rect.left, y: e.clientY - rect.top } : null
+                        );
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      scheduleWireTooltipClose(lId);
+                    }}
+                    onClick={e => {
+                      e.stopPropagation();
+                      cancelWireTooltipClose();
+                      setWireTooltip(null);
+                      setHoveredLinkId(null);
+                      const oIdStr = String(originId);
+                      onSelectNode(oIdStr);
+                      panToNode(oIdStr);
+                    }}
+                  />
                 </g>
               );
             })}
@@ -821,6 +1246,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               !relevantNodeIds.has(idStr)
           );
 
+          const isSimActive = activeSimNodeIds?.has(idStr);
+          const isSimCompleted = completedSimNodeIds?.has(idStr);
+          const simStatus = isSimulating
+            ? (simNodeStatusMap?.get(idStr) || (isSimActive ? 'running' : isSimCompleted ? 'completed' : 'queued'))
+            : 'idle';
+
           return (
             <NodeView
               key={idStr}
@@ -830,6 +1261,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               isUpstream={isUpstream}
               isDownstream={isDownstream}
               isDimmed={isDimmed}
+              isWireHovered={Boolean(hoveredLink && (String(hoveredLink[1]) === idStr || String(hoveredLink[3]) === idStr))}
+              isFinderHighlighted={finderHighlightNodeId === idStr}
+              hideUnconnectedPorts={canvasSettings.hideUnconnectedPorts}
+              connectedPorts={connectedPortsMap.get(idStr)}
+              simStatus={simStatus}
+              simProgress={isSimActive ? simSamplerProgress : 0}
+              simStageLabel={isSimActive ? simCurrentStageTitle : undefined}
               assets={assets}
               workflowAssetLinks={workflowAssetLinks}
               onSelect={(nId, isShift) => {
@@ -846,14 +1284,28 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               onDoubleClick={() => onOpenNodeDetail(node)}
               onBindAsset={onBindNodeAsset}
               onPreviewAsset={asset => setPreviewAsset(asset)}
+              onPortClick={handlePortClick}
             />
           );
         })}
 
+        {/* Empty Graph State */}
+        {raw.nodes.length === 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-text-muted select-none">
+            <div className="w-14 h-14 rounded-lg bg-surface-card border border-border-base flex items-center justify-center mb-3 shadow-card">
+              <MapIcon className="w-7 h-7 text-text-subtle" />
+            </div>
+            <h3 className="text-sm font-semibold text-text-strong">该工作流暂无可解析节点</h3>
+            <p className="text-xs text-text-muted max-w-xs text-center mt-1 leading-relaxed">
+              当前 JSON 未包含有效 ComfyUI 节点数据，可从左上角返回工作流库或重新导入。
+            </p>
+          </div>
+        )}
+
         {/* Marquee Box */}
         {marqueeRect && (
           <div
-            className="absolute border border-cyan-400 bg-cyan-500/15 rounded pointer-events-none"
+            className="absolute border border-primary-border bg-primary-soft rounded-sm pointer-events-none"
             style={{
               left: marqueeRect.x,
               top: marqueeRect.y,
@@ -864,56 +1316,308 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         )}
       </div>
 
+      {/* Interactive Wire Hover Probe & Data Path Inspector (with Hover Bridge & Edge Clamping) */}
+      {wireTooltip && (() => {
+        const flipBelow = wireTooltip.y < 105;
+        const safeHalfWidth = Math.min(220, Math.max(120, containerDimensions.width / 2 - 16));
+        const clampedX = Math.min(
+          Math.max(safeHalfWidth, wireTooltip.x),
+          Math.max(safeHalfWidth, containerDimensions.width - safeHalfWidth)
+        );
+        const topPos = flipBelow ? wireTooltip.y + 18 : wireTooltip.y - 16;
+
+        return (
+          <div
+            data-canvas-overlay="true"
+            className="absolute pointer-events-auto z-30 transition-opacity duration-150"
+            style={{
+              left: clampedX,
+              top: topPos,
+              transform: flipBelow ? 'translate(-50%, 0)' : 'translate(-50%, -100%)'
+            }}
+            onMouseEnter={() => {
+              cancelWireTooltipClose();
+              setHoveredLinkId(wireTooltip.link[0]);
+            }}
+            onMouseLeave={() => {
+              scheduleWireTooltipClose();
+            }}
+          >
+            <div className="bg-surface-popover border border-primary-border rounded-lg px-3.5 py-2 shadow-popover flex items-center gap-2.5 text-xs">
+              <span
+                className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono font-bold uppercase tracking-wider text-text-on-status shrink-0"
+                style={{ backgroundColor: getSlotColor(wireTooltip.type) }}
+              >
+                {wireTooltip.type}
+              </span>
+              <div className="flex items-center gap-1.5 text-text-base font-medium">
+                <button
+                  onClick={e => {
+                    e.stopPropagation();
+                    cancelWireTooltipClose();
+                    const oId = String(wireTooltip.originNode.id);
+                    setWireTooltip(null);
+                    setHoveredLinkId(null);
+                    onSelectNode(oId);
+                    panToNode(oId);
+                  }}
+                  className="text-text-strong font-semibold hover:text-primary-text hover:underline truncate max-w-[120px] transition-colors cursor-pointer text-left"
+                  title={`点击选中并居中源节点 #${wireTooltip.originNode.id}`}
+                >
+                  {wireTooltip.originNode.title || wireTooltip.originNode.type}
+                </button>
+                <span className="text-text-subtle text-[10px]">({wireTooltip.originSlotName})</span>
+                <span className="text-primary-text font-bold">➔</span>
+                <button
+                  onClick={e => {
+                    e.stopPropagation();
+                    cancelWireTooltipClose();
+                    const tId = String(wireTooltip.targetNode.id);
+                    setWireTooltip(null);
+                    setHoveredLinkId(null);
+                    onSelectNode(tId);
+                    panToNode(tId);
+                  }}
+                  className="text-text-strong font-semibold hover:text-primary-text hover:underline truncate max-w-[120px] transition-colors cursor-pointer text-left"
+                  title={`点击选中并居中目标节点 #${wireTooltip.targetNode.id}`}
+                >
+                  {wireTooltip.targetNode.title || wireTooltip.targetNode.type}
+                </button>
+                <span className="text-text-subtle text-[10px]">({wireTooltip.targetSlotName})</span>
+              </div>
+              <span className="text-[10px] text-text-subtle border-l border-border-base pl-2 shrink-0">点击节点定位</span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Floating Canvas Quick Controls (Zoom, Fit, and Settings) */}
-      <div className="absolute bottom-5 left-5 z-20 flex items-center gap-1.5 bg-zinc-900/90 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-400 backdrop-blur-md shadow-2xl">
-        <span className="text-zinc-200 font-bold px-1">{Math.round(viewport.zoom * 100)}%</span>
-        <div className="w-[1px] h-3 bg-zinc-700/80 mx-0.5" />
+      <div
+        data-canvas-overlay="true"
+        className="absolute bottom-5 left-5 z-20 flex items-center gap-1.5 bg-surface-popover border border-border-strong rounded-lg px-2.5 py-1.5 text-xs font-mono text-text-muted shadow-popover"
+      >
+        <span className="text-text-strong font-bold tabular-nums px-1 min-w-[42px] text-center">
+          {Math.round(viewport.zoom * 100)}%
+        </span>
+        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
         <button
-          onClick={() => onUpdateViewport({ ...viewport, zoom: Math.min(viewport.zoom * 1.2, 3.0) })}
-          className="hover:text-white px-1.5 py-0.5 hover:bg-zinc-800 rounded transition-colors cursor-pointer"
-          title="放大 (Zoom In)"
+          onClick={() => zoomAroundCenter(1.2)}
+          className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
+          title="以画布中心放大 (Zoom In)"
         >
           +
         </button>
         <button
-          onClick={() => onUpdateViewport({ ...viewport, zoom: Math.max(viewport.zoom / 1.2, 0.15) })}
-          className="hover:text-white px-1.5 py-0.5 hover:bg-zinc-800 rounded transition-colors cursor-pointer"
-          title="缩小 (Zoom Out)"
+          onClick={() => zoomAroundCenter(1 / 1.2)}
+          className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
+          title="以画布中心缩小 (Zoom Out)"
         >
           -
         </button>
         <button
           onClick={handleFitToView}
-          className="hover:text-cyan-400 px-2 py-0.5 hover:bg-zinc-800 rounded transition-colors cursor-pointer text-cyan-300 font-sans"
+          className="hover:text-text-strong px-2 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer text-primary-text font-sans"
           title="适应画布 (Fit to Canvas, Key: F)"
         >
           适应画布 (F)
         </button>
 
-        <div className="w-[1px] h-3 bg-zinc-700/80 mx-0.5" />
+        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
+
+        {/* In-Canvas Fast Node Finder Trigger (⌘F) */}
+        <button
+          onClick={() => setIsFinderOpen(prev => !prev)}
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
+            isFinderOpen
+              ? 'bg-primary-soft text-primary-text border-primary-border'
+              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+          }`}
+          title="在画布中秒级搜索定位节点 (快捷键: ⌘F / Ctrl+F)"
+        >
+          <Search className="w-3.5 h-3.5 text-primary-text" />
+          <span>定位 (⌘F)</span>
+        </button>
+
+        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
 
         {/* Canvas Display Settings Popover Trigger */}
         <button
-          onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg transition-all cursor-pointer font-sans text-xs ${
+          data-settings-trigger="true"
+          onClick={() => setIsSettingsOpen(prev => !prev)}
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
             isSettingsOpen
-              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+              ? 'bg-primary-soft text-primary-text border-primary-border'
               : canvasSettings.hideAllEdges
-              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-              : 'hover:text-white hover:bg-zinc-800 text-zinc-300'
+              ? 'bg-status-warning-soft text-status-warning-text border-status-warning-border'
+              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
           }`}
           title="画布偏好与连线显示设置"
         >
           <SlidersHorizontal className="w-3.5 h-3.5" />
           <span>设置</span>
           {canvasSettings.hideAllEdges && (
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="已开启隐藏所有连线" />
+            <span className="w-1.5 h-1.5 rounded-full bg-status-warning-text" title="已开启隐藏所有连线" />
           )}
           {!canvasSettings.hideAllEdges && canvasSettings.flowAnimation !== 'off' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" title="流光动效已开启" />
+            <span className="w-1.5 h-1.5 rounded-full bg-primary-text" title="流光动效已开启" />
           )}
         </button>
+
+        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
+
+        {/* Keyboard Shortcuts Trigger Button */}
+        <button
+          onClick={() => setIsShortcutsOpen(true)}
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
+            isShortcutsOpen
+              ? 'bg-primary-soft text-primary-text border-primary-border'
+              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+          }`}
+          title="查看键盘快捷键速查指南 (快捷键: ?)"
+        >
+          <HelpCircle className="w-3.5 h-3.5 text-text-muted" />
+          <span>快捷键 (?)</span>
+        </button>
       </div>
+
+      {/* Left-Side Floating Simulation Dock */}
+      {!isSimulating ? (
+        onStartSimulation && (
+          <div className="absolute left-4 top-1/2 -translate-y-1/2 z-20">
+            <button
+              onClick={onStartSimulation}
+              className="group flex flex-col items-center gap-1.5 p-2 rounded-lg bg-surface-popover hover:bg-status-success-soft border border-border-strong hover:border-status-success-border text-text-base hover:text-status-success-text shadow-popover transition-colors cursor-pointer font-sans"
+              title="模拟运行该工作流拓扑时序与数据流向 (快捷键: 模拟中按 空格键)"
+            >
+              <div className="w-8 h-8 rounded-md bg-status-success-soft border border-status-success-border flex items-center justify-center text-status-success-text transition-colors">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+              <span className="text-[10px] font-medium tracking-wider [writing-mode:vertical-lr] select-none text-text-muted group-hover:text-status-success-text py-1">
+                模拟运行
+              </span>
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="absolute left-4 top-1/2 -translate-y-1/2 z-30 flex items-center gap-3">
+          {/* Vertical Control Rail */}
+          <div className="flex flex-col items-center gap-1.5 p-2 rounded-lg bg-surface-popover border border-border-strong shadow-popover select-none w-11">
+            {/* Exit / Close */}
+            <button
+              onClick={onSimClose}
+              className="p-1.5 text-text-muted hover:text-text-strong hover:bg-state-hover rounded-md transition-colors cursor-pointer"
+              title="退出模拟运行 (Esc)"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-6 h-[1px] bg-border-base my-0.5" />
+
+            {/* Stage Index Badge */}
+            <div
+              className="flex flex-col items-center gap-0.5 py-0.5 cursor-default"
+              title={`阶段 ${(simCurrentStageIndex ?? 0) + 1} / ${simTotalStages ?? 1}`}
+            >
+              <span className="relative flex h-2 w-2 mb-0.5">
+                <span className="w-2 h-2 rounded-full bg-status-success-text" />
+              </span>
+              <span className="text-[9px] font-mono tabular-nums font-bold text-status-success-text px-1 py-0.5 rounded-sm bg-status-success-soft border border-status-success-border">
+                {simPlaybackState === 'completed' ? 'OK' : `${(simCurrentStageIndex ?? 0) + 1}/${simTotalStages ?? 1}`}
+              </span>
+            </div>
+
+            <div className="w-6 h-[1px] bg-border-base my-0.5" />
+
+            {/* Play / Pause Primary Button */}
+            <button
+              onClick={simPlaybackState === 'running' ? onSimPause : onSimPlay}
+              className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors cursor-pointer border ${
+                simPlaybackState === 'running'
+                  ? 'bg-status-warning-soft text-status-warning-text border-status-warning-border'
+                  : 'bg-status-success-soft text-status-success-text border-status-success-border'
+              }`}
+              title={simPlaybackState === 'running' ? '暂停 (Space)' : '继续播放 (Space)'}
+            >
+              {simPlaybackState === 'running' ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+
+            {/* Step Backward */}
+            <button
+              onClick={onSimStepBackward}
+              disabled={(simCurrentStageIndex ?? 0) <= 0}
+              className={`p-1.5 rounded-md transition-colors ${
+                (simCurrentStageIndex ?? 0) <= 0
+                  ? 'text-text-subtle opacity-40 cursor-not-allowed'
+                  : 'text-text-base hover:text-text-strong hover:bg-state-hover cursor-pointer'
+              }`}
+              title="上一步单步调试 (Left Arrow)"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Step Forward */}
+            <button
+              onClick={onSimStepForward}
+              disabled={(simCurrentStageIndex ?? 0) >= (simTotalStages ?? 1) - 1}
+              className={`p-1.5 rounded-md transition-colors ${
+                (simCurrentStageIndex ?? 0) >= (simTotalStages ?? 1) - 1
+                  ? 'text-text-subtle opacity-40 cursor-not-allowed'
+                  : 'text-text-base hover:text-text-strong hover:bg-state-hover cursor-pointer'
+              }`}
+              title="下一步单步调试 (Right Arrow)"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-6 h-[1px] bg-border-base my-0.5" />
+
+            {/* Speed Toggle */}
+            <button
+              onClick={() => onSimChangeSpeed?.(simSpeed === 1 ? 2 : simSpeed === 2 ? 0.5 : 1)}
+              className="px-1.5 py-1 rounded-sm text-[10px] font-mono tabular-nums text-text-base hover:text-text-strong hover:bg-state-hover border border-border-base transition-colors cursor-pointer"
+              title="切换播放倍速"
+            >
+              {simSpeed}x
+            </button>
+
+            {/* Auto-Pan Toggle */}
+            <button
+              onClick={onSimToggleAutoPan}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer border ${
+                simAutoPan
+                  ? 'text-status-success-text bg-status-success-soft border-status-success-border'
+                  : 'border-transparent text-text-subtle hover:text-text-base'
+              }`}
+              title={simAutoPan ? '视口跟随: 开启' : '视口跟随: 关闭'}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Attached Floating Stage Narrative Bar */}
+          <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-surface-popover border border-border-strong shadow-popover text-xs select-none max-w-[280px]">
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-text-strong font-semibold truncate text-xs" title={simCurrentStageTitle}>
+                  {simCurrentStageTitle || '节点运算中'}
+                </span>
+                {simSamplerProgress !== undefined && simSamplerProgress > 0 && (
+                  <span className="font-mono tabular-nums text-primary-text text-[10px] font-bold shrink-0">
+                    {Math.round(simSamplerProgress)}%
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-text-muted font-mono mt-0.5">
+                空格 暂停/继续 · ←/→ 单步
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Floating Canvas Settings Popover Panel */}
       <CanvasSettingsPopover
@@ -925,55 +1629,53 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       />
 
       {/* Lightbox Media Modal for Node Preview */}
-      {previewAsset && (
-        <div
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
-          onClick={() => setPreviewAsset(null)}
-        >
-          <div
-            className="relative max-w-4xl max-h-[90vh] bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col text-zinc-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="h-12 px-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/60">
-              <span className="text-xs font-bold text-zinc-200 truncate max-w-[400px]">
-                {previewAsset.name}
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={previewAsset.dataUrl}
-                  download={previewAsset.name}
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
-                  title="下载原素材"
-                >
-                  <Download className="w-4 h-4" />
-                </a>
-                <button
-                  onClick={() => setPreviewAsset(null)}
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto flex items-center justify-center p-4 bg-zinc-950/90 min-h-[300px]">
-              {previewAsset.mimeType.startsWith('video/') ? (
-                <video src={previewAsset.dataUrl} controls autoPlay className="max-h-[75vh] max-w-full rounded" />
-              ) : previewAsset.mimeType.startsWith('audio/') ? (
-                <div className="p-8 text-center flex flex-col items-center">
-                  <span className="text-xs text-zinc-400 mb-3">音频素材在线试听</span>
-                  <audio src={previewAsset.dataUrl} controls autoPlay className="w-80" />
-                </div>
-              ) : (
-                <img
-                  src={previewAsset.dataUrl}
-                  alt={previewAsset.name}
-                  className="max-h-[75vh] max-w-full object-contain rounded"
-                />
-              )}
-            </div>
-          </div>
-        </div>
+      <MediaViewerModal
+        isOpen={Boolean(previewAsset)}
+        asset={previewAsset}
+        onClose={() => setPreviewAsset(null)}
+      />
+
+      {/* In-Canvas Fast Node Finder (⌘F) */}
+      {isFinderOpen && (
+        <CanvasNodeFinder
+          isOpen={isFinderOpen}
+          onClose={() => setIsFinderOpen(false)}
+          raw={raw}
+          nodePositions={nodePositions}
+          viewport={viewport}
+          containerDimensions={containerDimensions}
+          onUpdateViewport={onUpdateViewport}
+          onSelectNode={onSelectNode}
+          onHighlightNode={setFinderHighlightNodeId}
+          hideUnconnectedPorts={canvasSettings.hideUnconnectedPorts}
+          connectedPortsMap={connectedPortsMap}
+        />
       )}
+
+      {/* Bird's Eye Interactive Canvas Minimap */}
+      {canvasSettings.showMinimap && (
+        <CanvasMinimap
+          raw={raw}
+          nodePositions={nodePositions}
+          groupPositions={groupPositions}
+          organizedGroups={organizedGroups}
+          viewport={viewport}
+          containerDimensions={containerDimensions}
+          onUpdateViewport={onUpdateViewport}
+          selectedNodeId={selectedNodeId}
+          activeSimNodeIds={activeSimNodeIds}
+          hideUnconnectedPorts={canvasSettings.hideUnconnectedPorts}
+          connectedPortsMap={connectedPortsMap}
+          isOpen={isMinimapOpen}
+          onToggleOpen={() => setIsMinimapOpen(prev => !prev)}
+        />
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
+      />
     </div>
   );
 };

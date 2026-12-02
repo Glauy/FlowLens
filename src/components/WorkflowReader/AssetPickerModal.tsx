@@ -14,7 +14,7 @@ import {
   FolderOpen
 } from 'lucide-react';
 import { AssetRecord, AssetType } from '../../types/workflow';
-import { StorageService } from '../../services/storage';
+import { StorageService } from '../../lib/storage';
 
 interface AssetPickerModalProps {
   workflowId: string;
@@ -68,22 +68,22 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4 select-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[85vh] bg-[#111215] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-zinc-200"
+        className="w-full max-w-3xl max-h-[85vh] bg-surface-dialog border border-border-strong rounded-lg shadow-dialog overflow-hidden flex flex-col text-text-base"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/60 shrink-0">
+        <div className="p-4 border-b border-border-base flex items-center justify-between bg-surface-sidebar shrink-0">
           <div className="flex items-center gap-2">
-            <FolderOpen className="w-4 h-4 text-cyan-400" />
+            <FolderOpen className="w-4 h-4 text-primary-text" />
             <div>
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-text-strong">
                 {mode === 'cover' ? '选择工作流封面 (全局素材库)' : '全局素材库 (引用复用)'}
               </h3>
-              <p className="text-[11px] text-zinc-500">
+              <p className="text-[11px] text-text-muted">
                 素材为全局独立存储，支持跨工作流无损复用，无需重复上传。
               </p>
             </div>
@@ -91,22 +91,22 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 hover:bg-state-hover rounded-md text-text-muted hover:text-text-strong transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Toolbar: Search & Quick Upload */}
-        <div className="p-3.5 border-b border-zinc-800/80 bg-zinc-900/30 flex items-center justify-between gap-3 shrink-0">
+        <div className="p-3.5 border-b border-border-base bg-surface-card flex items-center justify-between gap-3 shrink-0">
           <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-text-subtle absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="搜索素材库文件名称..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 focus:border-cyan-500/80 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none"
+              className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-md pl-8 pr-3 py-1.5 text-xs text-text-strong outline-none"
             />
           </div>
 
@@ -120,7 +120,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
             />
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold cursor-pointer transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-md text-xs font-semibold cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>上传并存入素材库</span>
@@ -131,12 +131,12 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
         {/* Assets Grid */}
         <div className="flex-1 overflow-y-auto p-4">
           {isLoading ? (
-            <div className="h-48 flex items-center justify-center text-xs text-zinc-500 font-mono">
+            <div className="h-48 flex items-center justify-center text-xs text-text-muted font-mono">
               加载素材库中...
             </div>
           ) : filteredAssets.length === 0 ? (
-            <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-zinc-500">
-              <ImageIcon className="w-8 h-8 text-zinc-700 mb-2" />
+            <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-text-muted">
+              <ImageIcon className="w-8 h-8 text-text-subtle mb-2" />
               <span>未找到素材，可直接上传本地文件</span>
             </div>
           ) : (
@@ -148,29 +148,30 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                 return (
                   <div
                     key={asset.id}
-                    className={`group relative bg-zinc-900 border rounded-xl overflow-hidden transition-all flex flex-col ${
+                    className={`group relative bg-surface-card border rounded-lg overflow-hidden transition-colors flex flex-col ${
                       isCover
-                        ? 'border-amber-400 ring-2 ring-amber-400/20'
+                        ? 'border-status-warning-border ring-1 ring-status-warning-border'
                         : isLinked
-                        ? 'border-cyan-500/60 bg-zinc-850'
-                        : 'border-zinc-800 hover:border-zinc-700'
+                        ? 'border-primary-border bg-surface-popover'
+                        : 'border-border-base hover:border-border-strong'
                     }`}
                   >
                     {/* Thumbnail Preview */}
-                    <div className="relative h-28 w-full bg-zinc-950 flex items-center justify-center overflow-hidden">
+                    <div className="relative h-28 w-full bg-surface-sunken flex items-center justify-center overflow-hidden">
                       {asset.mimeType.startsWith('video/') ? (
                         <video src={asset.dataUrl} className="max-h-full max-w-full object-contain" />
                       ) : (
                         <img
                           src={asset.dataUrl}
                           alt={asset.name}
+                          onError={e => { (e.currentTarget as HTMLElement).style.display = 'none'; }}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       )}
 
                       {/* Cover Badge */}
                       {isCover && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400 text-zinc-950 flex items-center gap-0.5 shadow-md">
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-status-warning-base text-status-warning-on flex items-center gap-0.5">
                           <Star className="w-2.5 h-2.5 fill-current" />
                           <span>当前封面</span>
                         </span>
@@ -178,7 +179,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
                       {/* Linked Badge */}
                       {isLinked && !isCover && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-cyan-950/90 text-cyan-300 border border-cyan-800/60 shadow-md">
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-sm text-[9px] font-semibold bg-primary-soft text-primary-text border border-primary-border">
                           已关联
                         </span>
                       )}
@@ -186,24 +187,24 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
 
                     {/* Metadata & Actions */}
                     <div className="p-2 flex-1 flex flex-col justify-between space-y-1.5">
-                      <div className="text-[11px] font-medium text-zinc-200 truncate" title={asset.name}>
+                      <div className="text-[11px] font-medium text-text-strong truncate" title={asset.name}>
                         {asset.name}
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] text-zinc-500 font-mono">
+                      <div className="flex items-center justify-between text-[10px] text-text-muted font-mono tabular-nums">
                         <span>{Math.round(asset.size / 1024)} KB</span>
                         <span className="uppercase">{asset.type}</span>
                       </div>
 
                       {/* Action buttons */}
-                      <div className="pt-1 flex items-center gap-1 border-t border-zinc-800/80">
+                      <div className="pt-1 flex items-center gap-1 border-t border-border-subtle">
                         {/* Set as Cover button */}
                         <button
                           onClick={() => onSelectAsCover(asset.id)}
-                          className={`flex-1 py-1 rounded text-[10px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+                          className={`flex-1 py-1 rounded-sm text-[10px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                             isCover
-                              ? 'bg-amber-400 text-zinc-950'
-                              : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white'
+                              ? 'bg-status-warning-base text-status-warning-on'
+                              : 'bg-surface-sunken hover:bg-state-hover text-text-base hover:text-text-strong border border-border-base'
                           }`}
                           title="将此图设为当前工作流的代表封面"
                         >
@@ -215,7 +216,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                         {!isLinked && (
                           <button
                             onClick={() => onLinkAsset(asset.id, asset.type || 'showcase')}
-                            className="px-2.5 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 rounded text-[10px] font-medium transition-colors cursor-pointer"
+                            className="px-2.5 py-1 bg-primary-soft hover:bg-primary-base text-primary-text hover:text-text-on-primary border border-primary-border rounded-sm text-[10px] font-medium transition-colors cursor-pointer"
                             title="关联引用到当前工作流"
                           >
                             + 关联入库

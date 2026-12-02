@@ -16,39 +16,32 @@ import {
   WorkflowAssetRecord,
   AssetType
 } from '../../types/workflow';
-import { StorageService } from '../../services/storage';
-import { runLayout, extractOriginalLayout } from '../../services/layout';
+import { StorageService } from '../../lib/storage';
 import { ReaderHeader } from './ReaderHeader';
 import { GraphCanvas } from './GraphCanvas';
 import { WorkflowSheet } from './WorkflowSheet';
 import { BindAssetModal } from './BindAssetModal';
+import { AgentCopilotDrawer } from '../AgentCopilot/AgentCopilotDrawer';
+import { useComfySimulation } from '../../hooks/useComfySimulation';
+import { useWorkflowOrganizer } from '../../hooks/useWorkflowOrganizer';
+import { useProductAgent } from '../../hooks/useProductAgent';
 
 interface ReaderViewProps {
   workflowId: string;
   onBack: () => void;
+  onOpenWorkflow?: (workflowId: string) => void;
 }
 
-export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) => {
+export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack, onOpenWorkflow }) => {
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null);
   const [raw, setRaw] = useState<ComfyWorkflowRaw | null>(null);
 
   // Dock Panel State (Zero-overlay, defaults to closed for immersion)
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [dockMode, setDockMode] = useState<'workflow' | 'node'>('workflow');
-  const [fitTrigger, setFitTrigger] = useState(0);
 
-  // Layout State
-  const [currentLayout, setCurrentLayout] = useState<LayoutAlgorithm>('smart');
-  const [currentDirection, setCurrentDirection] = useState<LayoutDirection>('LR');
-  const [nodePositions, setNodePositions] = useState<Record<string, { x: number; y: number }>>({});
-  const [groupPositions, setGroupPositions] = useState<Record<string, [number, number, number, number]>>({});
-  const [viewport, setViewport] = useState<{ x: number; y: number; zoom: number }>({ x: 60, y: 60, zoom: 0.85 });
-
-  // Undo / Redo History Stack
-  const historyRef = useRef<Record<string, { x: number; y: number }>[]>([]);
-  const historyIndexRef = useRef<number>(-1);
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
+  // Workflow Layout, Grouping, Undo/Redo & Persistence Hook
+  const organizer = useWorkflowOrganizer(workflowId, raw);
 
   // Selection
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -70,36 +63,80 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
   const [bindModalParamName, setBindModalParamName] = useState<string | null>(null);
   const [bindModalSlotIndex, setBindModalSlotIndex] = useState<number | null>(null);
 
-  // Push positions to undo history
-  const pushHistory = useCallback((positions: Record<string, { x: number; y: number }>) => {
-    const nextHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
-    nextHistory.push(JSON.parse(JSON.stringify(positions)));
-    if (nextHistory.length > 30) nextHistory.shift();
-    historyRef.current = nextHistory;
-    historyIndexRef.current = nextHistory.length - 1;
+  // Decoupled Headless ComfyUI Simulation Hook
+  const sim = useComfySimulation(raw);
 
-    setCanUndo(historyIndexRef.current > 0);
-    setCanRedo(false);
+  // Agent Copilot Drawer & Focus Nodes Request
+  const [isAgentOpen, setIsAgentOpen] = useState(false);
+  const [focusNodesRequest, setFocusNodesRequest] = useState<{
+    nodeIds: string[];
+    seq: number;
+  } | null>(null);
+
+  const handleRefreshActiveWorkflow = useCallback(async () => {
+    const [wf, tags, wfTags, note, wfAssets] = await Promise.all([
+      StorageService.getWorkflowById(workflowId),
+      StorageService.getAllTags(),
+      StorageService.getWorkflowTags(workflowId),
+      StorageService.getWorkflowNote(workflowId),
+      StorageService.getWorkflowAssets(workflowId)
+    ]);
+    if (wf) setWorkflow(wf);
+    setAllTags(tags);
+    setWorkflowTags(wfTags);
+    setNoteText(note);
+    setAssets(wfAssets);
+  }, [workflowId]);
+
+  const handleFocusCanvasNodes = useCallback((nodeIds: string[]) => {
+    setFocusNodesRequest(prev => ({
+      nodeIds,
+      seq: (prev?.seq || 0) + 1
+    }));
   }, []);
 
-  // Keyboard shortcut: 'I' key toggles the Sheet
+  const agent = useProductAgent({
+    activeView: 'canvas',
+    activeWorkflow: workflow,
+    activeRaw: raw,
+    onOpenWorkflow: id => {
+      onOpenWorkflow?.(id);
+    },
+    onApplyCanvasGroups: assignments => {
+      organizer.executeCommand({ type: 'ASSIGN_GROUPS', assignments });
+    },
+    onFocusCanvasNodes: handleFocusCanvasNodes,
+    onRefreshActiveWorkflow: handleRefreshActiveWorkflow
+  });
+
+  // Keyboard shortcuts: 'I' toggles Sheet, '⌘J / Ctrl+J' toggles Agent Copilot
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) {
+      if (isBindModalOpen) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setIsAgentOpen(prev => {
+          if (!prev) setIsSheetOpen(false);
+          return !prev;
+        });
         return;
       }
-      if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey) {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setIsSheetOpen(prev => {
           if (prev && dockMode === 'workflow') return false;
           setDockMode('workflow');
+          setIsAgentOpen(false);
           return true;
         });
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [dockMode]);
+  }, [dockMode, isBindModalOpen]);
 
   // Load Workflow and associated data
   useEffect(() => {
@@ -132,40 +169,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
         parsedRaw = { nodes: [], links: [] };
       }
       setRaw(parsedRaw);
-
-      if (savedLayout && Object.keys(savedLayout.nodePositions || {}).length > 0) {
-        setNodePositions(savedLayout.nodePositions);
-        setGroupPositions(savedLayout.groupPositions || {});
-        setCurrentLayout(savedLayout.layoutType);
-        setCurrentDirection(savedLayout.direction || 'LR');
-        setViewport(savedLayout.viewport || { x: 60, y: 60, zoom: 0.85 });
-
-        historyRef.current = [JSON.parse(JSON.stringify(savedLayout.nodePositions))];
-        historyIndexRef.current = 0;
-        setCanUndo(false);
-        setCanRedo(false);
-      } else {
-        const res = runLayout('smart', parsedRaw, 'LR');
-        setNodePositions(res.nodePositions);
-        setGroupPositions(res.groupPositions);
-        setCurrentLayout('smart');
-        setCurrentDirection('LR');
-
-        historyRef.current = [JSON.parse(JSON.stringify(res.nodePositions))];
-        historyIndexRef.current = 0;
-        setCanUndo(false);
-        setCanRedo(false);
-
-        StorageService.saveWorkflowLayout({
-          workflowId,
-          layoutType: 'smart',
-          direction: 'LR',
-          nodePositions: res.nodePositions,
-          groupPositions: res.groupPositions,
-          viewport: { x: 60, y: 60, zoom: 0.85 },
-          updatedAt: Date.now()
-        });
-      }
+      organizer.hydrateLayout(parsedRaw, savedLayout);
     }
 
     loadData();
@@ -173,90 +177,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
     return () => {
       isMounted = false;
     };
-  }, [workflowId]);
-
-  // Persist layout changes
-  const persistLayout = useCallback(
-    (
-      positions: Record<string, { x: number; y: number }>,
-      groups: Record<string, [number, number, number, number]>,
-      type: LayoutAlgorithm,
-      dir: LayoutDirection,
-      vp: { x: number; y: number; zoom: number }
-    ) => {
-      StorageService.saveWorkflowLayout({
-        workflowId,
-        layoutType: type,
-        direction: dir,
-        nodePositions: positions,
-        groupPositions: groups,
-        viewport: vp,
-        updatedAt: Date.now()
-      });
-    },
-    [workflowId]
-  );
-
-  const handleUpdatePositions = (
-    newPositions: Record<string, { x: number; y: number }>,
-    addToHistory: boolean = false
-  ) => {
-    setNodePositions(newPositions);
-    if (addToHistory) {
-      setCurrentLayout('custom');
-      pushHistory(newPositions);
-      persistLayout(newPositions, groupPositions, 'custom', currentDirection, viewport);
-    }
-  };
-
-  const handleUndo = () => {
-    if (historyIndexRef.current > 0) {
-      historyIndexRef.current--;
-      const targetPos = historyRef.current[historyIndexRef.current];
-      setNodePositions(targetPos);
-      setCurrentLayout('custom');
-      setCanUndo(historyIndexRef.current > 0);
-      setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-      persistLayout(targetPos, groupPositions, 'custom', currentDirection, viewport);
-    }
-  };
-
-  const handleRedo = () => {
-    if (historyIndexRef.current < historyRef.current.length - 1) {
-      historyIndexRef.current++;
-      const targetPos = historyRef.current[historyIndexRef.current];
-      setNodePositions(targetPos);
-      setCurrentLayout('custom');
-      setCanUndo(historyIndexRef.current > 0);
-      setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-      persistLayout(targetPos, groupPositions, 'custom', currentDirection, viewport);
-    }
-  };
-
-  const handleApplyLayout = (algorithm: LayoutAlgorithm, direction?: LayoutDirection) => {
-    if (!raw) return;
-    const dir = direction || currentDirection;
-    const res = runLayout(algorithm, raw, dir);
-
-    setNodePositions(res.nodePositions);
-    setGroupPositions(res.groupPositions);
-    setCurrentLayout(algorithm);
-    if (direction) setCurrentDirection(direction);
-
-    pushHistory(res.nodePositions);
-    persistLayout(res.nodePositions, res.groupPositions, algorithm, dir, viewport);
-  };
-
-  const handleResetOriginal = () => {
-    if (!raw) return;
-    const res = extractOriginalLayout(raw);
-    setNodePositions(res.nodePositions);
-    setGroupPositions(res.groupPositions);
-    setCurrentLayout('original');
-
-    pushHistory(res.nodePositions);
-    persistLayout(res.nodePositions, res.groupPositions, 'original', currentDirection, viewport);
-  };
+  }, [workflowId, organizer.hydrateLayout]);
 
   // Single click: Selection & Highlight (keeps inspecting node in sync)
   const handleSelectNode = (nId: string | null) => {
@@ -411,34 +332,43 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
 
   if (!workflow || !raw) {
     return (
-      <div className="h-screen w-screen bg-[#0e0f12] flex items-center justify-center text-zinc-400 font-mono text-sm">
+      <div className="h-screen w-screen bg-surface-canvas flex items-center justify-center text-text-muted font-mono text-sm">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+          <div className="w-2 h-2 rounded-full bg-primary-text" />
           <span>正在加载 ComfyUI 画布...</span>
         </div>
       </div>
     );
   }
 
+  const handleRenameWorkflow = async (newName: string) => {
+    if (!workflow || !newName.trim() || newName.trim() === workflow.name) return;
+    const next = { ...workflow, name: newName.trim(), updatedAt: Date.now() };
+    setWorkflow(next);
+    await StorageService.saveWorkflow(next);
+  };
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#0e0f12] overflow-hidden select-none">
+    <div className="h-screen w-screen flex flex-col bg-surface-canvas overflow-hidden select-none">
       {/* Top Header */}
       <ReaderHeader
         workflowName={workflow.name}
+        onRenameWorkflow={handleRenameWorkflow}
         modelInfo={workflow.modelInfo}
         nodeCount={workflow.nodeCount}
         linkCount={workflow.linkCount}
         isFavorite={workflow.isFavorite}
         onToggleFavorite={handleToggleFavorite}
         onBack={onBack}
-        currentLayout={currentLayout}
-        currentDirection={currentDirection}
-        onApplyLayout={handleApplyLayout}
-        onResetOriginal={handleResetOriginal}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        canUndo={canUndo}
-        canRedo={canRedo}
+        currentLayout={organizer.currentLayout}
+        currentDirection={organizer.currentDirection}
+        onApplyLayout={organizer.applyLayout}
+        onAutoGroupOrganize={() => organizer.applyAutoGroupOrganize()}
+        onResetOriginal={organizer.resetOriginal}
+        onUndo={organizer.undo}
+        onRedo={organizer.redo}
+        canUndo={organizer.canUndo}
+        canRedo={organizer.canRedo}
         onExportWorkflow={handleExportWorkflow}
         isSheetOpen={isSheetOpen && dockMode === 'workflow'}
         onToggleSheet={() => {
@@ -447,10 +377,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
           } else {
             setIsSheetOpen(true);
             setDockMode('workflow');
+            setIsAgentOpen(false);
           }
         }}
         assetCount={assets.length}
         onOpenBindModal={() => handleOpenBindModal()}
+        isAgentOpen={isAgentOpen}
+        onToggleAgent={() => {
+          setIsAgentOpen(prev => {
+            if (!prev) setIsSheetOpen(false);
+            return !prev;
+          });
+        }}
       />
 
       {/* Main Workspace (Flex Row: Left Canvas 100% interactive + Right Zero-Overlay Dock) */}
@@ -459,27 +397,47 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
         <div className="flex-1 relative h-full overflow-hidden">
           <GraphCanvas
             raw={raw}
-            nodePositions={nodePositions}
-            groupPositions={groupPositions}
-            viewport={viewport}
-            onUpdatePositions={handleUpdatePositions}
-            onUpdateViewport={vp => {
-              setViewport(vp);
-              persistLayout(nodePositions, groupPositions, currentLayout, currentDirection, vp);
-            }}
+            nodePositions={organizer.nodePositions}
+            groupPositions={organizer.groupPositions}
+            organizedGroups={organizer.organizedGroups}
+            viewport={organizer.viewport}
+            onUpdatePositions={organizer.updateNodePositions}
+            onUpdateViewport={organizer.updateViewport}
             selectedNodeId={selectedNodeId}
             selectedNodeIds={selectedNodeIds}
             onSelectNode={handleSelectNode}
             onSelectMultipleNodes={handleSelectMultipleNodes}
             onOpenNodeDetail={handleDoubleClickNode}
-            undo={handleUndo}
-            redo={handleRedo}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            fitTrigger={fitTrigger}
+            undo={organizer.undo}
+            redo={organizer.redo}
+            canUndo={organizer.canUndo}
+            canRedo={organizer.canRedo}
+            fitTrigger={organizer.fitTrigger}
             assets={assets.map(a => a.asset)}
             workflowAssetLinks={assets}
             onBindNodeAsset={node => handleOpenBindModal(String(node.id))}
+            isSimulating={sim.isSimulating}
+            activeSimNodeIds={sim.activeNodeIds}
+            completedSimNodeIds={sim.completedNodeIds}
+            activeSimLinkIds={sim.activeLinkIds}
+            simNodeStatusMap={sim.nodeStatusMap}
+            simSamplerProgress={sim.samplerProgress}
+            simCurrentStageTitle={sim.currentStageTitle}
+            simCurrentStageIndex={sim.currentStageIndex}
+            simTotalStages={sim.totalStages}
+            simPlaybackState={sim.playbackState}
+            simSpeed={sim.speed}
+            simAutoPan={sim.autoPan}
+            autoPanTrigger={sim.autoPanTrigger}
+            onStartSimulation={sim.start}
+            onSimPlay={sim.resume}
+            onSimPause={sim.pause}
+            onSimStepForward={sim.stepForward}
+            onSimStepBackward={sim.stepBackward}
+            onSimChangeSpeed={sim.setSpeed}
+            onSimToggleAutoPan={sim.toggleAutoPan}
+            onSimClose={sim.close}
+            focusNodesRequest={focusNodesRequest}
           />
         </div>
 
@@ -516,6 +474,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({ workflowId, onBack }) =>
           onUnlinkAsset={handleUnlinkAsset}
           onBindAssetToNode={handleBindAssetToNode}
           onOpenBindModal={handleOpenBindModal}
+        />
+
+        {/* Docked Product Agent Copilot Drawer */}
+        <AgentCopilotDrawer
+          isOpen={isAgentOpen}
+          onClose={() => setIsAgentOpen(false)}
+          scopeLabel={`当前画布：${workflow.name} (${workflow.nodeCount} 节点)`}
+          scopeMode="canvas"
+          profiles={agent.profiles}
+          activeProfileId={agent.activeProfileId}
+          onSelectProfile={agent.setActiveProfileId}
+          messages={agent.messages}
+          isStreaming={agent.isStreaming}
+          onSendMessage={agent.sendMessage}
+          onAbort={agent.abortCurrentTask}
+          onClear={agent.clearMessages}
+          onApplyAction={agent.applyProposalAction}
+          onApplyAllActions={agent.applyAllProposals}
+          onOpenWorkflow={id => onOpenWorkflow?.(id)}
+          onFocusNodes={handleFocusCanvasNodes}
         />
 
         {/* Dedicated Bind Asset to Node & Parameter Modal */}

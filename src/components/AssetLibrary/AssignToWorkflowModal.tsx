@@ -4,9 +4,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { X, Check, Star, Link2, Search, Layers, Image as ImageIcon } from 'lucide-react';
+import { X, Check, Star, Link2, Search } from 'lucide-react';
 import { AssetRecord, WorkflowRecord } from '../../types/workflow';
-import { StorageService } from '../../services/storage';
+import { StorageService } from '../../lib/storage';
 
 interface AssignToWorkflowModalProps {
   asset: AssetRecord;
@@ -20,8 +20,7 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
   asset,
   isOpen,
   onClose,
-  onSuccess,
-  onOpenWorkflow
+  onSuccess
 }) => {
   const [workflows, setWorkflows] = useState<WorkflowRecord[]>([]);
   const [linkedWorkflowIds, setLinkedWorkflowIds] = useState<Set<string>>(new Set());
@@ -50,34 +49,19 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
 
   const handleSetCover = async (wf: WorkflowRecord) => {
     await StorageService.setWorkflowCover(wf.id, asset.id);
-    // Also ensure linked
-    await StorageService.linkAssetToWorkflow({
-      workflowId: wf.id,
-      assetId: asset.id,
-      assetType: 'cover',
-      caption: '从素材库指定封面',
-      order: 0
-    });
-    setWorkflows(prev => prev.map(w => w.id === wf.id ? { ...w, coverAssetId: asset.id } : w));
-    setLinkedWorkflowIds(prev => new Set(prev).add(wf.id));
+    setWorkflows(prev => prev.map(w => (w.id === wf.id ? { ...w, coverAssetId: asset.id } : w)));
     onSuccess();
   };
 
   const handleToggleLink = async (wf: WorkflowRecord) => {
     if (linkedWorkflowIds.has(wf.id)) {
-      // Unlink
       await StorageService.unlinkAssetFromWorkflow(wf.id, asset.id);
-      if (wf.coverAssetId === asset.id) {
-        await StorageService.setWorkflowCover(wf.id, null);
-        setWorkflows(prev => prev.map(w => w.id === wf.id ? { ...w, coverAssetId: undefined } : w));
-      }
       setLinkedWorkflowIds(prev => {
         const next = new Set(prev);
         next.delete(wf.id);
         return next;
       });
     } else {
-      // Link
       await StorageService.linkAssetToWorkflow({
         workflowId: wf.id,
         assetId: asset.id,
@@ -102,45 +86,45 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm flex items-center justify-center p-4 select-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[85vh] bg-[#111216] border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-zinc-200"
+        className="w-full max-w-2xl max-h-[85vh] bg-surface-dialog border border-border-base rounded-lg shadow-dialog overflow-hidden flex flex-col text-text-base"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/70">
+        <div className="p-4 border-b border-border-subtle flex items-center justify-between bg-surface-sidebar">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-purple-950 border border-purple-700/40 flex items-center justify-center text-purple-400">
+            <div className="w-8 h-8 rounded-md bg-primary-soft border border-primary-border flex items-center justify-center text-primary-text">
               <Link2 className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">关联素材至工作流</h3>
-              <p className="text-[11px] text-zinc-400 truncate max-w-md">
-                当前素材：<span className="text-zinc-200 font-medium">{asset.name}</span>
+              <h3 className="text-sm font-bold text-text-strong">关联素材至工作流</h3>
+              <p className="text-[11px] text-text-muted truncate max-w-md">
+                当前素材：<span className="text-text-strong font-medium">{asset.name}</span>
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 text-text-muted hover:text-text-strong hover:bg-state-hover rounded-md transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Search */}
-        <div className="p-3 border-b border-zinc-800/80 bg-zinc-900/30">
+        <div className="p-3 border-b border-border-subtle bg-surface-card">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="搜索工作流名称或模型类型..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 focus:border-purple-500 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none"
+              className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-md pl-8 pr-3 py-1.5 text-xs text-text-strong outline-none"
             />
           </div>
         </div>
@@ -148,11 +132,11 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
         {/* Workflows List */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {isLoading ? (
-            <div className="h-40 flex items-center justify-center text-xs text-zinc-500 font-mono">
+            <div className="h-40 flex items-center justify-center text-xs text-text-muted font-mono">
               加载工作流列表中...
             </div>
           ) : filteredWorkflows.length === 0 ? (
-            <div className="h-40 flex items-center justify-center text-xs text-zinc-500">
+            <div className="h-40 flex items-center justify-center text-xs text-text-muted">
               暂无匹配工作流
             </div>
           ) : (
@@ -163,69 +147,64 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
               return (
                 <div
                   key={wf.id}
-                  className="p-3 bg-zinc-900/60 hover:bg-zinc-900 border border-zinc-800 hover:border-zinc-700/80 rounded-xl flex items-center justify-between gap-3.5 transition-colors"
+                  className="p-3 bg-surface-card hover:bg-surface-popover border border-border-base rounded-md flex items-center justify-between gap-3.5 transition-colors"
                 >
-                  {/* Left: Workflow Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-white truncate" title={wf.name}>
+                      <span className="text-xs font-semibold text-text-strong truncate" title={wf.name}>
                         {wf.name}
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-cyan-300 border border-cyan-800/30 shrink-0">
+                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-surface-sunken text-text-muted border border-border-base shrink-0">
                         {wf.modelInfo}
                       </span>
                     </div>
-                    <div className="text-[10px] text-zinc-500 truncate mt-1">
-                      <span className="text-zinc-400 font-mono">{wf.nodeCount} 节点</span>
-                      <span className="mx-1.5 text-zinc-600">·</span>
+                    <div className="text-[11px] text-text-muted truncate mt-1">
+                      <span className="font-mono tabular-nums">{wf.nodeCount} 节点</span>
+                      <span className="mx-1.5 text-text-subtle">·</span>
                       <span>{wf.description || 'ComfyUI 流程'}</span>
                     </div>
                   </div>
 
-                  {/* Right: Actions & Badges (Cleanly separated, no duplicate status!) */}
                   <div className="flex items-center gap-2 shrink-0">
-                    {/* Cover State or Action (for images) */}
-                    {isImage && (
-                      isCover ? (
+                    {isImage &&
+                      (isCover ? (
                         <div
-                          className="px-2 py-1 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1 select-none"
+                          className="px-2 py-1 rounded-md text-[11px] font-medium bg-primary-soft text-primary-text border border-primary-border flex items-center gap-1 select-none"
                           title="当前素材已被设为此工作流的代表封面"
                         >
-                          <Star className="w-3 h-3 fill-current text-amber-400" />
+                          <Star className="w-3 h-3 fill-current" />
                           <span>当前封面</span>
                         </div>
                       ) : (
                         <button
                           onClick={() => handleSetCover(wf)}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-zinc-800 hover:bg-amber-500/15 text-zinc-300 hover:text-amber-300 border border-zinc-700 hover:border-amber-500/40 transition-colors flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-surface-sunken hover:bg-state-hover text-text-base hover:text-text-strong border border-border-base transition-colors flex items-center gap-1 cursor-pointer"
                           title="将此图片设为此工作流的展示封面"
                         >
-                          <Star className="w-3 h-3 text-zinc-400" />
+                          <Star className="w-3 h-3 text-text-muted" />
                           <span>设为封面</span>
                         </button>
-                      )
-                    )}
+                      ))}
 
-                    {/* Link / Unlink Action */}
                     <button
                       onClick={() => handleToggleLink(wf)}
-                      className={`group px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
+                      className={`group px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors flex items-center gap-1.5 cursor-pointer border ${
                         isLinked
-                          ? 'bg-purple-950/40 text-purple-300 border border-purple-500/40 hover:bg-rose-950/40 hover:text-rose-300 hover:border-rose-500/40'
-                          : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700'
+                          ? 'bg-primary-soft text-primary-text border-primary-border hover:bg-status-danger-soft hover:text-status-danger-text hover:border-status-danger-border'
+                          : 'bg-surface-sunken hover:bg-state-hover text-text-base border-border-base'
                       }`}
                       title={isLinked ? '点击解除素材与此工作流的关联' : '关联此素材至该工作流'}
                     >
                       {isLinked ? (
                         <>
-                          <Check className="w-3 h-3 text-purple-400 group-hover:hidden" />
-                          <X className="w-3 h-3 text-rose-400 hidden group-hover:inline" />
+                          <Check className="w-3 h-3 group-hover:hidden" />
+                          <X className="w-3 h-3 hidden group-hover:inline" />
                           <span className="group-hover:hidden">已关联</span>
                           <span className="hidden group-hover:inline">取消关联</span>
                         </>
                       ) : (
                         <>
-                          <Link2 className="w-3 h-3 text-zinc-400" />
+                          <Link2 className="w-3 h-3 text-text-muted" />
                           <span>关联入库</span>
                         </>
                       )}
@@ -238,11 +217,11 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3 border-t border-zinc-800 bg-zinc-950/60 flex items-center justify-between text-[11px] text-zinc-500">
-          <span>素材与工作流为多对多关联，无损复用，随时解绑</span>
+        <div className="p-3 border-t border-border-subtle bg-surface-sidebar flex items-center justify-between text-[11px] text-text-muted">
+          <span>封面仅为代表图引用；点击「关联入库」将素材绑定至工作流节点参数</span>
           <button
             onClick={onClose}
-            className="px-3.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs cursor-pointer"
+            className="px-3.5 py-1 bg-surface-card hover:bg-surface-popover border border-border-base text-text-strong rounded-md text-xs cursor-pointer"
           >
             完成
           </button>

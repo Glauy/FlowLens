@@ -18,10 +18,11 @@ import {
   FolderOpen,
   Music,
   FileText,
-  Volume2,
   Search,
   Link2,
-  Sliders
+  Sliders,
+  AlertCircle,
+  Upload
 } from 'lucide-react';
 import {
   WorkflowRecord,
@@ -33,10 +34,11 @@ import {
   ComfyNode,
   ComfyWorkflowRaw
 } from '../../types/workflow';
-import { StorageService } from '../../services/storage';
+import { StorageService } from '../../lib/storage';
 import { AssetPickerModal } from './AssetPickerModal';
 import { filterCandidateNodes, CandidateNode } from '../../utils/nodeCandidateUtils';
 import { NodeDetailDrawer } from './NodeDetailDrawer';
+import { MediaViewerModal } from '../MediaViewer';
 
 export type SheetTab = 'info' | 'notes' | 'assets';
 
@@ -111,8 +113,10 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
   // Cover asset resolution
   const [coverAsset, setCoverAsset] = useState<AssetRecord | null>(null);
+  const [coverImageFailed, setCoverImageFailed] = useState(false);
 
   useEffect(() => {
+    setCoverImageFailed(false);
     async function loadCover() {
       if (workflow.coverAssetId) {
         const found = assets.find(a => a.asset.id === workflow.coverAssetId)?.asset;
@@ -266,14 +270,9 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
         size: file.size,
         createdAt: Date.now()
       };
+      // 1. Save asset to global pool
       await StorageService.saveAsset(assetRecord);
-      await StorageService.linkAssetToWorkflow({
-        workflowId: workflow.id,
-        assetId,
-        assetType: 'cover',
-        caption: '工作流封面',
-        order: 0
-      });
+      // 2. Pure reference: set coverAssetId (decoupled from workflow_assets)
       await StorageService.setWorkflowCover(workflow.id, assetId);
       onUpdateWorkflow({ coverAssetId: assetId, updatedAt: Date.now() });
     };
@@ -310,36 +309,36 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
     <>
       {/* Docked Zero-Overlay Right Panel: NO backdrop, canvas remains 100% interactive! */}
       <aside
-        className="w-[420px] xl:w-[460px] h-full bg-[#111216] border-l border-zinc-800/90 shadow-2xl flex flex-col text-zinc-200 select-none shrink-0 z-20 animate-in slide-in-from-right duration-200"
+        className="w-[420px] xl:w-[460px] h-full bg-surface-dialog border-l border-border-base shadow-dialog flex flex-col text-text-base select-none shrink-0 z-20"
       >
         {/* Top Dock Bar: Dual Mode Switcher & Close */}
-        <div className="h-14 px-4 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-950/80 shrink-0 gap-2">
+        <div className="h-14 px-4 border-b border-border-base flex items-center justify-between bg-surface-sidebar shrink-0 gap-2">
           {/* Mode Switcher Segmented Control */}
-          <div className="flex items-center bg-zinc-900 p-0.5 rounded-xl border border-zinc-800 text-xs">
+          <div className="flex items-center bg-surface-sunken p-0.5 rounded-md border border-border-base text-xs">
             <button
               onClick={() => onSwitchDockMode?.('workflow')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium transition-colors cursor-pointer ${
                 dockMode === 'workflow'
-                  ? 'bg-cyan-950 text-cyan-300 border border-cyan-800/70 shadow-sm font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-primary-soft text-primary-text border border-primary-border font-semibold'
+                  : 'border border-transparent text-text-muted hover:text-text-strong'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+              <BookOpen className="w-3.5 h-3.5 text-primary-text" />
               <span>工作流档案</span>
             </button>
 
             <button
               onClick={() => onSwitchDockMode?.('node')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium transition-colors cursor-pointer ${
                 dockMode === 'node'
-                  ? 'bg-zinc-800 text-white shadow-sm font-semibold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-primary-soft text-primary-text border border-primary-border font-semibold'
+                  : 'border border-transparent text-text-muted hover:text-text-strong'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+              <Sliders className="w-3.5 h-3.5 text-primary-text" />
               <span>节点详情</span>
               {inspectingNode ? (
-                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-zinc-700 text-cyan-300 font-bold">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-sm bg-surface-card text-primary-text border border-border-base font-semibold tabular-nums">
                   #{inspectingNode.id}
                 </span>
               ) : null}
@@ -348,7 +347,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 hover:bg-zinc-800 text-zinc-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 hover:bg-state-hover text-text-muted hover:text-text-strong rounded-md transition-colors cursor-pointer"
             title="折叠侧边栏 (快捷键: I)"
           >
             <X className="w-4 h-4" />
@@ -365,28 +364,76 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               workflowAssetLinks={assets}
               onOpenBindAssetModal={onOpenBindAssetModal}
               onUnbindNodeAsset={onUnbindNodeAsset}
+              onPreviewAsset={setPreviewingAsset}
               isEmbedded={true}
             />
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-zinc-500">
-              <Sliders className="w-10 h-10 text-zinc-700 mb-3" />
-              <span className="text-xs font-semibold text-zinc-300">未选择工作流节点</span>
-              <span className="text-[11px] text-zinc-500 mt-1 max-w-xs leading-relaxed">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-text-muted">
+              <Sliders className="w-10 h-10 text-text-subtle mb-3" />
+              <span className="text-xs font-semibold text-text-base">未选择工作流节点</span>
+              <span className="text-[11px] text-text-muted mt-1 max-w-xs leading-relaxed">
                 在左侧画布中点击或双击任意节点，即可在此实时并排查看与调试其参数、端口及绑定素材
               </span>
             </div>
           )
         ) : (
           <>
+            {/* Persistent Workflow Identity Header (Retains clear context across all tabs) */}
+            <div className="px-5 py-3 border-b border-border-base bg-surface-sidebar flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-text-strong truncate" title={workflow.name}>
+                    {workflow.name}
+                  </h3>
+                  {workflow.isFavorite && (
+                    <Star className="w-3.5 h-3.5 text-status-warning-text fill-current shrink-0" />
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 mt-1 font-mono text-[10px] text-text-muted tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded-sm bg-surface-sunken text-text-base border border-border-base font-semibold">
+                    {workflow.modelInfo}
+                  </span>
+                  {workflow.extractedMeta?.quantization && (
+                    <span className="px-1.5 py-0.5 rounded-sm bg-surface-sunken text-text-muted border border-border-base">
+                      {workflow.extractedMeta.quantization}
+                    </span>
+                  )}
+                  <span className="text-text-subtle">•</span>
+                  <span>{workflow.nodeCount} 节点</span>
+                  <span className="text-text-subtle">•</span>
+                  <span>{workflow.linkCount} 连线</span>
+                </div>
+              </div>
+
+              {/* Quick Cover Mini-Preview / Trigger */}
+              <div
+                onClick={() => {
+                  setPickerMode('cover');
+                  setIsPickerModalOpen(true);
+                }}
+                className="relative w-12 h-10 rounded-md overflow-hidden bg-surface-sunken border border-border-base hover:border-primary-border shrink-0 flex items-center justify-center cursor-pointer group transition-colors"
+                title={coverAsset ? `当前视觉封面：${coverAsset.name} (点击更换)` : '未设视觉封面 (点击从素材库配置)'}
+              >
+                {coverAsset && !coverImageFailed ? (
+                  <img src={coverAsset.dataUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <ImageIcon className="w-4 h-4 text-text-subtle group-hover:text-primary-text transition-colors" />
+                )}
+                <div className="absolute inset-0 bg-media-scrim opacity-0 group-hover:opacity-100 flex items-center justify-center text-[9px] text-text-on-media font-medium transition-opacity">
+                  封面
+                </div>
+              </div>
+            </div>
+
             {/* 3 Tabs Navigation Bar inside Workflow Mode */}
-            <div className="flex border-b border-zinc-800 bg-zinc-950/30 text-xs font-medium px-4 shrink-0">
+            <div className="flex border-b border-border-base bg-surface-sidebar text-xs font-medium px-4 shrink-0">
               {/* Tab 1: 心得备忘 (Notes first for high-frequency reference) */}
               <button
                 onClick={() => setActiveTab('notes')}
-                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'notes'
-                    ? 'border-amber-400 text-amber-300 font-semibold bg-zinc-900/40'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    ? 'border-primary-base text-text-strong font-semibold bg-surface-card/50'
+                    : 'border-transparent text-text-muted hover:text-text-base'
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
@@ -396,29 +443,29 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               {/* Tab 2: 属性与标签 */}
               <button
                 onClick={() => setActiveTab('info')}
-                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'info'
-                    ? 'border-cyan-400 text-cyan-300 font-semibold bg-zinc-900/40'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    ? 'border-primary-base text-text-strong font-semibold bg-surface-card/50'
+                    : 'border-transparent text-text-muted hover:text-text-base'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>属性与标签</span>
+                <span>规格与标签</span>
               </button>
 
               {/* Tab 3: 素材关联 */}
               <button
                 onClick={() => setActiveTab('assets')}
-                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-all cursor-pointer ${
+                className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
                   activeTab === 'assets'
-                    ? 'border-emerald-400 text-emerald-300 font-semibold bg-zinc-900/40'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    ? 'border-primary-base text-text-strong font-semibold bg-surface-card/50'
+                    : 'border-transparent text-text-muted hover:text-text-base'
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
                 <span>素材关联</span>
                 {assets.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-emerald-500 text-zinc-950 ml-0.5">
+                  <span className="px-1.5 py-0.5 rounded-sm text-[10px] font-mono font-semibold bg-surface-card border border-border-base text-text-muted ml-0.5 tabular-nums">
                     {assets.length}
                   </span>
                 )}
@@ -430,68 +477,79 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
           {/* Tab 1: Info & Tags */}
           {activeTab === 'info' && (
             <div className="p-5 space-y-5">
-              {/* Dedicated Workflow Cover Section */}
-              <div className="p-3.5 bg-zinc-900/60 rounded-xl border border-zinc-800/90 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Star className="w-3.5 h-3.5 text-amber-400 fill-current" />
-                    <span>独立工作流封面 (Cover)</span>
+              {/* Compact Cover & Visual Identity Strip */}
+              <div className="p-3 bg-surface-card rounded-lg border border-border-base flex items-center justify-between gap-3.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    onClick={() => {
+                      setPickerMode('cover');
+                      setIsPickerModalOpen(true);
+                    }}
+                    className="relative w-20 h-14 rounded-md overflow-hidden bg-surface-sunken border border-border-base shrink-0 flex items-center justify-center cursor-pointer group"
+                    title="点击更换工作流封面"
+                  >
+                    {coverAsset && !coverImageFailed ? (
+                      <img
+                        src={coverAsset.dataUrl}
+                        alt="Workflow Cover"
+                        onError={() => setCoverImageFailed(true)}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      />
+                    ) : coverAsset && coverImageFailed ? (
+                      <div className="flex flex-col items-center justify-center p-1 text-center bg-status-danger-soft text-status-danger-text w-full h-full">
+                        <AlertCircle className="w-4 h-4" />
+                        <span className="text-[9px] mt-0.5">失效</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-text-subtle group-hover:text-primary-text transition-colors">
+                        <ImageIcon className="w-4 h-4 mb-0.5" />
+                        <span className="text-[9px] font-mono">纯拓扑</span>
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-media-scrim opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[10px] text-text-on-media font-medium">
+                      换封面
+                    </div>
                   </div>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-text-strong">
+                        {coverAsset && !coverImageFailed ? '已设视觉封面' : coverAsset ? '封面加载异常' : '默认拓扑蓝图'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-text-muted truncate mt-0.5 max-w-[210px]">
+                      {coverAsset ? coverAsset.name : '工作流卡片默认展示专属节点拓扑线'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => {
+                      setPickerMode('cover');
+                      setIsPickerModalOpen(true);
+                    }}
+                    className="px-2.5 py-1 bg-surface-popover hover:bg-state-hover text-text-base border border-border-base rounded-md text-xs font-medium transition-colors cursor-pointer"
+                  >
+                    从素材库选
+                  </button>
+                  <button
+                    onClick={() => coverFileInputRef.current?.click()}
+                    className="p-1.5 bg-surface-sunken hover:bg-state-hover text-text-muted hover:text-text-strong border border-border-base rounded-md transition-colors cursor-pointer"
+                    title="上传本地新图片设为封面"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
                   {coverAsset && (
                     <button
                       onClick={handleRemoveCover}
-                      className="text-[10px] text-zinc-500 hover:text-red-400 transition-colors cursor-pointer"
+                      className="p-1.5 text-text-subtle hover:text-status-danger-text hover:bg-status-danger-soft rounded-md transition-colors cursor-pointer"
+                      title="清除封面 (恢复默认拓扑图)"
                     >
-                      移除封面
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
-
-                {coverAsset ? (
-                  <div className="relative h-44 rounded-lg overflow-hidden bg-zinc-950 border border-zinc-800 flex items-center justify-center group">
-                    <img
-                      src={coverAsset.dataUrl}
-                      alt="Workflow Cover"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                      <button
-                        onClick={() => {
-                          setPickerMode('cover');
-                          setIsPickerModalOpen(true);
-                        }}
-                        className="px-3 py-1.5 bg-white/20 hover:bg-white/30 backdrop-blur-md rounded-lg text-xs font-medium text-white transition-colors cursor-pointer"
-                      >
-                        从素材库更换
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="h-32 rounded-lg border-2 border-dashed border-zinc-800 bg-zinc-950/40 flex flex-col items-center justify-center p-3 text-center">
-                    <ImageIcon className="w-6 h-6 text-zinc-600 mb-1" />
-                    <span className="text-xs text-zinc-400 font-medium">尚未设置封面</span>
-                    <span className="text-[10px] text-zinc-500 mt-0.5">
-                      可在全局素材库中挑选图片作为封面，或直接上传
-                    </span>
-                    <div className="flex items-center gap-2 mt-2.5">
-                      <button
-                        onClick={() => {
-                          setPickerMode('cover');
-                          setIsPickerModalOpen(true);
-                        }}
-                        className="px-2.5 py-1 bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                      >
-                        从素材库选取
-                      </button>
-                      <button
-                        onClick={() => coverFileInputRef.current?.click()}
-                        className="px-2.5 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                      >
-                        上传新封面
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 <input
                   ref={coverFileInputRef}
@@ -505,7 +563,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               {/* Title & Desc */}
               <div className="space-y-3">
                 <div>
-                  <label className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block mb-1">
+                  <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider block mb-1">
                     工作流名称
                   </label>
                   <input
@@ -513,12 +571,12 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                     value={name}
                     onChange={e => setName(e.target.value)}
                     onBlur={handleSaveInfo}
-                    className="w-full bg-zinc-900/90 border border-zinc-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-white outline-none font-medium"
+                    className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-md px-3 py-2 text-xs text-text-strong outline-none font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block mb-1">
+                  <label className="text-[10px] font-bold text-text-muted uppercase tracking-wider block mb-1">
                     简短描述
                   </label>
                   <textarea
@@ -526,24 +584,24 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                     onChange={e => setDescription(e.target.value)}
                     onBlur={handleSaveInfo}
                     rows={2}
-                    className="w-full bg-zinc-900/90 border border-zinc-800 focus:border-cyan-500 rounded-xl px-3 py-2 text-xs text-zinc-300 outline-none leading-relaxed resize-none"
+                    className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-md px-3 py-2 text-xs text-text-base outline-none leading-relaxed resize-none"
                   />
                 </div>
               </div>
 
               {/* Topology & Model Stats */}
-              <div className="p-3.5 bg-zinc-900/60 rounded-xl border border-zinc-800/80 space-y-2.5">
-                <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
+              <div className="p-3.5 bg-surface-card rounded-lg border border-border-base space-y-2.5">
+                <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider">
                   拓扑与模型元数据
                 </div>
                 <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="bg-zinc-950/70 p-2 rounded-lg border border-zinc-800/80">
-                    <div className="text-zinc-500 text-[10px]">模型架构</div>
-                    <div className="font-semibold text-cyan-300 truncate">{workflow.modelInfo}</div>
+                  <div className="bg-surface-sunken p-2 rounded-md border border-border-base">
+                    <div className="text-text-muted text-[10px]">模型架构</div>
+                    <div className="font-semibold text-primary-text truncate">{workflow.modelInfo}</div>
                   </div>
-                  <div className="bg-zinc-950/70 p-2 rounded-lg border border-zinc-800/80">
-                    <div className="text-zinc-500 text-[10px]">节点与连线</div>
-                    <div className="font-semibold text-zinc-200">
+                  <div className="bg-surface-sunken p-2 rounded-md border border-border-base">
+                    <div className="text-text-muted text-[10px]">节点与连线</div>
+                    <div className="font-semibold text-text-strong tabular-nums">
                       {workflow.nodeCount} 节点 / {workflow.linkCount} 连线
                     </div>
                   </div>
@@ -551,12 +609,12 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
                 {workflow.extractedMeta?.checkpoints?.length > 0 && (
                   <div className="text-xs pt-1">
-                    <div className="text-zinc-500 text-[10px] mb-1">检测到的 Checkpoint</div>
+                    <div className="text-text-muted text-[10px] mb-1">检测到的 Checkpoint</div>
                     <div className="space-y-1">
                       {workflow.extractedMeta.checkpoints.map((ck, i) => (
                         <div
                           key={i}
-                          className="text-[11px] font-mono text-purple-300 bg-purple-950/30 px-2 py-1 rounded border border-purple-800/40 truncate"
+                          className="text-[11px] font-mono text-text-base bg-surface-sunken px-2 py-1 rounded-sm border border-border-base truncate"
                           title={ck}
                         >
                           {ck}
@@ -570,11 +628,11 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               {/* Multi-Dimensional Tags */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <TagIcon className="w-3.5 h-3.5 text-cyan-400" />
+                  <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
+                    <TagIcon className="w-3.5 h-3.5 text-primary-text" />
                     <span>多维标签库</span>
                   </div>
-                  <span className="text-[10px] text-zinc-500">点击切换关联</span>
+                  <span className="text-[10px] text-text-subtle">点击切换关联</span>
                 </div>
 
                 {categories.map(cat => {
@@ -583,13 +641,13 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                   return (
                     <div key={cat.id} className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-zinc-300 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: cat.color }} />
+                        <span className="font-medium text-text-base flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-text-subtle" />
                           {cat.name}
                         </span>
                         <button
                           onClick={() => setIsAddingTag(isAddingTag === cat.id ? null : cat.id)}
-                          className="text-[11px] text-zinc-500 hover:text-cyan-400 transition-colors cursor-pointer flex items-center gap-0.5"
+                          className="text-[11px] text-text-muted hover:text-primary-text transition-colors cursor-pointer flex items-center gap-0.5"
                         >
                           <Plus className="w-3 h-3" />
                           <span>添加</span>
@@ -606,12 +664,12 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                             onKeyDown={e => {
                               if (e.key === 'Enter') handleCreateNewTag(cat.id);
                             }}
-                            className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs text-white outline-none"
+                            className="flex-1 bg-surface-sunken border border-border-base focus:border-primary-border rounded-sm px-2 py-1 text-xs text-text-strong outline-none"
                             autoFocus
                           />
                           <button
                             onClick={() => handleCreateNewTag(cat.id)}
-                            className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs cursor-pointer font-medium"
+                            className="px-2.5 py-1 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-sm text-xs cursor-pointer font-medium transition-colors"
                           >
                             确定
                           </button>
@@ -627,19 +685,20 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                             <button
                               key={tag.id}
                               onClick={() => onToggleTag(tag, wfTag?.isAutoDetected)}
-                              className={`text-xs px-2.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center gap-1 ${
+                              className={`text-xs px-2.5 py-1 rounded-md border transition-colors cursor-pointer flex items-center gap-1.5 ${
                                 isLinked
-                                  ? 'bg-zinc-800 border-zinc-600 text-zinc-100 shadow-sm'
-                                  : 'bg-zinc-900/40 border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                                  ? 'bg-state-selected border-primary-border text-text-strong font-medium'
+                                  : 'bg-surface-sunken border-border-base text-text-muted hover:border-border-strong hover:text-text-base'
                               }`}
                             >
                               <span
-                                className="w-1.5 h-1.5 rounded-full"
-                                style={{ backgroundColor: isLinked ? cat.color : '#52525b' }}
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isLinked ? 'bg-primary-text' : 'bg-text-subtle'
+                                }`}
                               />
                               <span>{tag.name}</span>
                               {wfTag?.isAutoDetected && (
-                                <span className="text-[9px] bg-cyan-950 text-cyan-400 px-1 rounded ml-0.5 font-mono">
+                                <span className="text-[9px] bg-primary-soft text-primary-text border border-primary-border px-1 rounded-sm ml-0.5 font-mono">
                                   自动
                                 </span>
                               )}
@@ -658,10 +717,10 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
           {activeTab === 'notes' && (
             <div className="p-5 flex flex-col h-full space-y-3">
               <div className="flex items-center justify-between">
-                <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2">
+                <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider flex items-center gap-2">
                   <span>心得与经验沉淀</span>
                   {noteSavedBadge && (
-                    <span className="text-[10px] text-emerald-400 font-normal flex items-center gap-0.5">
+                    <span className="text-[10px] text-status-success-text font-normal flex items-center gap-0.5">
                       <Check className="w-3 h-3" /> 已自动保存
                     </span>
                   )}
@@ -669,23 +728,23 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
                 <button
                   onClick={() => setIsNotePreview(!isNotePreview)}
-                  className="px-2.5 py-1 text-xs rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors cursor-pointer flex items-center gap-1"
+                  className="px-2.5 py-1 text-xs rounded-md bg-surface-card hover:bg-state-hover border border-border-base text-text-base transition-colors cursor-pointer flex items-center gap-1"
                 >
                   <Eye className="w-3 h-3" />
                   <span>{isNotePreview ? '编辑模式' : '预览效果'}</span>
                 </button>
               </div>
 
-              <div className="text-[11px] text-zinc-500 italic leading-relaxed">
+              <div className="text-[11px] text-text-subtle leading-relaxed">
                 记录工作流用途、效果特点、关键配比、避坑经验与保留原因（支持 Markdown）。
               </div>
 
               {isNotePreview ? (
-                <div className="p-3 bg-zinc-900/50 rounded-xl border border-zinc-800 text-xs text-zinc-300 prose prose-invert max-w-none space-y-2 leading-relaxed min-h-[360px]">
+                <div className="p-3 bg-surface-sunken rounded-lg border border-border-base text-xs text-text-base max-w-none space-y-2 leading-relaxed min-h-[360px]">
                   {noteContent ? (
                     <div dangerouslySetInnerHTML={{ __html: simpleMarkdownToHtml(noteContent) }} />
                   ) : (
-                    <div className="text-zinc-600 italic">还没有记录心得，随时切换到编辑模式填写！</div>
+                    <div className="text-text-subtle italic">还没有记录心得，随时切换到编辑模式填写！</div>
                   )}
                 </div>
               ) : (
@@ -693,7 +752,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                   value={noteContent}
                   onChange={e => handleNoteChange(e.target.value)}
                   placeholder="在此记录关键采样参数、LoRA 强度配比、最佳画幅比例、负面词注意事项..."
-                  className="w-full bg-zinc-900/80 border border-zinc-800 focus:border-amber-500/80 rounded-xl p-3 text-xs text-zinc-200 outline-none leading-relaxed font-mono resize-none shadow-inner min-h-[360px]"
+                  className="w-full bg-surface-sunken border border-border-base focus:border-primary-border rounded-lg p-3 text-xs text-text-base outline-none leading-relaxed font-mono resize-none min-h-[360px]"
                 />
               )}
             </div>
@@ -703,19 +762,19 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
           {activeTab === 'assets' && (
             <div className="p-5 space-y-5">
               {/* Asset Pool Integration Banner */}
-              <div className="flex items-center justify-between p-3 bg-zinc-900/80 border border-zinc-800 rounded-xl">
+              <div className="flex items-center justify-between p-3 bg-surface-card border border-border-base rounded-lg">
                 <div>
-                  <div className="text-xs font-semibold text-zinc-200">复用已有素材</div>
-                  <div className="text-[10px] text-zinc-500">跨工作流无损引用，不占重复存储</div>
+                  <div className="text-xs font-semibold text-text-strong">复用已有素材</div>
+                  <div className="text-[10px] text-text-muted">跨工作流无损引用，不占重复存储</div>
                 </div>
                 <div className="flex items-center gap-2">
                   {onOpenBindModal && (
                     <button
                       onClick={() => onOpenBindModal()}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-cyan-300 border border-zinc-700 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-sunken hover:bg-state-hover text-text-base border border-border-base rounded-md text-xs font-medium transition-colors cursor-pointer"
                       title="打开节点参数精准绑定中心"
                     >
-                      <Link2 className="w-3.5 h-3.5" />
+                      <Link2 className="w-3.5 h-3.5 text-primary-text" />
                       <span>节点参数绑定</span>
                     </button>
                   )}
@@ -724,7 +783,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                       setPickerMode('link');
                       setIsPickerModalOpen(true);
                     }}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                    className="flex items-center gap-1 px-3 py-1.5 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-md text-xs font-medium transition-colors cursor-pointer"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
                     <span>素材池选取引用</span>
@@ -733,20 +792,20 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               </div>
 
               {/* Upload New Asset Section with Node Binding */}
-              <div className="p-3.5 bg-zinc-900/60 border border-zinc-800 rounded-xl space-y-3">
-                <div className="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
-                  <Plus className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="p-3.5 bg-surface-card border border-border-base rounded-lg space-y-3">
+                <div className="text-xs font-semibold text-text-strong flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-primary-text" />
                   <span>上传新素材并存入素材池</span>
                 </div>
 
                 <div className="space-y-2.5">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-zinc-400 block mb-1">素材用途</label>
+                      <label className="text-[10px] text-text-muted block mb-1">素材用途</label>
                       <select
                         value={uploadAssetType}
                         onChange={e => setUploadAssetType(e.target.value as AssetType)}
-                        className="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 rounded-lg px-2 py-1.5 text-xs outline-none cursor-pointer"
+                        className="w-full bg-surface-sunken border border-border-base focus:border-primary-border text-text-base rounded-md px-2 py-1.5 text-xs outline-none cursor-pointer"
                       >
                         <option value="input">输入图片 (Input)</option>
                         <option value="reference">参考图片 (Reference)</option>
@@ -761,13 +820,13 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                     </div>
 
                     <div>
-                      <label className="text-[10px] text-zinc-400 block mb-1">简要说明</label>
+                      <label className="text-[10px] text-text-muted block mb-1">简要说明</label>
                       <input
                         type="text"
                         placeholder="如：原图姿势 / 最终渲染"
                         value={uploadCaption}
                         onChange={e => setUploadCaption(e.target.value)}
-                        className="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                        className="w-full bg-surface-sunken border border-border-base focus:border-primary-border text-text-base rounded-md px-2.5 py-1.5 text-xs outline-none"
                       />
                     </div>
                   </div>
@@ -775,21 +834,21 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                   {/* Node Binding Selector: Filter out candidate nodes */}
                   <div className="pt-0.5">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[10px] text-zinc-400 font-medium flex items-center gap-1">
-                        <Link2 className="w-3 h-3 text-emerald-400" />
+                      <label className="text-[10px] text-text-muted font-medium flex items-center gap-1">
+                        <Link2 className="w-3 h-3 text-primary-text" />
                         <span>绑定显示节点 (可选)</span>
                       </label>
-                      <span className="text-[9px] text-zinc-500 font-mono">同一节点激活唯一样本</span>
+                      <span className="text-[9px] text-text-subtle font-mono">同一节点激活唯一样本</span>
                     </div>
 
                     <select
                       value={uploadTargetNodeId}
                       onChange={e => setUploadTargetNodeId(e.target.value)}
-                      className="w-full bg-zinc-950 border border-zinc-800 text-zinc-200 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-emerald-500/80 cursor-pointer"
+                      className="w-full bg-surface-sunken border border-border-base text-text-base rounded-md px-2.5 py-1.5 text-xs outline-none focus:border-primary-border cursor-pointer"
                     >
-                      <option value="">🌐 无特定节点 (作为工作流全局素材 / 自由引用)</option>
+                      <option value="">无特定节点 (作为工作流全局素材 / 自由引用)</option>
                       {inputNodes.length > 0 && (
-                        <optgroup label="── 📥 推荐输入媒体节点 (LoadImage / 姿势 / 参考等) ──">
+                        <optgroup label="── 推荐输入媒体节点 (LoadImage / 姿势 / 参考等) ──">
                           {inputNodes.map(n => (
                             <option key={n.id} value={n.id}>
                               #{n.id} {n.title} ({n.type}) {n.paramPreview ? `· ${n.paramPreview}` : ''} {n.currentBoundAssetName ? `[已绑: ${n.currentBoundAssetName}]` : ''}
@@ -798,7 +857,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                         </optgroup>
                       )}
                       {outputNodes.length > 0 && (
-                        <optgroup label="── 📤 推荐输出成果节点 (SaveImage / 视频导出等) ──">
+                        <optgroup label="── 推荐输出成果节点 (SaveImage / 视频导出等) ──">
                           {outputNodes.map(n => (
                             <option key={n.id} value={n.id}>
                               #{n.id} {n.title} ({n.type}) {n.paramPreview ? `· ${n.paramPreview}` : ''} {n.currentBoundAssetName ? `[已绑: ${n.currentBoundAssetName}]` : ''}
@@ -807,7 +866,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                         </optgroup>
                       )}
                       {otherNodes.length > 0 && (
-                        <optgroup label="── 🔧 其他工作流节点 ──">
+                        <optgroup label="── 其他工作流节点 ──">
                           {otherNodes.map(n => (
                             <option key={n.id} value={n.id}>
                               #{n.id} {n.title} ({n.type})
@@ -816,7 +875,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                         </optgroup>
                       )}
                     </select>
-                    <p className="text-[10px] text-zinc-500 mt-1 leading-normal">
+                    <p className="text-[10px] text-text-subtle mt-1 leading-normal">
                       绑定节点后，该素材将直接在画布对应节点上渲染显示；若选择已被绑定的节点，将自动替换为新素材。
                     </p>
                   </div>
@@ -831,7 +890,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full py-2 bg-surface-sunken hover:bg-state-hover text-primary-text border border-primary-border rounded-md text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>选择本地文件上传并绑定</span>
@@ -842,42 +901,41 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
               {/* Linked Assets Header & Categorized Filters */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>已关联素材 ({assets.length})</span>
+                  <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-primary-text" />
+                    <span className="tabular-nums">已关联素材 ({assets.length})</span>
                   </div>
                 </div>
 
                 {/* Sub-Filters and Search */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-zinc-950/60 p-1.5 rounded-xl border border-zinc-800">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-surface-sunken p-1.5 rounded-lg border border-border-base">
                   <div className="flex items-center gap-1 text-[11px]">
                     <button
                       onClick={() => setAssetFilter('all')}
-                      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-sm transition-colors cursor-pointer tabular-nums ${
                         assetFilter === 'all'
-                          ? 'bg-zinc-800 text-white font-medium shadow-sm'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-primary-soft text-primary-text border border-primary-border font-medium'
+                          : 'border border-transparent text-text-muted hover:text-text-strong'
                       }`}
                     >
                       全部 ({assets.length})
                     </button>
                     <button
                       onClick={() => setAssetFilter('bound')}
-                      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
+                      className={`px-2.5 py-1 rounded-sm transition-colors cursor-pointer flex items-center gap-1 tabular-nums ${
                         assetFilter === 'bound'
-                          ? 'bg-emerald-950/80 text-emerald-300 font-medium border border-emerald-500/30'
-                          : 'text-zinc-400 hover:text-emerald-300'
+                          ? 'bg-primary-soft text-primary-text border border-primary-border font-medium'
+                          : 'border border-transparent text-text-muted hover:text-text-strong'
                       }`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       <span>已绑定节点 ({boundCount})</span>
                     </button>
                     <button
                       onClick={() => setAssetFilter('global')}
-                      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-sm transition-colors cursor-pointer tabular-nums ${
                         assetFilter === 'global'
-                          ? 'bg-zinc-800 text-cyan-300 font-medium shadow-sm'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-primary-soft text-primary-text border border-primary-border font-medium'
+                          : 'border border-transparent text-text-muted hover:text-text-strong'
                       }`}
                     >
                       全局素材 ({globalCount})
@@ -885,19 +943,19 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                   </div>
 
                   <div className="relative">
-                    <Search className="w-3 h-3 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3 h-3 text-text-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       placeholder="搜索素材名或绑定节点..."
                       value={assetSearchQuery}
                       onChange={e => setAssetSearchQuery(e.target.value)}
-                      className="bg-zinc-900 border border-zinc-800 focus:border-cyan-500 rounded-lg pl-7 pr-2 py-0.8 text-[11px] text-zinc-200 outline-none w-full sm:w-36"
+                      className="bg-surface-card border border-border-base focus:border-primary-border rounded-md pl-7 pr-2 py-1 text-[11px] text-text-base outline-none w-full sm:w-36"
                     />
                   </div>
                 </div>
 
                 {filteredAssets.length === 0 ? (
-                  <div className="text-xs text-zinc-600 italic py-8 text-center border border-dashed border-zinc-800 rounded-xl">
+                  <div className="text-xs text-text-muted italic py-8 text-center border border-dashed border-border-base rounded-lg">
                     {assets.length === 0
                       ? '暂无关联素材，可从全局素材池选取或上传新素材'
                       : '没有找到匹配的素材'}
@@ -913,34 +971,34 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                       return (
                         <div
                           key={asset.id}
-                          className={`group relative bg-zinc-900 border rounded-xl overflow-hidden transition-all shadow-md ${
+                          className={`group relative bg-surface-card border rounded-lg overflow-hidden transition-colors shadow-card ${
                             boundNode
-                              ? 'border-emerald-500/40 ring-1 ring-emerald-500/20'
+                              ? 'border-status-success-border'
                               : isCover
-                              ? 'border-amber-400/80 ring-1 ring-amber-400/30'
-                              : 'border-zinc-800 hover:border-zinc-700'
+                              ? 'border-status-warning-border'
+                              : 'border-border-base hover:border-border-strong'
                           }`}
                         >
                           {/* Media Preview Box */}
                           <div
-                            className="relative h-44 w-full bg-zinc-950 flex items-center justify-center cursor-pointer overflow-hidden"
+                            className="relative h-44 w-full bg-surface-sunken flex items-center justify-center cursor-pointer overflow-hidden"
                             onClick={() => setPreviewingAsset(asset)}
                           >
                             {asset.mimeType.startsWith('video/') || asset.type === 'video' ? (
                               <video src={asset.dataUrl} className="max-h-full max-w-full object-contain" controls />
                             ) : asset.mimeType.startsWith('audio/') || asset.type === 'audio' ? (
-                              <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-b from-purple-950/40 to-zinc-950">
-                                <Music className="w-8 h-8 text-purple-400 mb-2" />
-                                <span className="text-xs text-zinc-300 font-semibold mb-2">{asset.name}</span>
+                              <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-surface-sunken">
+                                <Music className="w-8 h-8 text-primary-text mb-2" />
+                                <span className="text-xs text-text-base font-semibold mb-2">{asset.name}</span>
                                 <audio src={asset.dataUrl} controls className="w-full max-w-xs h-8" />
                               </div>
                             ) : asset.mimeType.startsWith('text/') || asset.type === 'text' ? (
-                              <div className="w-full h-full p-4 overflow-y-auto bg-zinc-950 font-mono text-[11px] text-zinc-300 leading-relaxed">
-                                <div className="flex items-center gap-1.5 text-cyan-400 mb-1.5 font-bold">
+                              <div className="w-full h-full p-4 overflow-y-auto bg-surface-sunken font-mono text-[11px] text-text-base leading-relaxed">
+                                <div className="flex items-center gap-1.5 text-primary-text mb-1.5 font-bold">
                                   <FileText className="w-3.5 h-3.5" />
                                   <span>{asset.name}</span>
                                 </div>
-                                <div className="line-clamp-4 italic text-zinc-400">
+                                <div className="line-clamp-4 italic text-text-muted">
                                   {asset.dataUrl.length > 300 ? asset.dataUrl.substring(0, 300) + '...' : asset.dataUrl}
                                 </div>
                               </div>
@@ -954,31 +1012,31 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 
                             {/* Top Badges */}
                             <div className="absolute top-2 left-2 flex items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-black/75 backdrop-blur-md text-white border border-white/10 uppercase font-mono">
+                              <span className="px-2 py-0.5 rounded-sm text-[10px] font-semibold bg-media-scrim backdrop-blur-md text-text-on-media border border-border-on-media uppercase font-mono">
                                 {link.assetType}
                               </span>
                               {isCover && (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-400 text-zinc-950 flex items-center gap-0.5 shadow-md">
+                                <span className="px-2 py-0.5 rounded-sm text-[10px] font-bold bg-status-warning-base text-status-warning-on flex items-center gap-0.5 shadow-card">
                                   <Star className="w-2.5 h-2.5 fill-current" />
                                   <span>代表封面</span>
                                 </span>
                               )}
                               {boundNode && (
-                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/90 text-zinc-950 flex items-center gap-1 shadow-md">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-950 animate-pulse" />
-                                  <span>已绑定节点 #{boundNode.id}</span>
+                                <span className="px-2 py-0.5 rounded-sm text-[10px] font-bold bg-status-success-base text-status-success-on flex items-center gap-1 shadow-card">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-status-success-on" />
+                                  <span className="tabular-nums">已绑定节点 #{boundNode.id}</span>
                                 </span>
                               )}
                             </div>
 
                             {/* Hover Overlay Actions */}
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                            <div className="absolute inset-0 bg-media-scrim opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                               <button
                                 onClick={e => {
                                   e.stopPropagation();
                                   setPreviewingAsset(asset);
                                 }}
-                                className="p-2 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white rounded-full transition-colors cursor-pointer"
+                                className="p-2 bg-surface-popover hover:bg-state-hover border border-border-base text-text-strong rounded-full transition-colors cursor-pointer"
                                 title="查看大图"
                               >
                                 <Eye className="w-4 h-4" />
@@ -989,7 +1047,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                                     e.stopPropagation();
                                     handleSetCover(asset.id);
                                   }}
-                                  className="px-2.5 py-1.5 bg-amber-500/80 hover:bg-amber-500 text-zinc-950 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow-md"
+                                  className="px-2.5 py-1.5 bg-status-warning-base hover:bg-status-warning-base/90 text-status-warning-on text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1 shadow-card"
                                   title="将此图设为当前工作流的代表封面"
                                 >
                                   <Star className="w-3.5 h-3.5 fill-current" />
@@ -1001,7 +1059,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                                   e.stopPropagation();
                                   onUnlinkAsset(asset.id);
                                 }}
-                                className="p-2 bg-red-500/40 hover:bg-red-500/60 backdrop-blur-md text-red-200 rounded-full transition-colors cursor-pointer"
+                                className="p-2 bg-status-danger-soft hover:bg-status-danger-base text-status-danger-text hover:text-status-danger-on border border-status-danger-border rounded-full transition-colors cursor-pointer"
                                 title="解除与此工作流的关联 (素材仍保存在素材池)"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1010,37 +1068,37 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                           </div>
 
                           {/* Asset Name & Meta Info */}
-                          <div className="p-2.5 flex items-center justify-between text-xs border-t border-zinc-800">
+                          <div className="p-2.5 flex items-center justify-between text-xs border-t border-border-base">
                             <div className="min-w-0 pr-2">
-                              <div className="font-medium text-zinc-200 truncate">{asset.name}</div>
+                              <div className="font-medium text-text-strong truncate">{asset.name}</div>
                               {link.caption && (
-                                <div className="text-[11px] text-zinc-400 truncate">{link.caption}</div>
+                                <div className="text-[11px] text-text-muted truncate">{link.caption}</div>
                               )}
                             </div>
-                            <span className="text-[10px] text-zinc-500 font-mono shrink-0">
+                            <span className="text-[10px] text-text-subtle font-mono shrink-0 tabular-nums">
                               {Math.round(asset.size / 1024)} KB
                             </span>
                           </div>
 
                           {/* Dedicated Node Binding Controller Bar */}
-                          <div className="px-3 py-2 bg-zinc-950/70 border-t border-zinc-800/80 flex items-center justify-between gap-2 text-xs">
+                          <div className="px-3 py-2 bg-surface-sunken border-t border-border-base flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-1.5 min-w-0">
                               {boundNode ? (
-                                <div className="flex items-center gap-1.5 text-xs text-emerald-300 min-w-0">
-                                  <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                                  <span className="font-mono text-[11px] font-bold shrink-0">#{boundNode.id}</span>
-                                  <span className="truncate text-[11px] text-zinc-300" title={`${boundNode.title} (${boundNode.type})`}>
+                                <div className="flex items-center gap-1.5 text-xs text-status-success-text min-w-0">
+                                  <div className="w-2 h-2 rounded-full bg-status-success-text shrink-0" />
+                                  <span className="font-mono text-[11px] font-bold shrink-0 tabular-nums">#{boundNode.id}</span>
+                                  <span className="truncate text-[11px] text-text-base" title={`${boundNode.title} (${boundNode.type})`}>
                                     {boundNode.title}
                                   </span>
                                   {boundNode.paramPreview && (
-                                    <span className="text-[10px] text-zinc-500 truncate hidden sm:inline">
+                                    <span className="text-[10px] text-text-muted truncate hidden sm:inline">
                                       · {boundNode.paramPreview}
                                     </span>
                                   )}
                                 </div>
                               ) : (
-                                <div className="flex items-center gap-1.5 text-xs text-zinc-400 min-w-0">
-                                  <span className="text-[11px] text-zinc-500">🌐 全局素材 (未绑定节点)</span>
+                                <div className="flex items-center gap-1.5 text-xs text-text-muted min-w-0">
+                                  <span className="text-[11px] text-text-muted">全局素材 (未绑定节点)</span>
                                 </div>
                               )}
                             </div>
@@ -1050,12 +1108,12 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                               <select
                                 value={link.nodeId !== undefined && link.nodeId !== null ? String(link.nodeId) : ''}
                                 onChange={e => handleRebindAsset(asset.id, e.target.value)}
-                                className="bg-zinc-900 hover:bg-zinc-850 border border-zinc-700/80 text-zinc-300 rounded px-2 py-0.5 text-[10px] outline-none cursor-pointer max-w-[130px] truncate"
+                                className="bg-surface-card hover:bg-state-hover border border-border-base text-text-base rounded-sm px-2 py-0.5 text-[10px] outline-none cursor-pointer max-w-[130px] truncate"
                                 title="切换或解绑此素材在工作流中关联的节点"
                               >
                                 <option value="">无节点绑定 (全局)</option>
                                 {inputNodes.length > 0 && (
-                                  <optgroup label="📥 推荐输入媒体节点">
+                                  <optgroup label="推荐输入媒体节点">
                                     {inputNodes.map(n => (
                                       <option key={n.id} value={n.id}>
                                         #{n.id} {n.title} {n.id === String(link.nodeId) ? '(当前)' : n.currentBoundAssetName ? `(改绑)` : ''}
@@ -1064,7 +1122,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                                   </optgroup>
                                 )}
                                 {outputNodes.length > 0 && (
-                                  <optgroup label="📤 推荐输出成果节点">
+                                  <optgroup label="推荐输出成果节点">
                                     {outputNodes.map(n => (
                                       <option key={n.id} value={n.id}>
                                         #{n.id} {n.title} {n.id === String(link.nodeId) ? '(当前)' : n.currentBoundAssetName ? `(改绑)` : ''}
@@ -1073,7 +1131,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
                                   </optgroup>
                                 )}
                                 {otherNodes.length > 0 && (
-                                  <optgroup label="🔧 其他节点">
+                                  <optgroup label="其他节点">
                                     {otherNodes.map(n => (
                                       <option key={n.id} value={n.id}>
                                         #{n.id} {n.title}
@@ -1111,33 +1169,12 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
         />
       )}
 
-      {/* Lightbox Modal */}
-      {previewingAsset && (
-        <div
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setPreviewingAsset(null)}
-        >
-          <div
-            className="relative max-w-4xl max-h-[90vh] flex flex-col items-center"
-            onClick={e => e.stopPropagation()}
-          >
-            <button
-              onClick={() => setPreviewingAsset(null)}
-              className="absolute -top-10 right-0 text-zinc-400 hover:text-white cursor-pointer"
-            >
-              <X className="w-6 h-6" />
-            </button>
-            <img
-              src={previewingAsset.dataUrl}
-              alt={previewingAsset.name}
-              className="max-h-[80vh] max-w-full rounded-xl object-contain shadow-2xl border border-zinc-800"
-            />
-            <div className="mt-3 text-sm text-zinc-300 font-medium">
-              {previewingAsset.name}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Standardized Media Viewer Modal */}
+      <MediaViewerModal
+        isOpen={Boolean(previewingAsset)}
+        asset={previewingAsset}
+        onClose={() => setPreviewingAsset(null)}
+      />
     </>
   );
 };
@@ -1145,13 +1182,13 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
 function simpleMarkdownToHtml(md: string): string {
   if (!md) return '';
   return md
-    .replace(/^### (.*$)/gim, '<h3 class="text-sm font-bold text-white mt-3 mb-1">$1</h3>')
-    .replace(/^## (.*$)/gim, '<h2 class="text-base font-bold text-white mt-4 mb-2">$1</h2>')
-    .replace(/^# (.*$)/gim, '<h1 class="text-lg font-bold text-white mt-5 mb-2">$1</h1>')
-    .replace(/\*\*(.*?)\*\*/gim, '<strong class="text-white font-semibold">$1</strong>')
-    .replace(/\*(.*?)\*/gim, '<em class="text-zinc-300">$1</em>')
-    .replace(/`(.*?)`/gim, '<code class="bg-zinc-800 text-cyan-300 px-1 py-0.5 rounded font-mono text-[11px]">$1</code>')
-    .replace(/^\- (.*$)/gim, '<li class="ml-4 list-disc text-zinc-300">$1</li>')
+    .replace(/^### (.*$)/gim, '<h3 class="text-sm font-bold text-text-strong mt-3 mb-1">$1</h3>')
+    .replace(/^## (.*$)/gim, '<h2 class="text-base font-bold text-text-strong mt-4 mb-2">$1</h2>')
+    .replace(/^# (.*$)/gim, '<h1 class="text-lg font-bold text-text-strong mt-5 mb-2">$1</h1>')
+    .replace(/\*\*(.*?)\*\*/gim, '<strong class="text-text-strong font-semibold">$1</strong>')
+    .replace(/\*(.*?)\*/gim, '<em class="text-text-base">$1</em>')
+    .replace(/`(.*?)`/gim, '<code class="bg-surface-sunken text-primary-text border border-border-subtle px-1 py-0.5 rounded-sm font-mono text-[11px]">$1</code>')
+    .replace(/^\- (.*$)/gim, '<li class="ml-4 list-disc text-text-base">$1</li>')
     .replace(/\n$/gim, '<br />')
     .replace(/\n\n/g, '<p class="my-2"></p>');
 }

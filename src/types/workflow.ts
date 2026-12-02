@@ -79,6 +79,11 @@ export interface ExtractedMeta {
   hasInpaint: boolean;
   hasVideo: boolean;
   hasFaceRestore: boolean;
+  hasAudio?: boolean;
+  hasTTS?: boolean;
+  hasMusic?: boolean;
+  quantization?: string; // e.g. "INT8", "FP8", "GGUF Q4_K_M"
+  modelVersion?: string; // e.g. "2.1", "Schnell", "Dev", "Turbo"
 }
 
 export interface WorkflowRecord {
@@ -113,6 +118,8 @@ export interface TagCategory {
   description: string;
   color: string;
   isSystem: boolean;
+  order?: number; // Sorting priority (1, 2, 3...)
+  icon?: string; // Icon identifier for visual elegance
 }
 
 export interface Tag {
@@ -121,6 +128,8 @@ export interface Tag {
   name: string;
   color?: string;
   isAutoDetected?: boolean; // system auto-detected flag (never overwrites user tags)
+  isFeatured?: boolean; // Featured high-frequency tag to display in primary view
+  description?: string; // Tooltip or context note
 }
 
 export interface WorkflowTagRecord {
@@ -179,7 +188,7 @@ export interface WorkflowNoteRecord {
   updatedAt: number;
 }
 
-export type LayoutAlgorithm = 'original' | 'smart' | 'quick' | 'advanced' | 'custom';
+export type LayoutAlgorithm = 'original' | 'smart' | 'quick' | 'advanced' | 'semantic' | 'custom';
 export type LayoutDirection = 'LR' | 'TB';
 
 export interface WorkflowLayoutRecord {
@@ -188,6 +197,7 @@ export interface WorkflowLayoutRecord {
   direction: LayoutDirection;
   nodePositions: Record<string, { x: number; y: number }>;
   groupPositions?: Record<string, [number, number, number, number]>;
+  organizedGroups?: ComfyGroup[];
   viewport: { x: number; y: number; zoom: number };
   updatedAt: number;
 }

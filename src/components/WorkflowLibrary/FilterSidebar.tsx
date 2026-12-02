@@ -3,24 +3,37 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   TagCategory,
   Tag
 } from '../../types/workflow';
 import {
-  Filter,
   Star,
   Plus,
   ChevronDown,
   ChevronRight,
+  Layers,
+  Palette,
+  Target,
+  FolderOpen,
+  Clock,
+  Inbox,
+  Cpu,
+  Zap,
+  CheckCircle2,
+  PanelLeftClose,
+  RotateCcw,
+  Sparkles,
   X
 } from 'lucide-react';
+
+export type SystemNavView = 'all' | 'favorites' | 'recent' | 'untagged';
 
 interface FilterSidebarProps {
   categories: TagCategory[];
   allTags: Tag[];
-  selectedTagIds: Set<string>; // All currently selected tag IDs
+  selectedTagIds: Set<string>;
   onToggleTagFilter: (tagId: string) => void;
   isOnlyFavorites: boolean;
   onToggleOnlyFavorites: () => void;
@@ -29,7 +42,24 @@ interface FilterSidebarProps {
   onCreateCategory: (name: string, color: string) => Promise<void>;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
+  totalWorkflowsCount: number;
+  favoritesCount: number;
+  untaggedCount: number;
+  tagCountsMap: Map<string, number>;
+  onOpenAssetHub?: () => void;
+  activeNavView: SystemNavView;
+  onSelectNavView: (view: SystemNavView) => void;
+  onToggleSidebar?: () => void;
 }
+
+const CATEGORY_ICON_MAP: Record<string, React.ReactNode> = {
+  Target: <Target className="w-3.5 h-3.5" />,
+  Cpu: <Cpu className="w-3.5 h-3.5" />,
+  Zap: <Zap className="w-3.5 h-3.5" />,
+  Palette: <Palette className="w-3.5 h-3.5" />,
+  Layers: <Layers className="w-3.5 h-3.5" />,
+  Sparkles: <Sparkles className="w-3.5 h-3.5" />
+};
 
 export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   categories,
@@ -42,25 +72,44 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   onCreateTag,
   onCreateCategory,
   isOpenMobile,
-  onCloseMobile
+  onCloseMobile,
+  totalWorkflowsCount,
+  favoritesCount,
+  untaggedCount,
+  tagCountsMap,
+  onOpenAssetHub,
+  activeNavView,
+  onSelectNavView,
+  onToggleSidebar
 }) => {
-  // Collapsed sections
-  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
+  const [openCategories, setOpenCategories] = useState<Set<string>>(() => {
+    const init = new Set<string>();
+    selectedTagIds.forEach(tId => {
+      const tag = allTags.find(t => t.id === tId);
+      if (tag) init.add(tag.categoryId);
+    });
+    return init;
+  });
 
-  // Inline tag creation
   const [addingTagCatId, setAddingTagCatId] = useState<string | null>(null);
   const [newTagName, setNewTagName] = useState('');
 
-  // Inline category creation
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCatName, setNewCatName] = useState('');
-  const [newCatColor, setNewCatColor] = useState('#8b5cf6');
 
-  const toggleCollapse = (catId: string) => {
-    const next = new Set(collapsedCategories);
+  const toggleCategory = (catId: string) => {
+    const next = new Set(openCategories);
     if (next.has(catId)) next.delete(catId);
     else next.add(catId);
-    setCollapsedCategories(next);
+    setOpenCategories(next);
+  };
+
+  const handleClearCategoryTags = (catTags: Tag[]) => {
+    catTags.forEach(tag => {
+      if (selectedTagIds.has(tag.id)) {
+        onToggleTagFilter(tag.id);
+      }
+    });
   };
 
   const handleCreateTagSubmit = async (catId: string) => {
@@ -72,197 +121,321 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
 
   const handleCreateCategorySubmit = async () => {
     if (!newCatName.trim()) return;
-    await onCreateCategory(newCatName.trim(), newCatColor);
+    await onCreateCategory(newCatName.trim(), 'neutral');
     setNewCatName('');
     setIsAddingCategory(false);
   };
 
+  const sortedCategories = useMemo(() => {
+    return [...categories].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  }, [categories]);
+
+  const totalActiveFilters = selectedTagIds.size + (isOnlyFavorites ? 1 : 0);
+
   const content = (
-    <div className="flex flex-col h-full text-zinc-300">
-      {/* Sidebar Header */}
-      <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
+    <div className="flex flex-col h-full text-text-base select-none bg-surface-sidebar">
+      {/* Sidebar Top Header */}
+      <div className="px-3.5 py-3 border-b border-border-subtle flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-cyan-400" />
-          <h2 className="text-sm font-bold text-white tracking-wide">多维标签筛选</h2>
+          <span className="text-xs font-semibold text-text-strong tracking-wide">
+            工作区与筛选
+          </span>
+          {totalActiveFilters > 0 && (
+            <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-primary-soft text-primary-text border border-primary-border">
+              {totalActiveFilters} 激活
+            </span>
+          )}
         </div>
 
-        {(selectedTagIds.size > 0 || isOnlyFavorites) && (
-          <button
-            onClick={onClearFilters}
-            className="text-[11px] text-zinc-400 hover:text-cyan-400 transition-colors cursor-pointer flex items-center gap-1"
-          >
-            <X className="w-3 h-3" />
-            <span>重置</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {totalActiveFilters > 0 && (
+            <button
+              onClick={onClearFilters}
+              className="text-[11px] text-text-muted hover:text-primary-text flex items-center gap-0.5 transition-colors cursor-pointer"
+              title="重置所有筛选"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+              <span>重置</span>
+            </button>
+          )}
+
+          {onToggleSidebar && (
+            <button
+              onClick={onToggleSidebar}
+              className="p-1 rounded-sm text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+              title="收起侧边栏 (⌘B)"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Filter Mode Notice */}
-      <div className="px-4 py-2 bg-zinc-900/40 border-b border-zinc-800/60 text-[10px] text-zinc-400 leading-relaxed font-mono">
-        💡 同维度标签多选为 <span className="text-cyan-300 font-bold">OR</span>，不同维度之间采用 <span className="text-purple-300 font-bold">AND</span> 逻辑。
-      </div>
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto p-3 space-y-4">
+        <div className="space-y-0.5">
+          <div className="px-2 text-[11px] font-semibold text-text-subtle mb-1">
+            知识库视图
+          </div>
 
-      {/* Filter Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {/* Quick Filter: Only Favorites */}
-        <div>
           <button
-            onClick={onToggleOnlyFavorites}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
-              isOnlyFavorites
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 shadow-sm'
-                : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-white'
+            onClick={() => onSelectNavView('all')}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+              activeNavView === 'all' && selectedTagIds.size === 0 && !isOnlyFavorites
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'text-text-muted hover:bg-state-hover hover:text-text-strong border-transparent'
             }`}
           >
             <div className="flex items-center gap-2">
-              <Star className={`w-3.5 h-3.5 ${isOnlyFavorites ? 'fill-current text-amber-400' : 'text-zinc-500'}`} />
-              <span>仅看标星收藏</span>
+              <Layers className="w-3.5 h-3.5" />
+              <span>全部工作流</span>
             </div>
-            {isOnlyFavorites && <span className="text-[10px] font-mono bg-amber-500/20 px-1.5 py-0.2 rounded">已启用</span>}
+            <span className="text-[11px] font-mono tabular-nums text-text-subtle">
+              {totalWorkflowsCount}
+            </span>
           </button>
+
+          <button
+            onClick={() => {
+              onSelectNavView('favorites');
+              onToggleOnlyFavorites();
+            }}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+              isOnlyFavorites
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'text-text-muted hover:bg-state-hover hover:text-text-strong border-transparent'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Star className={`w-3.5 h-3.5 ${isOnlyFavorites ? 'fill-current' : ''}`} />
+              <span>标星典藏</span>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-text-subtle">
+              {favoritesCount}
+            </span>
+          </button>
+
+          <button
+            onClick={() => onSelectNavView('recent')}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+              activeNavView === 'recent'
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'text-text-muted hover:bg-state-hover hover:text-text-strong border-transparent'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="w-3.5 h-3.5" />
+              <span>最近更新</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => onSelectNavView('untagged')}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+              activeNavView === 'untagged'
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'text-text-muted hover:bg-state-hover hover:text-text-strong border-transparent'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Inbox className="w-3.5 h-3.5" />
+              <span>待整理收件箱</span>
+            </div>
+            {untaggedCount > 0 && (
+              <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-surface-sunken text-text-muted border border-border-base">
+                {untaggedCount}
+              </span>
+            )}
+          </button>
+
+          {onOpenAssetHub && (
+            <button
+              onClick={onOpenAssetHub}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs font-medium text-text-muted hover:bg-state-hover hover:text-text-strong transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2">
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>素材资产中心</span>
+              </div>
+            </button>
+          )}
         </div>
 
-        {/* Categories List */}
-        {categories.map(cat => {
-          const isCollapsed = collapsedCategories.has(cat.id);
-          const catTags = allTags.filter(t => t.categoryId === cat.id);
-          const activeCountInCat = catTags.filter(t => selectedTagIds.has(t.id)).length;
+        {/* Multi-Dimensional Tag Dimensions */}
+        <div className="space-y-1.5 pt-2 border-t border-border-subtle">
+          <div className="px-2 flex items-center justify-between text-[11px] font-semibold text-text-subtle mb-1">
+            <span>多维标签筛选</span>
+            <span className="text-[10px] font-normal">按需展开</span>
+          </div>
 
-          return (
-            <div key={cat.id} className="space-y-2">
-              {/* Category Header */}
-              <div className="flex items-center justify-between text-xs group">
-                <button
-                  onClick={() => toggleCollapse(cat.id)}
-                  className="flex items-center gap-1.5 font-medium text-zinc-200 hover:text-white cursor-pointer"
-                >
-                  {isCollapsed ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-                  )}
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: cat.color }} />
-                  <span>{cat.name}</span>
-                  {activeCountInCat > 0 && (
-                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/50">
-                      {activeCountInCat}
-                    </span>
-                  )}
-                </button>
+          {sortedCategories.map(cat => {
+            const catTags = allTags.filter(t => t.categoryId === cat.id);
+            const isOpen = openCategories.has(cat.id);
+            const activeCountInCat = catTags.filter(t => selectedTagIds.has(t.id)).length;
+            const iconComponent = cat.icon ? CATEGORY_ICON_MAP[cat.icon] : null;
 
-                <button
-                  onClick={() => setAddingTagCatId(addingTagCatId === cat.id ? null : cat.id)}
-                  className="opacity-0 group-hover:opacity-100 text-[11px] text-zinc-500 hover:text-cyan-400 transition-opacity cursor-pointer flex items-center gap-0.5"
-                  title={`在【${cat.name}】下添加标签`}
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>添加</span>
-                </button>
-              </div>
-
-              {/* Collapsible Content */}
-              {!isCollapsed && (
-                <div className="pl-2 space-y-1.5">
-                  {/* Inline Tag Add input */}
-                  {addingTagCatId === cat.id && (
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <input
-                        type="text"
-                        placeholder="新标签名称..."
-                        value={newTagName}
-                        onChange={e => setNewTagName(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') handleCreateTagSubmit(cat.id);
-                        }}
-                        className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs text-white outline-none"
-                        autoFocus
-                      />
-                      <button
-                        onClick={() => handleCreateTagSubmit(cat.id)}
-                        className="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs cursor-pointer font-medium"
-                      >
-                        确定
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Tags Chips */}
-                  <div className="flex flex-wrap gap-1.5">
-                    {catTags.map(tag => {
-                      const isSelected = selectedTagIds.has(tag.id);
-
-                      return (
-                        <button
-                          key={tag.id}
-                          onClick={() => onToggleTagFilter(tag.id)}
-                          className={`text-xs px-2.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
-                            isSelected
-                              ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-200 font-medium shadow-sm'
-                              : 'bg-zinc-900/50 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                          }`}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: isSelected ? '#38bdf8' : cat.color }}
-                          />
-                          <span>{tag.name}</span>
-                        </button>
-                      );
-                    })}
-
-                    {catTags.length === 0 && (
-                      <span className="text-[11px] text-zinc-600 italic">暂无标签</span>
+            return (
+              <div
+                key={cat.id}
+                className="bg-surface-card hover:bg-surface-popover/60 border border-border-subtle rounded-md overflow-hidden transition-colors"
+              >
+                <div className="flex items-center justify-between px-2.5 py-2 group">
+                  <button
+                    onClick={() => toggleCategory(cat.id)}
+                    className="flex items-center gap-2 text-xs font-medium text-text-base hover:text-text-strong cursor-pointer flex-1 text-left"
+                  >
+                    {isOpen ? (
+                      <ChevronDown className="w-3 h-3 text-text-muted" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3 text-text-muted" />
                     )}
+
+                    {iconComponent && (
+                      <span className="text-text-muted group-hover:text-text-strong transition-colors">
+                        {iconComponent}
+                      </span>
+                    )}
+
+                    <span>{cat.name}</span>
+
+                    {activeCountInCat > 0 && (
+                      <span className="ml-auto text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-sm bg-primary-soft text-primary-text border border-primary-border font-semibold">
+                        {activeCountInCat}
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-1.5 ml-2">
+                    {activeCountInCat > 0 && (
+                      <button
+                        onClick={() => handleClearCategoryTags(catTags)}
+                        className="text-[10px] text-text-muted hover:text-primary-text transition-colors cursor-pointer"
+                        title="清空此分类"
+                      >
+                        清空
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => setAddingTagCatId(addingTagCatId === cat.id ? null : cat.id)}
+                      className="opacity-0 group-hover:opacity-100 text-[10px] text-text-muted hover:text-primary-text transition-opacity cursor-pointer"
+                      title="添加标签"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
                   </div>
                 </div>
-              )}
-            </div>
-          );
-        })}
 
-        {/* Add Custom Category Button */}
-        <div className="pt-2 border-t border-zinc-800">
+                {isOpen && (
+                  <div className="px-2.5 pb-2.5 pt-0.5 space-y-2 border-t border-border-subtle">
+                    {addingTagCatId === cat.id && (
+                      <div className="flex items-center gap-1.5 p-1 bg-surface-sunken rounded-sm border border-border-base mt-1">
+                        <input
+                          type="text"
+                          placeholder="新标签名称..."
+                          value={newTagName}
+                          onChange={e => setNewTagName(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') handleCreateTagSubmit(cat.id);
+                            if (e.key === 'Escape') setAddingTagCatId(null);
+                          }}
+                          className="flex-1 bg-transparent px-2 py-0.5 text-xs text-text-strong outline-none placeholder-text-subtle"
+                          autoFocus
+                        />
+                        <button
+                          onClick={() => handleCreateTagSubmit(cat.id)}
+                          className="px-2 py-0.5 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-sm text-xs cursor-pointer font-medium"
+                        >
+                          确定
+                        </button>
+                        <button
+                          onClick={() => setAddingTagCatId(null)}
+                          className="px-1 text-text-muted hover:text-text-strong cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {catTags.map(tag => {
+                        const isSelected = selectedTagIds.has(tag.id);
+                        const count = tagCountsMap.get(tag.id) || 0;
+
+                        return (
+                          <button
+                            key={tag.id}
+                            onClick={() => onToggleTagFilter(tag.id)}
+                            title={tag.description || tag.name}
+                            className={`text-[11px] px-2 py-0.5 rounded-sm border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                              isSelected
+                                ? 'bg-primary-soft border-primary-border text-primary-text font-medium'
+                                : count > 0
+                                ? 'bg-surface-sunken border-border-base text-text-base hover:border-border-strong'
+                                : 'bg-surface-sunken/50 border-border-subtle text-text-subtle hover:text-text-muted'
+                            }`}
+                          >
+                            <span className="truncate max-w-[120px]">{tag.name}</span>
+                            {count > 0 && (
+                              <span className="text-[10px] font-mono tabular-nums opacity-70">
+                                {count}
+                              </span>
+                            )}
+                            {isSelected && <CheckCircle2 className="w-2.5 h-2.5 text-primary-text shrink-0" />}
+                          </button>
+                        );
+                      })}
+
+                      {catTags.length === 0 && (
+                        <span className="text-[11px] text-text-subtle py-0.5">暂无标签</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Add Custom Category */}
+        <div className="pt-1">
           {isAddingCategory ? (
-            <div className="p-3 bg-zinc-900 border border-zinc-800 rounded-xl space-y-2">
-              <div className="text-xs font-semibold text-zinc-200">新建标签维度</div>
+            <div className="p-2.5 bg-surface-card border border-border-base rounded-md space-y-2 text-xs">
+              <div className="font-semibold text-text-strong">新建标签分类</div>
               <input
                 type="text"
-                placeholder="维度名称 (如：商业用途)..."
+                placeholder="分类名称..."
                 value={newCatName}
                 onChange={e => setNewCatName(e.target.value)}
-                className="w-full bg-zinc-950 border border-zinc-800 rounded px-2.5 py-1.5 text-xs text-white outline-none"
+                onKeyDown={e => {
+                  if (e.key === 'Enter') handleCreateCategorySubmit();
+                  if (e.key === 'Escape') setIsAddingCategory(false);
+                }}
+                className="w-full bg-surface-sunken border border-border-base rounded-sm px-2 py-1 text-xs text-text-strong placeholder-text-subtle outline-none"
+                autoFocus
               />
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] text-zinc-500">主色调</label>
-                <input
-                  type="color"
-                  value={newCatColor}
-                  onChange={e => setNewCatColor(e.target.value)}
-                  className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex justify-end gap-1.5 pt-1">
                 <button
                   onClick={() => setIsAddingCategory(false)}
-                  className="px-2.5 py-1 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                  className="px-2 py-0.5 text-text-muted hover:text-text-strong cursor-pointer"
                 >
                   取消
                 </button>
                 <button
                   onClick={handleCreateCategorySubmit}
-                  className="px-3 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs font-medium cursor-pointer"
+                  className="px-2.5 py-0.5 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-sm font-medium cursor-pointer"
                 >
-                  保存维度
+                  保存
                 </button>
               </div>
             </div>
           ) : (
             <button
               onClick={() => setIsAddingCategory(true)}
-              className="w-full py-2 bg-zinc-900/60 hover:bg-zinc-850 border border-zinc-800/80 rounded-xl text-xs text-zinc-400 hover:text-zinc-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full py-1.5 text-[11px] text-text-muted hover:text-text-strong hover:bg-state-hover rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-cyan-400" />
-              <span>新建自定义标签维度</span>
+              <Plus className="w-3 h-3" />
+              <span>新建自定义分类</span>
             </button>
           )}
         </div>
@@ -272,19 +445,17 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Persistent Sidebar */}
-      <aside className="hidden md:flex w-72 shrink-0 border-r border-zinc-800/80 bg-zinc-950/60 flex-col h-full backdrop-blur-sm">
+      <aside className="hidden md:flex w-64 shrink-0 border-r border-border-subtle flex-col h-full">
         {content}
       </aside>
 
-      {/* Mobile Modal Drawer */}
       {isOpenMobile && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm md:hidden flex justify-start"
+          className="fixed inset-0 z-50 bg-scrim backdrop-blur-sm md:hidden flex justify-start"
           onClick={onCloseMobile}
         >
           <div
-            className="w-80 max-w-[85vw] h-full bg-zinc-950 border-r border-zinc-800"
+            className="w-72 max-w-[85vw] h-full bg-surface-sidebar border-r border-border-base"
             onClick={e => e.stopPropagation()}
           >
             {content}
