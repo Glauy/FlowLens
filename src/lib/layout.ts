@@ -11,6 +11,7 @@ import {
 } from '../types/workflow';
 import {
   computeCycleSafeQuickLayout,
+  computeFunctionalAutoGroupLayout,
   computeGroupAwareLayout,
   computeSemanticAutoGroupLayout,
   extractOriginalLayoutResult,
@@ -27,6 +28,10 @@ export interface LayoutOptions {
   hideUnconnectedPorts?: boolean;
   /** Optional custom/organized groups to preserve during layout */
   activeGroups?: ComfyGroup[];
+  /** Optional live node coordinates so smart layout preserves active groups accurately */
+  nodePositions?: Record<string, { x: number; y: number }>;
+  /** Optional live group bounds matching nodePositions */
+  groupPositions?: Record<string, [number, number, number, number]>;
 }
 
 export function computeQuickLayout(
@@ -45,18 +50,7 @@ export function computeSmartLayout(
   options?: LayoutOptions
 ): LayoutResult {
   const effectiveRaw = options?.activeGroups ? { ...raw, groups: options.activeGroups } : raw;
-  const res = computeGroupAwareLayout(effectiveRaw, direction, 'smart', options);
-  return { ...res, organizedGroups: options?.activeGroups };
-}
-
-export function computeAdvancedLayout(
-  raw: ComfyWorkflowRaw,
-  direction: LayoutDirection = 'LR',
-  options?: LayoutOptions
-): LayoutResult {
-  const effectiveRaw = options?.activeGroups ? { ...raw, groups: options.activeGroups } : raw;
-  const res = computeGroupAwareLayout(effectiveRaw, direction, 'advanced', options);
-  return { ...res, organizedGroups: options?.activeGroups };
+  return computeGroupAwareLayout(effectiveRaw, direction, 'smart', options);
 }
 
 export function computeSemanticLayout(
@@ -64,11 +58,28 @@ export function computeSemanticLayout(
   direction: LayoutDirection = 'LR',
   options?: LayoutOptions
 ): LayoutResult {
-  return computeSemanticAutoGroupLayout(raw, direction, options);
+  // Explicitly ignores messy original author groups & rebuilds clean canonical stage groups
+  const cleanRaw: ComfyWorkflowRaw = { ...raw, groups: [] };
+  return computeSemanticAutoGroupLayout(cleanRaw, direction, options);
+}
+
+export function computeFunctionalLayout(
+  raw: ComfyWorkflowRaw,
+  direction: LayoutDirection = 'LR',
+  options?: LayoutOptions
+): LayoutResult {
+  // Strips messy old groups & builds Subgraph-like functional sub-pipeline modules
+  const cleanRaw: ComfyWorkflowRaw = { ...raw, groups: [] };
+  return computeFunctionalAutoGroupLayout(cleanRaw, direction, options);
 }
 
 export function extractOriginalLayout(raw: ComfyWorkflowRaw): LayoutResult {
   return extractOriginalLayoutResult(raw);
+}
+
+export function normalizeLayoutAlgorithm(algorithm: LayoutAlgorithm): LayoutAlgorithm {
+  if (algorithm === 'quick' || algorithm === 'advanced') return 'smart';
+  return algorithm;
 }
 
 export function runLayout(
@@ -77,15 +88,14 @@ export function runLayout(
   direction: LayoutDirection = 'LR',
   options?: LayoutOptions
 ): LayoutResult {
-  switch (algorithm) {
+  const normalized = normalizeLayoutAlgorithm(algorithm);
+  switch (normalized) {
     case 'original':
       return extractOriginalLayout(raw);
-    case 'quick':
-      return computeQuickLayout(raw, direction, options);
-    case 'advanced':
-      return computeAdvancedLayout(raw, direction, options);
     case 'semantic':
       return computeSemanticLayout(raw, direction, options);
+    case 'functional':
+      return computeFunctionalLayout(raw, direction, options);
     case 'smart':
     default:
       return computeSmartLayout(raw, direction, options);

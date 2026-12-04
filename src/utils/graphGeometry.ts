@@ -230,10 +230,19 @@ export function getEffectiveNodeDimensions(
     mediaHeight = (hasAbove ? 17 : 0) + previewBody;
   }
 
-  const emptyPlaceholder = portsHeight === 0 && widgets.length === 0 && !bindable ? 28 : 0;
+  const isSubgraphNode = node.type === 'Subgraph';
+  const subgraphItemsCount = isSubgraphNode && Array.isArray(node.properties?.summaryItems)
+    ? (node.properties?.summaryItems as unknown[]).length
+    : 0;
+  const subgraphBodyHeight = isSubgraphNode
+    ? (portsHeight > 0 ? 16 : 0) + (subgraphItemsCount > 2 ? 78 : 58) + 36
+    : 0;
+
+  const emptyPlaceholder =
+    portsHeight === 0 && widgets.length === 0 && !bindable && !isSubgraphNode ? 28 : 0;
 
   const totalHeight = Math.max(
-    68,
+    isSubgraphNode ? 132 : 68,
     Math.ceil(
       GRAPH_GEOMETRY.HEADER_HEIGHT +
         GRAPH_GEOMETRY.PORTS_TOP_PADDING +
@@ -241,11 +250,12 @@ export function getEffectiveNodeDimensions(
         portsHeight +
         widgetsHeight +
         mediaHeight +
+        subgraphBodyHeight +
         emptyPlaceholder
     )
   );
 
-  return [width, totalHeight];
+  return [isSubgraphNode ? Math.max(276, width) : width, totalHeight];
 }
 
 /**

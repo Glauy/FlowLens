@@ -118,7 +118,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
       {/* 2. Right Column: Top Header + Dynamic Content Area + Docked Agent Drawer */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
         {/* Top Header */}
-        <header className="h-14 px-5 border-b border-border-subtle bg-surface-sidebar flex items-center justify-between shrink-0 z-20">
+        <header className="h-14 px-5 border-b border-border-base bg-surface-card flex items-center justify-between shrink-0 z-20">
           {/* Left: Contextual Breadcrumb */}
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 text-xs text-text-muted">

@@ -41,9 +41,16 @@ import {
   Crosshair,
   Search,
   Map as MapIcon,
-  HelpCircle
+  HelpCircle,
+  Sparkles,
+  ChevronRight,
+  ArrowLeft,
+  Package,
+  Expand,
+  ListOrdered
 } from 'lucide-react';
 import { AssetRecord, WorkflowAssetRecord } from '../../types/workflow';
+import type { ActiveSubgraphContext } from '../../hooks/useWorkflowOrganizer';
 
 interface GraphCanvasProps {
   raw: ComfyWorkflowRaw;
@@ -95,6 +102,17 @@ interface GraphCanvasProps {
   } | null;
   spotlightNodeIds?: string[] | null;
   onClearSpotlight?: () => void;
+  onOpenAgent?: () => void;
+  // Subgraph interactions
+  activeSubgraph?: ActiveSubgraphContext | null;
+  nativeSubgraphIds?: Set<string>;
+  onEnterSubgraph?: (subgraphId: string) => void;
+  onExpandSubgraph?: (subgraphId: string) => void;
+  onExitSubgraph?: () => void;
+  onPackSelectedSubgraph?: () => void;
+  viewMode?: 'canvas' | 'guided';
+  onChangeViewMode?: (mode: 'canvas' | 'guided') => void;
+  isGuidedMode?: boolean;
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
@@ -139,7 +157,17 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onSimClose,
   focusNodesRequest,
   spotlightNodeIds = null,
-  onClearSpotlight
+  onClearSpotlight,
+  onOpenAgent,
+  activeSubgraph = null,
+  nativeSubgraphIds,
+  onEnterSubgraph,
+  onExpandSubgraph,
+  onExitSubgraph,
+  onPackSelectedSubgraph,
+  viewMode = 'canvas',
+  onChangeViewMode,
+  isGuidedMode = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -183,7 +211,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       setHoveredLinkId(prev => (linkId === undefined || prev === linkId ? null : prev));
       setWireTooltip(null);
       wireTooltipTimerRef.current = null;
-    }, 220);
+    }, 140);
+  }, [cancelWireTooltipClose]);
+
+  const clearWireProbe = useCallback(() => {
+    cancelWireTooltipClose();
+    setWireTooltip(null);
+    setHoveredLinkId(null);
   }, [cancelWireTooltipClose]);
 
   useEffect(() => {
@@ -275,7 +309,43 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [canvasSettings, setCanvasSettings] = useState<CanvasSettings>(loadCanvasSettings);
 
+  // Bottom quick toolbar hover-to-expand state
+  const [isBottomToolbarHovered, setIsBottomToolbarHovered] = useState(false);
+  const bottomToolbarCloseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (bottomToolbarCloseTimerRef.current !== null) {
+        window.clearTimeout(bottomToolbarCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBottomToolbarEnter = () => {
+    if (bottomToolbarCloseTimerRef.current !== null) {
+      window.clearTimeout(bottomToolbarCloseTimerRef.current);
+      bottomToolbarCloseTimerRef.current = null;
+    }
+    setIsBottomToolbarHovered(true);
+  };
+
+  const handleBottomToolbarLeave = () => {
+    if (bottomToolbarCloseTimerRef.current !== null) {
+      window.clearTimeout(bottomToolbarCloseTimerRef.current);
+    }
+    bottomToolbarCloseTimerRef.current = window.setTimeout(() => {
+      setIsBottomToolbarHovered(false);
+      bottomToolbarCloseTimerRef.current = null;
+    }, 180);
+  };
+
+  const isBottomToolbarExpanded =
+    isBottomToolbarHovered || isSettingsOpen || isFinderOpen || isShortcutsOpen;
+
   const handleUpdateSettings = (updated: Partial<CanvasSettings>) => {
+    if (updated.showSimulationEntry === false && isSimulating) {
+      onSimClose?.();
+    }
     setCanvasSettings(prev => {
       const next = { ...prev, ...updated };
       saveCanvasSettings(next);
@@ -284,6 +354,9 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   };
 
   const handleResetSettings = () => {
+    if (isSimulating && !DEFAULT_CANVAS_SETTINGS.showSimulationEntry) {
+      onSimClose?.();
+    }
     setCanvasSettings(DEFAULT_CANVAS_SETTINGS);
     saveCanvasSettings(DEFAULT_CANVAS_SETTINGS);
   };
@@ -361,16 +434,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return raw.links.find(l => l[0] === hoveredLinkId) || null;
   }, [hoveredLinkId, raw.links]);
 
-  // Anti-occlusion Layer Sorting:
-  // Render order: Dimmed links first -> Normal unselected links -> Active/Traced links -> Hovered link on top
+  // Anti-occlusion Layer Sorting (keep order stable across hover so SVG <g> never remounts/drops mouseleave)
   const sortedLinks = useMemo(() => {
     if (canvasSettings.hideAllEdges) return [];
     return [...raw.links].sort((a, b) => {
-      const aIsHovered = a[0] === hoveredLinkId;
-      const bIsHovered = b[0] === hoveredLinkId;
-      if (aIsHovered && !bIsHovered) return 1;
-      if (!aIsHovered && bIsHovered) return -1;
-
       const aActive = isSimulating ? (activeSimLinkIds?.has(a[0]) || false) : activeLinkIds.has(a[0]);
       const bActive = isSimulating ? (activeSimLinkIds?.has(b[0]) || false) : activeLinkIds.has(b[0]);
       if (aActive && !bActive) return 1;
@@ -378,7 +445,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
       return 0;
     });
-  }, [raw.links, hoveredLinkId, isSimulating, activeSimLinkIds, activeLinkIds, canvasSettings.hideAllEdges]);
+  }, [raw.links, isSimulating, activeSimLinkIds, activeLinkIds, canvasSettings.hideAllEdges]);
 
   // Auto-pan viewport to center the currently executing simulation nodes
   useEffect(() => {
@@ -487,6 +554,27 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       });
     },
     [nodeMap, nodePositions, getNodeSize, onUpdateViewport]
+  );
+
+  // Smoothly frame a group's bounding box inside the canvas viewport
+  const fitBoundsToView = useCallback(
+    (gx: number, gy: number, gw: number, gh: number) => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const padX = 140;
+      const padY = 120;
+      const spanW = Math.max(280, gw + padX);
+      const spanH = Math.max(200, gh + padY);
+      const zoom = Math.min(Math.max(Math.min(rect.width / spanW, rect.height / spanH), 0.42), 1.1);
+      const centerX = gx + gw / 2;
+      const centerY = gy + gh / 2;
+      onUpdateViewport({
+        x: Math.round(rect.width / 2 - centerX * zoom),
+        y: Math.round(rect.height / 2 - centerY * zoom),
+        zoom
+      });
+    },
+    [onUpdateViewport]
   );
 
   // External node focus request (e.g. from Agent Guided Tour, Control Surface, or Audit)
@@ -623,6 +711,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       if (target?.closest('[data-canvas-overlay="true"]')) return;
 
       e.preventDefault();
+      clearWireProbe();
       const rect = el.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
@@ -637,7 +726,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
     el.addEventListener('wheel', handleNativeWheel, { passive: false });
     return () => el.removeEventListener('wheel', handleNativeWheel);
-  }, [zoomAroundPoint]);
+  }, [zoomAroundPoint, clearWireProbe]);
 
   // Keyboard navigation (properly isolated from open modals and synced with simulation state)
   useEffect(() => {
@@ -738,6 +827,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   // Start Canvas Pan or Marquee
   const handleCanvasMouseDown = (e: React.MouseEvent) => {
+    clearWireProbe();
+
     // If Shift + Left Click -> Marquee selection
     if (e.button === 0 && e.shiftKey) {
       onSelectNode(null);
@@ -773,6 +864,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   // Node Mouse Down for dragging
   const handleNodeMouseDown = (e: React.MouseEvent, nodeId: string) => {
+    clearWireProbe();
     if (e.button !== 0) return; // Only left click drags node
     e.stopPropagation();
 
@@ -1009,34 +1101,139 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         isPanning ? 'cursor-grabbing' : 'cursor-grab'
       }`}
       onMouseDown={handleCanvasMouseDown}
+      onMouseLeave={clearWireProbe}
+      onMouseMove={e => {
+        if ((hoveredLinkId !== null || wireTooltip !== null) && wireTooltipTimerRef.current === null) {
+          const targetEl = e.target as Element | null;
+          if (!targetEl?.closest('[data-wire-hit], [data-wire-tooltip]')) {
+            scheduleWireTooltipClose();
+          }
+        }
+      }}
     >
-      {/* Background Dots Grid */}
-      {canvasSettings.showGrid && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            backgroundImage: 'radial-gradient(circle, var(--canvas-grid) 1.2px, transparent 1.2px)',
-            backgroundSize: `${30 * viewport.zoom}px ${30 * viewport.zoom}px`,
-            backgroundPosition: `${viewport.x}px ${viewport.y}px`
-          }}
+      {/* Background Dots Grid (adaptive stride when zoomed out to prevent moiré noise) */}
+      {canvasSettings.showGrid && (() => {
+        const gridStride = viewport.zoom < 0.22 ? 120 : viewport.zoom < 0.45 ? 60 : 30;
+        const stepPx = gridStride * viewport.zoom;
+        return (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              backgroundImage: 'radial-gradient(circle, var(--canvas-grid) 1px, transparent 1px)',
+              backgroundSize: `${stepPx}px ${stepPx}px`,
+              backgroundPosition: `${viewport.x}px ${viewport.y}px`,
+              opacity: viewport.zoom < 0.22 ? 0.65 : 1
+            }}
+          />
+        );
+      })()}
+
+      {/* Alignment Toolbar (Canvas edit mode only) */}
+      {!isGuidedMode && (
+        <AlignmentToolbar
+          selectedCount={selectedNodeIds.size}
+          onAlignLeft={() => handleAlign('left')}
+          onAlignRight={() => handleAlign('right')}
+          onAlignTop={() => handleAlign('top')}
+          onAlignBottom={() => handleAlign('bottom')}
+          onAlignCenterX={() => handleAlign('centerX')}
+          onAlignCenterY={() => handleAlign('centerY')}
+          onDistributeHorizontal={() => handleDistribute('horizontal')}
+          onDistributeVertical={() => handleDistribute('vertical')}
+          onPackSubgraph={!activeSubgraph ? onPackSelectedSubgraph : undefined}
         />
       )}
 
-      {/* Alignment Toolbar */}
-      <AlignmentToolbar
-        selectedCount={selectedNodeIds.size}
-        onAlignLeft={() => handleAlign('left')}
-        onAlignRight={() => handleAlign('right')}
-        onAlignTop={() => handleAlign('top')}
-        onAlignBottom={() => handleAlign('bottom')}
-        onAlignCenterX={() => handleAlign('centerX')}
-        onAlignCenterY={() => handleAlign('centerY')}
-        onDistributeHorizontal={() => handleDistribute('horizontal')}
-        onDistributeVertical={() => handleDistribute('vertical')}
-      />
+      {/* Top-Left Canvas View Mode Switcher (Free Canvas vs Guided Step Reader) */}
+      {onChangeViewMode && (
+        <div
+          data-canvas-overlay="true"
+          role="tablist"
+          aria-label="画布阅读模式切换"
+          className="absolute top-3 left-4 z-30 flex items-center p-0.5 rounded-lg bg-surface-popover/95 backdrop-blur-md border border-border-strong shadow-popover select-none"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'canvas'}
+            onClick={() => onChangeViewMode('canvas')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              viewMode === 'canvas'
+                ? 'bg-surface-card text-text-strong shadow-card'
+                : 'text-text-muted hover:text-text-strong'
+            }`}
+            title="完整节点画布与自由排版模式"
+          >
+            <MapIcon className="w-3.5 h-3.5 text-primary-text shrink-0" />
+            <span>画布模式</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'guided'}
+            disabled={raw.nodes.length === 0 && viewMode !== 'guided'}
+            onClick={() => (raw.nodes.length > 0 || viewMode === 'guided') && onChangeViewMode('guided')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              raw.nodes.length === 0 && viewMode !== 'guided'
+                ? 'text-text-subtle opacity-45 cursor-not-allowed'
+                : viewMode === 'guided'
+                ? 'bg-primary-soft text-primary-text border border-primary-border'
+                : 'text-text-muted hover:text-text-strong cursor-pointer'
+            }`}
+            title={
+              raw.nodes.length === 0
+                ? '空白工作流暂无节点可导览'
+                : '切换至分步导览模式（顶部全局步骤条 + 自动聚焦当前阶段）'
+            }
+          >
+            <ListOrdered className="w-3.5 h-3.5 text-primary-text shrink-0" />
+            <span>分步导览</span>
+          </button>
+        </div>
+      )}
 
-      {/* Agent Spotlight Active HUD Bar */}
-      {spotlightSet.size > 0 && (
+      {/* Subgraph Drill-Down Breadcrumb Navigation HUD */}
+      {activeSubgraph && (
+        <div
+          data-canvas-overlay="true"
+          className={`absolute ${onChangeViewMode ? 'top-14' : 'top-3'} left-4 z-30 flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-surface-popover border border-primary-border shadow-popover text-xs select-none`}
+        >
+          <button
+            type="button"
+            onClick={() => onExitSubgraph?.()}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-sunken hover:bg-state-hover border border-border-base text-text-strong font-medium cursor-pointer transition-colors"
+            title="返回主工作流画布"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>返回主画布</span>
+          </button>
+
+          <div className="flex items-center gap-1.5 text-text-muted min-w-0">
+            <Package className="w-3.5 h-3.5 text-primary-text shrink-0" />
+            <span className="truncate max-w-[240px] font-semibold text-text-strong" title={activeSubgraph.title}>
+              {activeSubgraph.title}
+            </span>
+            <span className="text-[10px] font-mono tabular-nums text-text-subtle shrink-0">
+              ({activeSubgraph.nodeCount} 节点)
+            </span>
+          </div>
+
+          {!activeSubgraph.isNative && onExpandSubgraph && (
+            <button
+              type="button"
+              onClick={() => onExpandSubgraph(activeSubgraph.id)}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-sm bg-primary-soft hover:bg-primary-hover/15 border border-primary-border text-primary-text text-[11px] font-medium cursor-pointer transition-colors"
+              title="将此子图展开还原到主画布并退出子图视图"
+            >
+              <Expand className="w-3 h-3" />
+              <span>展开回主画布</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Agent Spotlight Active HUD Bar (hidden during Guided Mode which renders GuidedStepBar) */}
+      {!isGuidedMode && spotlightSet.size > 0 && (
         <div
           data-canvas-overlay="true"
           className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-3 py-1.5 rounded-md bg-surface-popover border border-primary-border shadow-popover text-xs select-none"
@@ -1054,11 +1251,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         </div>
       )}
 
-      {/* Transform Container */}
+      {/* Transform Container (avoid will-change-transform so Chromium re-rasterizes vector text & borders crisply at any zoom) */}
       <div
-        className="absolute origin-top-left will-change-transform"
+        className="absolute origin-top-left"
         style={{
-          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`
+          transform: `translate(${Math.round(viewport.x)}px, ${Math.round(viewport.y)}px) scale(${viewport.zoom})`
         }}
       >
         {/* SVG Layer: Groups and Connection Links */}
@@ -1069,7 +1266,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           {/* Subtle Wire Emphasis Filter */}
           <defs>
             <filter id="fl-wire-bloom" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="2.4" result="blur" />
+              <feGaussianBlur stdDeviation="2.2" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
@@ -1077,12 +1274,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             </filter>
           </defs>
 
-          {/* Groups */}
+          {/* Groups (Clean architectural Figma-style section frames) */}
           {(organizedGroups ?? raw.groups ?? []).map((grp, idx) => {
             const gId = String(grp.id || `group_${idx}`);
             const bounds = groupPositions[gId] || grp.bounding || [0, 0, 400, 300];
             const [gx, gy, gw, gh] = bounds;
             const color = grp.color || 'var(--color-text-muted)';
+            const isSemanticZoomActive = viewport.zoom < 0.58;
 
             return (
               <g key={gId}>
@@ -1093,22 +1291,24 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   height={gh}
                   rx={14}
                   fill={color}
-                  fillOpacity={0.07}
+                  fillOpacity={0.035}
                   stroke={color}
-                  strokeWidth={1.75}
-                  strokeOpacity={0.65}
-                  strokeDasharray="6 4"
+                  strokeWidth={isSemanticZoomActive ? Math.min(3.5, 1.25 / Math.max(0.28, viewport.zoom)) : 1.25}
+                  strokeOpacity={isSemanticZoomActive ? 0.42 : 0.32}
                 />
-                <text
-                  x={gx + 16}
-                  y={gy + 25}
-                  fill={color}
-                  fontSize={grp.font_size || 14}
-                  fontWeight="bold"
-                  className="select-none tracking-wide"
-                >
-                  {grp.title}
-                </text>
+                {!isSemanticZoomActive && (
+                  <text
+                    x={gx + 16}
+                    y={gy + 24}
+                    fill={color}
+                    fillOpacity={0.92}
+                    fontSize={grp.font_size || 13}
+                    fontWeight="600"
+                    className="select-none tracking-wide"
+                  >
+                    {grp.title}
+                  </text>
+                )}
               </g>
             );
           })}
@@ -1202,13 +1402,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
               return (
                 <g key={lId} opacity={linkOpacity}>
-                  {/* Layer 0: Dark cable backing - provides depth and separates cables from background grid */}
+                  {/* Layer 0: Canvas-matched cable backing - separates crossing cables without harsh outlines */}
                   <path
                     d={pathD}
                     fill="none"
                     stroke="var(--canvas-bg)"
-                    strokeWidth={isHovered ? 7 : isLinkActive ? 5.5 : 3.8}
-                    strokeOpacity={0.9}
+                    strokeWidth={isHovered ? 6.5 : isLinkActive ? 5 : 3.2}
+                    strokeOpacity={isHovered || isLinkActive ? 0.88 : 0.55}
                     strokeLinecap="round"
                   />
 
@@ -1218,20 +1418,20 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                       d={pathD}
                       fill="none"
                       stroke={isHovered ? 'var(--color-primary-text)' : slotColor}
-                      strokeWidth={isHovered ? 9 : 7}
-                      strokeOpacity={isHovered ? 0.45 : 0.32}
+                      strokeWidth={isHovered ? 8.5 : 6.5}
+                      strokeOpacity={isHovered ? 0.42 : 0.28}
                       strokeLinecap="round"
                       filter="url(#fl-wire-bloom)"
                     />
                   )}
 
-                  {/* Layer 2: Main Solid Data Cable (preserves authentic ComfyUI slot color) */}
+                  {/* Layer 2: Main Solid Data Cable (calm when idle, vivid when traced or hovered) */}
                   <path
                     d={pathD}
                     fill="none"
                     stroke={isHovered ? 'var(--color-primary-text)' : slotColor}
-                    strokeWidth={isHovered ? 3.2 : isLinkActive ? 2.6 : 1.8}
-                    strokeOpacity={isHovered ? 1 : isLinkActive ? 0.96 : 0.72}
+                    strokeWidth={isHovered ? 3 : isLinkActive ? 2.4 : 1.55}
+                    strokeOpacity={isHovered ? 1 : isLinkActive ? 0.96 : 0.52}
                     strokeLinecap="round"
                   />
 
@@ -1282,6 +1482,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
                   {/* Layer 5: Broad Invisible Hit-Test Stroke for Wire Hover & Path Inspection */}
                   <path
+                    data-wire-hit={lId}
                     d={pathD}
                     fill="none"
                     stroke="transparent"
@@ -1319,9 +1520,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                     }}
                     onClick={e => {
                       e.stopPropagation();
-                      cancelWireTooltipClose();
-                      setWireTooltip(null);
-                      setHoveredLinkId(null);
+                      clearWireProbe();
                       const oIdStr = String(originId);
                       onSelectNode(oIdStr);
                       panToNode(oIdStr);
@@ -1330,6 +1529,48 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                 </g>
               );
             })}
+
+          {/* Non-interactive Top-Layer Highlight Copy for Currently Hovered Wire */}
+          {!canvasSettings.hideAllEdges && hoveredLink && (() => {
+            const [, originId, originSlot, targetId, targetSlot] = hoveredLink;
+            const originNode = nodeMap.get(String(originId));
+            const targetNode = nodeMap.get(String(targetId));
+            if (!originNode || !targetNode) return null;
+            const originPos = nodePositions[String(originId)] || { x: 0, y: 0 };
+            const targetPos = nodePositions[String(targetId)] || { x: 0, y: 0 };
+            const src = getSlotCoordinates(originNode, originSlot, false, originPos, {
+              hideUnconnectedPorts: canvasSettings.hideUnconnectedPorts,
+              connectedPorts: connectedPortsMap.get(String(originId))
+            });
+            const tgt = getSlotCoordinates(targetNode, targetSlot, true, targetPos, {
+              hideUnconnectedPorts: canvasSettings.hideUnconnectedPorts,
+              connectedPorts: connectedPortsMap.get(String(targetId))
+            });
+            const pathD = createWirePath(src.x, src.y, tgt.x, tgt.y, canvasSettings.wireStyle);
+            return (
+              <g style={{ pointerEvents: 'none' }}>
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke="var(--color-primary-text)"
+                  strokeWidth={8}
+                  strokeOpacity={0.28}
+                  strokeLinecap="round"
+                  filter="url(#fl-wire-bloom)"
+                />
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke="var(--color-primary-text)"
+                  strokeWidth={2.8}
+                  strokeOpacity={1}
+                  strokeLinecap="round"
+                />
+                <circle cx={src.x} cy={src.y} r={4.5} fill="var(--color-primary-text)" stroke="var(--canvas-bg)" strokeWidth={1.5} />
+                <circle cx={tgt.x} cy={tgt.y} r={4.5} fill="var(--color-primary-text)" stroke="var(--canvas-bg)" strokeWidth={1.5} />
+              </g>
+            );
+          })()}
         </svg>
 
         {/* Nodes Layer */}
@@ -1389,22 +1630,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               onBindAsset={onBindNodeAsset}
               onPreviewAsset={asset => setPreviewAsset(asset)}
               onPortClick={handlePortClick}
+              isNativeSubgraph={Boolean(nativeSubgraphIds?.has(node.type))}
+              onEnterSubgraph={onEnterSubgraph}
+              onExpandSubgraph={onExpandSubgraph}
             />
           );
         })}
-
-        {/* Empty Graph State */}
-        {raw.nodes.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-text-muted select-none">
-            <div className="w-14 h-14 rounded-lg bg-surface-card border border-border-base flex items-center justify-center mb-3 shadow-card">
-              <MapIcon className="w-7 h-7 text-text-subtle" />
-            </div>
-            <h3 className="text-sm font-semibold text-text-strong">该工作流暂无可解析节点</h3>
-            <p className="text-xs text-text-muted max-w-xs text-center mt-1 leading-relaxed">
-              当前 JSON 未包含有效 ComfyUI 节点数据，可从左上角返回工作流库或重新导入。
-            </p>
-          </div>
-        )}
 
         {/* Marquee Box */}
         {marqueeRect && (
@@ -1420,6 +1651,113 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         )}
       </div>
 
+      {/* Semantic Zoom Section Headers (readable screen-scale group titles when zoomed out < 58%) */}
+      {viewport.zoom < 0.58 && (organizedGroups ?? raw.groups ?? []).length > 0 && (() => {
+        const placedLabels: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+        const labelNodes = (organizedGroups ?? raw.groups ?? [])
+          .map((grp, idx) => {
+            const gId = String(grp.id || `group_${idx}`);
+            const bounds = groupPositions[gId] || grp.bounding || [0, 0, 400, 300];
+            const [gx, gy, gw, gh] = bounds;
+            const screenX = Math.round(gx * viewport.zoom + viewport.x);
+            const screenY = Math.round(gy * viewport.zoom + viewport.y);
+            const screenW = Math.round(gw * viewport.zoom);
+            if (
+              screenX + screenW < -40 ||
+              screenX > containerDimensions.width + 40 ||
+              screenY + gh * viewport.zoom < -40 ||
+              screenY > containerDimensions.height + 40
+            ) {
+              return null;
+            }
+            const clampedLeft = Math.max(12, Math.min(containerDimensions.width - 180, screenX));
+            const minSafeTop = clampedLeft < 220 ? 54 : 12;
+            const estWidth = Math.min(220, Math.max(92, 34 + (grp.title || '').length * 10));
+            const labelHeight = 24;
+            let resolvedTop = Math.max(minSafeTop, screenY - 26);
+
+            for (let pass = 0; pass < 4; pass++) {
+              let collided = false;
+              for (const prev of placedLabels) {
+                const overlapX = clampedLeft < prev.right + 6 && clampedLeft + estWidth + 6 > prev.left;
+                const overlapY = resolvedTop < prev.bottom + 4 && resolvedTop + labelHeight + 4 > prev.top;
+                if (overlapX && overlapY) {
+                  resolvedTop = prev.bottom + 4;
+                  collided = true;
+                }
+              }
+              if (!collided) break;
+            }
+
+            placedLabels.push({
+              left: clampedLeft,
+              top: resolvedTop,
+              right: clampedLeft + estWidth,
+              bottom: resolvedTop + labelHeight
+            });
+
+            const color = grp.color || 'var(--color-primary-text)';
+            return (
+              <button
+                key={gId}
+                type="button"
+                data-canvas-overlay="true"
+                onClick={e => {
+                  e.stopPropagation();
+                  fitBoundsToView(gx, gy, gw, gh);
+                }}
+                style={{
+                  left: clampedLeft,
+                  top: resolvedTop
+                }}
+                title={`点击放大聚焦「${grp.title}」分组区域`}
+                className="pointer-events-auto absolute flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-surface-popover/95 hover:bg-surface-card border border-border-base hover:border-primary-border text-[11px] font-semibold text-text-strong shadow-card transition-colors cursor-pointer whitespace-nowrap max-w-[220px]"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: color }}
+                />
+                <span className="truncate">{grp.title}</span>
+              </button>
+            );
+          })
+          .filter(Boolean);
+
+        return (
+          <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden">
+            {labelNodes}
+          </div>
+        );
+      })()}
+
+      {/* Blank / Empty Graph State (Rendered in Viewport Space, outside transform) */}
+      {raw.nodes.length === 0 && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center pointer-events-none text-text-muted select-none px-4">
+          <div
+            data-canvas-overlay="true"
+            className="pointer-events-auto flex flex-col items-center text-center px-6 py-5 rounded-lg bg-surface-card border border-border-base shadow-card w-[340px] max-w-full"
+          >
+            <div className="w-11 h-11 rounded-lg bg-surface-sunken border border-border-subtle flex items-center justify-center mb-3">
+              <MapIcon className="w-5 h-5 text-text-subtle" />
+            </div>
+            <h3 className="text-sm font-semibold text-text-strong">空白工作流画布</h3>
+            <p className="text-xs text-text-muted mt-1.5 leading-relaxed">
+              当前画布尚未放置节点。可点击右上角「智能副驾」悬浮窗，直接用自然语言在当前空白画布生成节点与连线。
+            </p>
+            {onOpenAgent && (
+              <button
+                type="button"
+                onClick={onOpenAgent}
+                className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-primary-base hover:bg-primary-hover text-text-on-primary text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>打开智能副驾搭建节点 (⌘J)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Interactive Wire Hover Probe & Data Path Inspector (with Hover Bridge & Edge Clamping) */}
       {wireTooltip && (() => {
         const flipBelow = wireTooltip.y < 105;
@@ -1433,6 +1771,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         return (
           <div
             data-canvas-overlay="true"
+            data-wire-tooltip="true"
             className="absolute pointer-events-auto z-30 transition-opacity duration-150"
             style={{
               left: clampedX,
@@ -1495,97 +1834,133 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         );
       })()}
 
-      {/* Floating Canvas Quick Controls (Zoom, Fit, and Settings) */}
+      {/* Floating Canvas Quick Controls (Compact Pill -> Hover to Expand) */}
       <div
         data-canvas-overlay="true"
-        className="absolute bottom-5 left-5 z-20 flex items-center gap-1.5 bg-surface-popover border border-border-strong rounded-lg px-2.5 py-1.5 text-xs font-mono text-text-muted shadow-popover"
+        onMouseEnter={handleBottomToolbarEnter}
+        onMouseLeave={handleBottomToolbarLeave}
+        onClick={() => {
+          if (!isBottomToolbarExpanded) {
+            handleBottomToolbarEnter();
+          }
+        }}
+        title={!isBottomToolbarExpanded ? '悬停展开画布缩放、定位与偏好设置工具条' : undefined}
+        className={`absolute bottom-5 left-5 z-20 flex items-center bg-surface-popover/95 backdrop-blur-md border rounded-lg py-1.5 text-xs font-mono text-text-muted shadow-popover transition-all duration-200 ${
+          isBottomToolbarExpanded
+            ? 'px-2.5 border-border-strong'
+            : 'px-2 border-border-strong/90 hover:border-primary-border cursor-pointer'
+        }`}
       >
-        <span className="text-text-strong font-bold tabular-nums px-1 min-w-[42px] text-center">
+        <span className="text-text-strong font-bold tabular-nums px-1 min-w-[40px] text-center select-none">
           {Math.round(viewport.zoom * 100)}%
         </span>
-        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
-        <button
-          onClick={() => zoomAroundCenter(1.2)}
-          className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
-          title="以画布中心放大 (Zoom In)"
-        >
-          +
-        </button>
-        <button
-          onClick={() => zoomAroundCenter(1 / 1.2)}
-          className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
-          title="以画布中心缩小 (Zoom Out)"
-        >
-          -
-        </button>
-        <button
-          onClick={handleFitToView}
-          className="hover:text-text-strong px-2 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer text-primary-text font-sans"
-          title="适应画布 (Fit to Canvas, Key: F)"
-        >
-          适应画布 (F)
-        </button>
 
-        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
+        {!isBottomToolbarExpanded && (
+          <div className="flex items-center gap-1 pr-0.5 text-text-muted">
+            {canvasSettings.hideAllEdges && (
+              <span className="w-1.5 h-1.5 rounded-full bg-status-warning-text" title="已开启隐藏所有连线" />
+            )}
+            {!canvasSettings.hideAllEdges && canvasSettings.showSimulationEntry && (
+              <span className="w-1.5 h-1.5 rounded-full bg-status-success-text" title="已启用模拟运行入口" />
+            )}
+            <ChevronRight className="w-3.5 h-3.5 text-text-subtle" />
+          </div>
+        )}
 
-        {/* In-Canvas Fast Node Finder Trigger (⌘F) */}
-        <button
-          onClick={() => setIsFinderOpen(prev => !prev)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
-            isFinderOpen
-              ? 'bg-primary-soft text-primary-text border-primary-border'
-              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+        <div
+          className={`flex items-center gap-1.5 overflow-hidden whitespace-nowrap transition-all duration-200 ease-out ${
+            isBottomToolbarExpanded
+              ? 'max-w-[620px] opacity-100 ml-1 pointer-events-auto'
+              : 'max-w-0 opacity-0 ml-0 pointer-events-none'
           }`}
-          title="在画布中秒级搜索定位节点 (快捷键: ⌘F / Ctrl+F)"
         >
-          <Search className="w-3.5 h-3.5 text-primary-text" />
-          <span>定位 (⌘F)</span>
-        </button>
+          <div className="w-[1px] h-3 bg-border-base mx-0.5 shrink-0" />
+          <button
+            onClick={() => zoomAroundCenter(1.2)}
+            className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
+            title="以画布中心放大 (Zoom In)"
+          >
+            +
+          </button>
+          <button
+            onClick={() => zoomAroundCenter(1 / 1.2)}
+            className="hover:text-text-strong px-1.5 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer"
+            title="以画布中心缩小 (Zoom Out)"
+          >
+            -
+          </button>
+          <button
+            onClick={handleFitToView}
+            className="hover:text-text-strong px-2 py-0.5 hover:bg-state-hover rounded-sm transition-colors cursor-pointer text-primary-text font-sans"
+            title="适应画布 (Fit to Canvas, Key: F)"
+          >
+            适应画布 (F)
+          </button>
 
-        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
+          <div className="w-[1px] h-3 bg-border-base mx-0.5 shrink-0" />
 
-        {/* Canvas Display Settings Popover Trigger */}
-        <button
-          data-settings-trigger="true"
-          onClick={() => setIsSettingsOpen(prev => !prev)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
-            isSettingsOpen
-              ? 'bg-primary-soft text-primary-text border-primary-border'
-              : canvasSettings.hideAllEdges
-              ? 'bg-status-warning-soft text-status-warning-text border-status-warning-border'
-              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
-          }`}
-          title="画布偏好与连线显示设置"
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>设置</span>
-          {canvasSettings.hideAllEdges && (
-            <span className="w-1.5 h-1.5 rounded-full bg-status-warning-text" title="已开启隐藏所有连线" />
-          )}
-          {!canvasSettings.hideAllEdges && canvasSettings.flowAnimation !== 'off' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-primary-text" title="流光动效已开启" />
-          )}
-        </button>
+          {/* In-Canvas Fast Node Finder Trigger (⌘F) */}
+          <button
+            onClick={() => setIsFinderOpen(prev => !prev)}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
+              isFinderOpen
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+            }`}
+            title="在画布中秒级搜索定位节点 (快捷键: ⌘F / Ctrl+F)"
+          >
+            <Search className="w-3.5 h-3.5 text-primary-text" />
+            <span>定位 (⌘F)</span>
+          </button>
 
-        <div className="w-[1px] h-3 bg-border-base mx-0.5" />
+          <div className="w-[1px] h-3 bg-border-base mx-0.5 shrink-0" />
 
-        {/* Keyboard Shortcuts Trigger Button */}
-        <button
-          onClick={() => setIsShortcutsOpen(true)}
-          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
-            isShortcutsOpen
-              ? 'bg-primary-soft text-primary-text border-primary-border'
-              : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
-          }`}
-          title="查看键盘快捷键速查指南 (快捷键: ?)"
-        >
-          <HelpCircle className="w-3.5 h-3.5 text-text-muted" />
-          <span>快捷键 (?)</span>
-        </button>
+          {/* Canvas Display Settings Popover Trigger */}
+          <button
+            data-settings-trigger="true"
+            onClick={() => setIsSettingsOpen(prev => !prev)}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
+              isSettingsOpen
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : canvasSettings.hideAllEdges
+                ? 'bg-status-warning-soft text-status-warning-text border-status-warning-border'
+                : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+            }`}
+            title="画布偏好、连线与模拟运行设置"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>设置</span>
+            {canvasSettings.hideAllEdges && (
+              <span className="w-1.5 h-1.5 rounded-full bg-status-warning-text" title="已开启隐藏所有连线" />
+            )}
+            {!canvasSettings.hideAllEdges && canvasSettings.showSimulationEntry && (
+              <span className="w-1.5 h-1.5 rounded-full bg-status-success-text" title="已启用模拟运行入口" />
+            )}
+            {!canvasSettings.hideAllEdges && !canvasSettings.showSimulationEntry && canvasSettings.flowAnimation !== 'off' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-primary-text" title="流光动效已开启" />
+            )}
+          </button>
+
+          <div className="w-[1px] h-3 bg-border-base mx-0.5 shrink-0" />
+
+          {/* Keyboard Shortcuts Trigger Button */}
+          <button
+            onClick={() => setIsShortcutsOpen(true)}
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md transition-colors cursor-pointer font-sans text-xs border ${
+              isShortcutsOpen
+                ? 'bg-primary-soft text-primary-text border-primary-border'
+                : 'border-transparent hover:text-text-strong hover:bg-state-hover text-text-base'
+            }`}
+            title="查看键盘快捷键速查指南 (快捷键: ?)"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-text-muted" />
+            <span>快捷键 (?)</span>
+          </button>
+        </div>
       </div>
 
-      {/* Left-Side Floating Simulation Dock */}
-      {!isSimulating ? (
+      {/* Left-Side Floating Simulation Dock (Hidden unless enabled in Settings) */}
+      {canvasSettings.showSimulationEntry && (!isSimulating ? (
         onStartSimulation && (
           <div className="absolute left-4 top-1/2 -translate-y-1/2 z-20">
             <button
@@ -1721,7 +2096,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             </div>
           </div>
         </div>
-      )}
+      ))}
 
       {/* Floating Canvas Settings Popover Panel */}
       <CanvasSettingsPopover

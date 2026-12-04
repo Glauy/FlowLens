@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   AlertTriangle,
   Download,
-  Database
+  Database,
+  FilePlus2,
+  ArrowRight
 } from 'lucide-react';
-import { parseComfyUIWorkflow } from '../../lib/parser';
+import { computeFingerprint, parseComfyUIWorkflow } from '../../lib/parser';
 import { StorageService } from '../../lib/storage';
-import { WorkflowRecord } from '../../types/workflow';
+import { ComfyWorkflowRaw, WorkflowRecord } from '../../types/workflow';
 
 interface ImportModalProps {
   existingWorkflows: WorkflowRecord[];
@@ -28,7 +30,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   onImportSuccess,
   onClose
 }) => {
-  const [activeTab, setActiveTab] = useState<'upload' | 'paste' | 'backup'>('upload');
+  const [activeTab, setActiveTab] = useState<'blank' | 'upload' | 'paste' | 'backup'>('upload');
+  const [blankName, setBlankName] = useState('');
+  const [blankDesc, setBlankDesc] = useState('');
   const [jsonText, setJsonText] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -42,12 +46,92 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   const existingFingerprints = new Set(existingWorkflows.map(w => w.fingerprint));
 
+  const nextBlankNumber =
+    existingWorkflows.filter(w => w.name.startsWith('空白工作流')).length + 1;
+  const defaultBlankName = `空白工作流 ${nextBlankNumber}`;
+
+  const handleCreateBlankWorkflow = async () => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setResultMessage(null);
+    try {
+      const blankRaw: ComfyWorkflowRaw = {
+        last_node_id: 0,
+        last_link_id: 0,
+        nodes: [],
+        links: [],
+        groups: [],
+        config: {},
+        extra: {},
+        version: 0.4
+      };
+      const rawJson = JSON.stringify(blankRaw, null, 2);
+      const now = Date.now();
+      const id = 'wf_' + now.toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+      const finalName = blankName.trim() || defaultBlankName;
+      const finalDesc =
+        blankDesc.trim() || '空白工作流画布，待添加节点或由智能副驾直接构建链路。';
+
+      const record: WorkflowRecord = {
+        id,
+        name: finalName,
+        description: finalDesc,
+        source: '空白新建',
+        createdAt: now,
+        updatedAt: now,
+        isFavorite: false,
+        fingerprint: `${computeFingerprint(blankRaw)}_${now.toString(36)}`,
+        nodeCount: 0,
+        linkCount: 0,
+        modelInfo: 'Universal',
+        extractedMeta: {
+          checkpoints: [],
+          loras: [],
+          controlnets: [],
+          samplers: [],
+          vaes: [],
+          upscalers: [],
+          customNodeTypes: [],
+          hasInpaint: false,
+          hasVideo: false,
+          hasFaceRestore: false,
+          hasAudio: false,
+          hasTTS: false,
+          hasMusic: false
+        },
+        rawJson
+      };
+
+      await StorageService.saveWorkflow(record);
+      await StorageService.saveWorkflowLayout({
+        workflowId: record.id,
+        layoutType: 'smart',
+        direction: 'LR',
+        nodePositions: {},
+        groupPositions: {},
+        viewport: { x: 80, y: 80, zoom: 0.9 },
+        updatedAt: now
+      });
+      await StorageService.saveWorkflowNote(
+        record.id,
+        `### 空白工作流画布\n\n- 创建方式: 空白画布新建\n- 当前节点数: 0\n\n可按 \`⌘J\` 打开右侧「智能副驾」，直接用自然语言描述目标效果，在当前画布生成节点与连线。`
+      );
+
+      onImportSuccess(record.id);
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '创建失败';
+      setResultMessage({ type: 'error', text: '创建空白工作流失败: ' + msg });
+      setIsProcessing(false);
+    }
+  };
+
   const processWorkflowString = async (content: string, fileName?: string) => {
     try {
       const { raw, record, suggestedTags } = parseComfyUIWorkflow(content, fileName);
 
       const isDuplicate = existingFingerprints.has(record.fingerprint);
-      if (isDuplicate) {
+      if (isDuplicate && raw.nodes.length > 0) {
         setResultMessage({
           type: 'warning',
           text: `检测到已存在结构相同的工作流（指纹: ${record.fingerprint}）。已为您更新收录。`
@@ -68,7 +152,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
       await StorageService.saveWorkflowNote(
         record.id,
-        `### 工作流导入备忘\n\n- 来源: ${record.source || '本地导入'}\n- 包含节点数: ${raw.nodes.length}\n- 识别模型: ${record.modelInfo}\n\n在此记录您的第一印象与使用心得...`
+        raw.nodes.length === 0
+          ? `### 空白工作流画布\n\n- 来源: ${record.source || '空白新建'}\n- 当前节点数: 0\n\n可按 \`⌘J\` 打开右侧「智能副驾」，直接用自然语言描述目标效果，在当前画布生成节点与连线。`
+          : `### 工作流导入备忘\n\n- 来源: ${record.source || '本地导入'}\n- 包含节点数: ${raw.nodes.length}\n- 识别模型: ${record.modelInfo}\n\n在此记录您的第一印象与使用心得...`
       );
 
       const allCats = await StorageService.getAllCategories();
@@ -180,7 +266,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         <div className="p-4 border-b border-border-subtle bg-surface-sidebar flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Upload className="w-4 h-4 text-primary-text" />
-            <h3 className="text-sm font-bold text-text-strong">收录 ComfyUI 工作流</h3>
+            <h3 className="text-sm font-bold text-text-strong">收录与新建 ComfyUI 工作流</h3>
           </div>
           <button
             onClick={onClose}
@@ -193,44 +279,125 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         {/* Tabs */}
         <div className="flex border-b border-border-subtle bg-surface-card text-xs font-medium">
           <button
-            onClick={() => setActiveTab('upload')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+            onClick={() => {
+              setActiveTab('blank');
+              setResultMessage(null);
+            }}
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
+              activeTab === 'blank'
+                ? 'border-primary-base text-primary-text bg-surface-sunken/50'
+                : 'border-transparent text-text-muted hover:text-text-strong'
+            }`}
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            <span>新建空白流</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('upload');
+              setResultMessage(null);
+            }}
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'upload'
                 ? 'border-primary-base text-primary-text bg-surface-sunken/50'
                 : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <FileCode className="w-3.5 h-3.5" />
-            <span>JSON 文件上传</span>
+            <span>上传 JSON</span>
           </button>
 
           <button
-            onClick={() => setActiveTab('paste')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+            onClick={() => {
+              setActiveTab('paste');
+              setResultMessage(null);
+            }}
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'paste'
                 ? 'border-primary-base text-primary-text bg-surface-sunken/50'
                 : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>粘贴 JSON 文本</span>
+            <span>粘贴 JSON</span>
           </button>
 
           <button
-            onClick={() => setActiveTab('backup')}
-            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors ${
+            onClick={() => {
+              setActiveTab('backup');
+              setResultMessage(null);
+            }}
+            className={`flex-1 py-3 flex items-center justify-center gap-1.5 border-b-2 cursor-pointer transition-colors whitespace-nowrap ${
               activeTab === 'backup'
                 ? 'border-primary-base text-primary-text bg-surface-sunken/50'
                 : 'border-transparent text-text-muted hover:text-text-strong'
             }`}
           >
             <Database className="w-3.5 h-3.5" />
-            <span>全量数据备份</span>
+            <span>全量备份</span>
           </button>
         </div>
 
         {/* Content */}
         <div className="p-5 space-y-4">
+          {activeTab === 'blank' && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="blank-workflow-name"
+                  className="block text-xs font-medium text-text-strong"
+                >
+                  工作流名称
+                </label>
+                <input
+                  id="blank-workflow-name"
+                  type="text"
+                  value={blankName}
+                  onChange={e => setBlankName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleCreateBlankWorkflow();
+                    }
+                  }}
+                  placeholder={defaultBlankName}
+                  className="w-full px-3 py-2 bg-surface-sunken border border-border-base focus:border-primary-border rounded-md text-xs text-text-strong placeholder:text-text-subtle outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="blank-workflow-desc"
+                  className="block text-xs font-medium text-text-strong"
+                >
+                  用途说明（可选）
+                </label>
+                <textarea
+                  id="blank-workflow-desc"
+                  rows={2}
+                  value={blankDesc}
+                  onChange={e => setBlankDesc(e.target.value)}
+                  placeholder="记录该空白画布计划搭建的场景或流程目标..."
+                  className="w-full px-3 py-2 bg-surface-sunken border border-border-base focus:border-primary-border rounded-md text-xs text-text-base placeholder:text-text-subtle outline-none resize-none leading-relaxed"
+                />
+              </div>
+
+              <div className="px-3 py-2.5 rounded-md bg-surface-sunken border border-border-subtle text-xs text-text-muted leading-relaxed">
+                将创建一个空白 ComfyUI 画布（0 节点）并直接进入编辑视图；进入后可打开右侧「智能副驾」，通过对话直接在画布上生成节点与连线。
+              </div>
+
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => void handleCreateBlankWorkflow()}
+                className="w-full py-2.5 bg-primary-base hover:bg-primary-hover disabled:bg-surface-sunken disabled:text-text-subtle text-text-on-primary rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>{isProcessing ? '正在创建空白画布...' : '创建空白工作流并进入画布'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {activeTab === 'upload' && (
             <div>
               <div

@@ -5,4 +5,7 @@
 
 export * from './organizerTypes';
 export * from './nodeTaxonomyRules';
+export * from './functionalClustering';
 export * from './compoundLayout';
+export * from './subgraphProjector';
+export * from './pipelineSteps';

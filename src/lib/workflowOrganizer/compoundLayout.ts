@@ -22,9 +22,14 @@ import {
   SemanticGroupAssignment
 } from './organizerTypes';
 import { classifyAndGroupWorkflow } from './nodeTaxonomyRules';
+import { classifyAndGroupFunctionalModules } from './functionalClustering';
 
 export interface CompoundLayoutOptions {
   hideUnconnectedPorts?: boolean;
+  /** Optional live node coordinates to preserve current grouping after prior layouts or drags */
+  nodePositions?: Record<string, { x: number; y: number }>;
+  /** Optional live group bounding boxes matching nodePositions */
+  groupPositions?: Record<string, [number, number, number, number]>;
 }
 
 interface SanitizedGraph {
@@ -99,41 +104,73 @@ function sanitizeGraph(raw: ComfyWorkflowRaw): SanitizedGraph {
 
 /**
  * Extracts original author groups with EXCLUSIVE node ownership (smallest enclosing group wins)
- * so overlapping backdrop boxes in ComfyUI JSONs never cause giant nested collisions.
+ * using live node centers & live group bounds so prior layouts/drags match cleanly without ghost boxes.
  */
 function buildClustersFromOriginalGroups(
   raw: ComfyWorkflowRaw,
-  graph: SanitizedGraph
+  graph: SanitizedGraph,
+  options?: CompoundLayoutOptions
 ): ClusterSpec[] {
   const groups = raw.groups || [];
   const nodeGroupOwner = new Map<string, number>();
+  const hideUnconnected = options?.hideUnconnectedPorts ?? DEFAULT_CANVAS_SETTINGS.hideUnconnectedPorts;
 
   if (groups.length > 0) {
     const groupMetrics = groups.map((g, idx) => {
-      const [gx, gy, gw, gh] = getSafeGroupBounds(g);
-      return { idx, g, gx, gy, gw, gh, area: gw * gh };
+      const gId = String(g.id || `group_${idx}`);
+      const liveBounds = options?.groupPositions?.[gId];
+      const [gx, gy, gw, gh] =
+        Array.isArray(liveBounds) && liveBounds.length >= 4
+          ? [
+              Number(liveBounds[0]) || 0,
+              Number(liveBounds[1]) || 0,
+              Math.max(80, Number(liveBounds[2]) || 400),
+              Math.max(80, Number(liveBounds[3]) || 300)
+            ]
+          : getSafeGroupBounds(g);
+      return { idx, gId, g, gx, gy, gw, gh, area: gw * gh };
     });
 
     for (const node of graph.nodes) {
-      const pos = getSafePos(node);
+      const id = String(node.id);
+      const pos = options?.nodePositions?.[id] || getSafePos(node);
+      const [nw, nh] = getEffectiveNodeDimensions(node, {
+        hideUnconnectedPorts: hideUnconnected,
+        connectedPorts: graph.connectedPortsMap.get(id)
+      });
+      const cx = pos.x + nw / 2;
+      const cy = pos.y + nh / 2;
+
+      // Pass 1: Strict containment by node center (smallest enclosing group wins)
       let bestIdx = -1;
       let smallestArea = Infinity;
 
       for (const gm of groupMetrics) {
-        const inside =
-          pos.x >= gm.gx - 35 &&
-          pos.x <= gm.gx + gm.gw + 35 &&
-          pos.y >= gm.gy - 35 &&
-          pos.y <= gm.gy + gm.gh + 35;
-
-        if (inside && gm.area < smallestArea) {
+        const insideStrict =
+          cx >= gm.gx && cx <= gm.gx + gm.gw && cy >= gm.gy && cy <= gm.gy + gm.gh;
+        if (insideStrict && gm.area < smallestArea) {
           smallestArea = gm.area;
           bestIdx = gm.idx;
         }
       }
 
+      // Pass 2: Gentle boundary tolerance if node straddles edge/header
+      if (bestIdx === -1) {
+        for (const gm of groupMetrics) {
+          const insideTol =
+            cx >= gm.gx - 20 &&
+            cx <= gm.gx + gm.gw + 20 &&
+            cy >= gm.gy - 32 &&
+            cy <= gm.gy + gm.gh + 20;
+          if (insideTol && gm.area < smallestArea) {
+            smallestArea = gm.area;
+            bestIdx = gm.idx;
+          }
+        }
+      }
+
       if (bestIdx !== -1) {
-        nodeGroupOwner.set(String(node.id), bestIdx);
+        nodeGroupOwner.set(id, bestIdx);
       }
     }
   }
@@ -253,20 +290,23 @@ function safeDagreLayout(
 
 /**
  * Deterministic 2D AABB overlap resolver so NO two groups or standalone nodes ever collide.
+ * Uses monotonic downstream pushing with per-pass re-sorting + guaranteed cross-axis fallback.
  */
 function resolveClusterOverlaps(
   boxes: ClusterBox[],
   direction: LayoutDirection,
-  gapX: number = 44,
-  gapY: number = 40
+  gapX: number = 56,
+  gapY: number = 48
 ): void {
   if (boxes.length <= 1) return;
 
-  // Sort predictably top-left -> bottom-right
-  boxes.sort((a, b) => (direction === 'LR' ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x));
+  const sortBoxes = () => {
+    boxes.sort((a, b) => (direction === 'LR' ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x));
+  };
 
-  const maxIterations = 45;
+  const maxIterations = 150;
   for (let iter = 0; iter < maxIterations; iter++) {
+    sortBoxes();
     let moved = false;
 
     for (let i = 0; i < boxes.length; i++) {
@@ -284,29 +324,44 @@ function resolveClusterOverlaps(
 
         if (overlapX > 0 && overlapY > 0) {
           moved = true;
-          // Prefer shifting along cross-axis to preserve topological ranks
           if (direction === 'LR') {
-            if (overlapY <= overlapX * 1.4) {
-              if (a.y <= b.y) b.y += Math.ceil(overlapY);
-              else a.y += Math.ceil(overlapY);
+            if (overlapY <= overlapX * 1.45) {
+              b.y = Math.max(b.y + Math.ceil(overlapY), a.y <= b.y ? Math.ceil(aBottom) : b.y);
             } else {
-              if (a.x <= b.x) b.x += Math.ceil(overlapX);
-              else a.x += Math.ceil(overlapX);
+              b.x = Math.max(b.x + Math.ceil(overlapX), Math.ceil(aRight));
             }
           } else {
-            if (overlapX <= overlapY * 1.4) {
-              if (a.x <= b.x) b.x += Math.ceil(overlapX);
-              else a.x += Math.ceil(overlapX);
+            if (overlapX <= overlapY * 1.45) {
+              b.x = Math.max(b.x + Math.ceil(overlapX), a.x <= b.x ? Math.ceil(aRight) : b.x);
             } else {
-              if (a.y <= b.y) b.y += Math.ceil(overlapY);
-              else a.y += Math.ceil(overlapY);
+              b.y = Math.max(b.y + Math.ceil(overlapY), Math.ceil(aBottom));
             }
           }
         }
       }
     }
 
-    if (!moved) break;
+    if (!moved) return;
+  }
+
+  // Guaranteed monotonic sweep fallback if dense cluster chain exceeded 150 passes
+  sortBoxes();
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const aRight = a.x + a.width + gapX;
+      const aBottom = a.y + a.height + gapY;
+      const overlapX = Math.min(aRight, b.x + b.width + gapX) - Math.max(a.x, b.x);
+      const overlapY = Math.min(aBottom, b.y + b.height + gapY) - Math.max(a.y, b.y);
+      if (overlapX > 0 && overlapY > 0) {
+        if (direction === 'LR') {
+          b.y = Math.ceil(aBottom);
+        } else {
+          b.x = Math.ceil(aRight);
+        }
+      }
+    }
   }
 }
 
@@ -384,7 +439,56 @@ export function runCompoundLayout(
       }
     }
 
-    const localPos = safeDagreLayout(intraNodes, intraEdges, direction, 42, 68);
+    let localPos: Record<string, { x: number; y: number }>;
+    if (intraEdges.length === 0 && intraNodes.length >= 5) {
+      // Arrange large edge-free parallel groups (e.g., loaders/inputs) as a balanced grid instead of a 1500px tall needle
+      localPos = {};
+      const cols = intraNodes.length >= 9 ? 3 : 2;
+      const cellGapX = 44;
+      const cellGapY = 38;
+      if (direction === 'LR') {
+        const colWidths = new Array(cols).fill(0);
+        const rows = Math.ceil(intraNodes.length / cols);
+        const rowHeights = new Array(rows).fill(0);
+        intraNodes.forEach((n, idx) => {
+          const r = idx % rows;
+          const c = Math.floor(idx / rows);
+          colWidths[c] = Math.max(colWidths[c], n.width);
+          rowHeights[r] = Math.max(rowHeights[r], n.height);
+        });
+        const colX = [0];
+        for (let c = 1; c < cols; c++) colX.push(colX[c - 1] + colWidths[c - 1] + cellGapX);
+        const rowY = [0];
+        for (let r = 1; r < rows; r++) rowY.push(rowY[r - 1] + rowHeights[r - 1] + cellGapY);
+        intraNodes.forEach((n, idx) => {
+          const r = idx % rows;
+          const c = Math.floor(idx / rows);
+          localPos[n.id] = { x: colX[c], y: rowY[r] };
+        });
+      } else {
+        const rows = intraNodes.length >= 9 ? 3 : 2;
+        const cols = Math.ceil(intraNodes.length / rows);
+        const colWidths = new Array(cols).fill(0);
+        const rowHeights = new Array(rows).fill(0);
+        intraNodes.forEach((n, idx) => {
+          const c = idx % cols;
+          const r = Math.floor(idx / cols);
+          colWidths[c] = Math.max(colWidths[c], n.width);
+          rowHeights[r] = Math.max(rowHeights[r], n.height);
+        });
+        const colX = [0];
+        for (let c = 1; c < cols; c++) colX.push(colX[c - 1] + colWidths[c - 1] + cellGapX);
+        const rowY = [0];
+        for (let r = 1; r < rows; r++) rowY.push(rowY[r - 1] + rowHeights[r - 1] + cellGapY);
+        intraNodes.forEach((n, idx) => {
+          const c = idx % cols;
+          const r = Math.floor(idx / cols);
+          localPos[n.id] = { x: colX[c], y: rowY[r] };
+        });
+      }
+    } else {
+      localPos = safeDagreLayout(intraNodes, intraEdges, direction, 42, 68);
+    }
 
     let minX = Infinity;
     let minY = Infinity;
@@ -484,19 +588,41 @@ export function runCompoundLayout(
     maxY = Math.max(maxY, b.y + b.height);
   });
 
-  // Place isolated boxes in a neat secondary row/column
+  // Place isolated boxes in a wrapped grid row/column below/beside main flow
   if (isolatedBoxes.length > 0) {
-    let isoX = direction === 'LR' ? 60 : maxX + 80;
-    let isoY = direction === 'LR' ? maxY + 70 : 60;
-    isolatedBoxes.forEach(b => {
-      b.x = isoX;
-      b.y = isoY;
-      if (direction === 'LR') {
-        isoX += b.width + 44;
-      } else {
+    if (direction === 'LR') {
+      const maxRowWidth = Math.max(1400, maxX - 60);
+      let isoX = 60;
+      let isoY = maxY + 76;
+      let rowMaxH = 0;
+      isolatedBoxes.forEach(b => {
+        if (isoX > 60 && isoX + b.width > 60 + maxRowWidth) {
+          isoX = 60;
+          isoY += rowMaxH + 44;
+          rowMaxH = 0;
+        }
+        b.x = isoX;
+        b.y = isoY;
+        isoX += b.width + 48;
+        rowMaxH = Math.max(rowMaxH, b.height);
+      });
+    } else {
+      const maxColHeight = Math.max(1000, maxY - 60);
+      let isoX = maxX + 80;
+      let isoY = 60;
+      let colMaxW = 0;
+      isolatedBoxes.forEach(b => {
+        if (isoY > 60 && isoY + b.height > 60 + maxColHeight) {
+          isoY = 60;
+          isoX += colMaxW + 48;
+          colMaxW = 0;
+        }
+        b.x = isoX;
+        b.y = isoY;
         isoY += b.height + 44;
-      }
-    });
+        colMaxW = Math.max(colMaxW, b.width);
+      });
+    }
   }
 
   // Stage 3: Guarantee zero 2D AABB overlap between any groups or nodes
@@ -651,13 +777,32 @@ export function computeGroupAwareLayout(
   options?: CompoundLayoutOptions
 ): OrganizeLayoutResult {
   const graph = sanitizeGraph(raw);
-  const clusters = buildClustersFromOriginalGroups(raw, graph);
+  const clusters = buildClustersFromOriginalGroups(raw, graph, options);
 
-  return runCompoundLayout(raw, clusters, direction, {
+  const result = runCompoundLayout(raw, clusters, direction, {
     ...options,
     nodesep: mode === 'advanced' ? 48 : 58,
     ranksep: mode === 'advanced' ? 84 : 96
   });
+
+  // Sync active non-empty groups with their new bounds so empty/superseded backdrop boxes never linger as ghosts
+  const sourceGroups = raw.groups || [];
+  const organizedGroups: ComfyGroup[] = [];
+  sourceGroups.forEach((grp, idx) => {
+    const gId = String(grp.id || `group_${idx}`);
+    const bounds = result.groupPositions[gId];
+    if (!bounds) return;
+    organizedGroups.push({
+      ...grp,
+      id: gId,
+      bounding: bounds
+    });
+  });
+
+  return {
+    ...result,
+    organizedGroups: sourceGroups.length > 0 ? organizedGroups : undefined
+  };
 }
 
 /**
@@ -717,6 +862,65 @@ export function computeSemanticAutoGroupLayout(
     groupPositions,
     organizedGroups,
     classifications
+  };
+}
+
+/**
+ * Functional Sub-Pipeline Auto-Group & Organize:
+ * Decomposes the workflow into Subgraph-like functional feature modules
+ * (e.g. Inpaint/Watermark, HiRes Upscale, Face Detailer) with shared resources separated cleanly.
+ */
+export function computeFunctionalAutoGroupLayout(
+  raw: ComfyWorkflowRaw,
+  direction: LayoutDirection = 'LR',
+  options?: CompoundLayoutOptions
+): OrganizeLayoutResult {
+  const { assignments } = classifyAndGroupFunctionalModules(raw);
+  const assignedIds = new Set<string>();
+  assignments.forEach(a => a.nodeIds.forEach(id => assignedIds.add(id)));
+
+  const clusters: ClusterSpec[] = assignments.map(a => ({
+    id: a.groupId,
+    title: a.title,
+    color: a.color,
+    order: a.order,
+    nodeIds: a.nodeIds,
+    isSingleton: false
+  }));
+
+  raw.nodes.forEach(n => {
+    const id = String(n.id);
+    if (!assignedIds.has(id)) {
+      clusters.push({
+        id: `__single_${id}`,
+        title: n.title || n.type,
+        color: 'var(--color-text-muted)',
+        nodeIds: [id],
+        isSingleton: true
+      });
+    }
+  });
+
+  const { nodePositions, groupPositions } = runCompoundLayout(raw, clusters, direction, {
+    ...options,
+    nodesep: 56,
+    ranksep: 96
+  });
+
+  const organizedGroups: ComfyGroup[] = assignments
+    .filter(a => Boolean(groupPositions[a.groupId]))
+    .map(a => ({
+      id: a.groupId,
+      title: a.title,
+      color: a.color,
+      font_size: 14,
+      bounding: groupPositions[a.groupId]
+    }));
+
+  return {
+    nodePositions,
+    groupPositions,
+    organizedGroups
   };
 }
 

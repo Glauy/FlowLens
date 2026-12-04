@@ -27,6 +27,9 @@ export function getSlotColor(type: string = ''): string {
 
 export function getNodeHeaderColor(type: string = ''): string {
   const t = type.toLowerCase();
+  if (t === 'subgraph') return 'var(--color-primary-text)';
+  if (t === 'subgraphinput') return 'var(--canvas-header-controlnet)';
+  if (t === 'subgraphoutput') return 'var(--canvas-header-output)';
   if (t.includes('checkpoint') || t.includes('unet')) return 'var(--canvas-header-checkpoint)';
   if (t.includes('clip') || t.includes('textencode')) return 'var(--canvas-header-clip)';
   if (t.includes('ksampler') || t.includes('sampler')) return 'var(--canvas-header-sampler)';

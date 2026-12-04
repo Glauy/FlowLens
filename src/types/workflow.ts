@@ -47,12 +47,25 @@ export interface ComfyGroup {
   font_size?: number;
 }
 
+export interface ComfyNativeSubgraph {
+  id: string;
+  name?: string;
+  nodes?: ComfyNode[];
+  links?: ComfyLink[];
+  groups?: ComfyGroup[];
+  inputs?: ComfyNodeInput[];
+  outputs?: ComfyNodeOutput[];
+}
+
 export interface ComfyWorkflowRaw {
   last_node_id?: number;
   last_link_id?: number;
   nodes: ComfyNode[];
   links: ComfyLink[];
   groups?: ComfyGroup[];
+  definitions?: {
+    subgraphs?: ComfyNativeSubgraph[];
+  };
   config?: Record<string, unknown>;
   extra?: Record<string, unknown>;
   version?: number;
@@ -188,7 +201,17 @@ export interface WorkflowNoteRecord {
   updatedAt: number;
 }
 
-export type LayoutAlgorithm = 'original' | 'smart' | 'quick' | 'advanced' | 'semantic' | 'custom';
+export interface SubgraphDefinition {
+  id: string;
+  title: string;
+  color: string;
+  stage?: string;
+  nodeIds: string[];
+  collapsed: boolean;
+  source?: 'auto' | 'custom' | 'native';
+}
+
+export type LayoutAlgorithm = 'original' | 'smart' | 'quick' | 'advanced' | 'semantic' | 'functional' | 'custom';
 export type LayoutDirection = 'LR' | 'TB';
 
 export interface WorkflowLayoutRecord {
@@ -198,6 +221,7 @@ export interface WorkflowLayoutRecord {
   nodePositions: Record<string, { x: number; y: number }>;
   groupPositions?: Record<string, [number, number, number, number]>;
   organizedGroups?: ComfyGroup[];
+  subgraphs?: SubgraphDefinition[];
   viewport: { x: number; y: number; zoom: number };
   updatedAt: number;
 }

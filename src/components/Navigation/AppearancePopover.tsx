@@ -138,10 +138,13 @@ export const AppearancePopover: React.FC<AppearancePopoverProps> = ({
 
           <div className="border-t border-border-subtle my-2.5" />
 
-          {/* Orthogonal Axis 2: Semantic Material Theme */}
+          {/* Orthogonal Axis 2: Brand Accent Color (Decoupled from Surface) */}
           <div>
-            <div className="text-[10px] font-semibold text-text-muted uppercase tracking-wider mb-1.5">
-              语境主题
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-semibold text-text-muted uppercase tracking-wider">
+                品牌强调色
+              </span>
+              <span className="text-[10px] text-text-subtle">仅作用于主按钮与高亮</span>
             </div>
             <div className="space-y-1">
               {THEME_OPTIONS.map(opt => {
@@ -158,7 +161,7 @@ export const AppearancePopover: React.FC<AppearancePopoverProps> = ({
                     }`}
                   >
                     <span
-                      className={`w-5 h-5 rounded-sm border border-border-strong shrink-0 ${opt.swatchClass}`}
+                      className={`w-4 h-4 rounded-full border border-border-strong shrink-0 ${opt.swatchClass}`}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1">

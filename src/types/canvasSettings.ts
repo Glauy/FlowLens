@@ -26,6 +26,8 @@ export interface CanvasSettings {
   showGrid: boolean;
   /** 是否开启右下角鹰眼缩略小地图 */
   showMinimap: boolean;
+  /** 是否显示左侧模拟运行入口（默认关闭） */
+  showSimulationEntry: boolean;
 }
 
 export const DEFAULT_CANVAS_SETTINGS: CanvasSettings = {
@@ -37,7 +39,8 @@ export const DEFAULT_CANVAS_SETTINGS: CanvasSettings = {
   flowSpeed: 'normal',
   wireStyle: 'bezier',
   showGrid: true,
-  showMinimap: true
+  showMinimap: true,
+  showSimulationEntry: false
 };
 
 const CANVAS_SETTINGS_STORAGE_KEY = 'flowlens_canvas_settings';

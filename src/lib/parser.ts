@@ -477,67 +477,69 @@ export function extractMetadata(raw: ComfyWorkflowRaw): {
     modelVersion
   };
 
-  // Suggest tags across dimensions
+  // Suggest tags across dimensions (skip when workflow is an empty blank canvas)
   const suggestedTags: { categoryKey: string; tagName: string }[] = [];
 
-  // 1. Model Dimension
-  suggestedTags.push({ categoryKey: 'model', tagName: modelInfo });
-  if (modelInfo.startsWith('Qwen Image')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'Qwen Image' });
-  } else if (modelInfo.startsWith('Flux.1')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'Flux.1' });
-  } else if (modelInfo.startsWith('Wan 2.1')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'Wan 2.1' });
-  } else if (modelInfo.startsWith('MiniMax')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'MiniMax H3' });
-  } else if (modelInfo.startsWith('LTX-Video')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'LTX-Video' });
-  } else if (modelInfo.startsWith('Z-Image')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'Z-Image' });
-  } else if (modelInfo.startsWith('ACE')) {
-    suggestedTags.push({ categoryKey: 'model', tagName: 'ACE Studio' });
-  }
+  if (raw.nodes.length > 0) {
+    // 1. Model Dimension
+    suggestedTags.push({ categoryKey: 'model', tagName: modelInfo });
+    if (modelInfo.startsWith('Qwen Image')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'Qwen Image' });
+    } else if (modelInfo.startsWith('Flux.1')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'Flux.1' });
+    } else if (modelInfo.startsWith('Wan 2.1')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'Wan 2.1' });
+    } else if (modelInfo.startsWith('MiniMax')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'MiniMax H3' });
+    } else if (modelInfo.startsWith('LTX-Video')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'LTX-Video' });
+    } else if (modelInfo.startsWith('Z-Image')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'Z-Image' });
+    } else if (modelInfo.startsWith('ACE')) {
+      suggestedTags.push({ categoryKey: 'model', tagName: 'ACE Studio' });
+    }
 
-  // 2. Workflow Type Dimension
-  if (raw.nodes.length > 12) {
-    suggestedTags.push({ categoryKey: 'type', tagName: '完整工作流' });
-  } else if (hasInpaint || upscalers.size > 0) {
-    suggestedTags.push({ categoryKey: 'type', tagName: '后处理放大' });
-  } else {
-    suggestedTags.push({ categoryKey: 'type', tagName: '局部微调' });
-  }
+    // 2. Workflow Type Dimension
+    if (raw.nodes.length > 12) {
+      suggestedTags.push({ categoryKey: 'type', tagName: '完整工作流' });
+    } else if (hasInpaint || upscalers.size > 0) {
+      suggestedTags.push({ categoryKey: 'type', tagName: '后处理放大' });
+    } else {
+      suggestedTags.push({ categoryKey: 'type', tagName: '局部微调' });
+    }
 
-  // 3. Task Dimension
-  if (hasTTS || ['Index-TTS', 'CosyVoice', 'F5-TTS', 'ChatTTS', 'MOSS-TTS'].includes(modelInfo)) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '语音合成 (TTS)' });
-  } else if (hasMusic || modelInfo.includes('ACE')) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '歌声/音乐生成' });
-  } else if (hasAudio) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '音视频对齐与配乐' });
-  } else if (hasVideo || ['Wan 2.1', 'MiniMax H3', 'LTX-Video', 'HunyuanVideo', 'CogVideoX', 'Krea 2'].some(v => modelInfo.includes(v))) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '视频生成' });
-  } else if (hasInpaint) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '局部重绘' });
-  } else if (hasImageToImage) {
-    suggestedTags.push({ categoryKey: 'task', tagName: '图生图' });
-  } else {
-    suggestedTags.push({ categoryKey: 'task', tagName: '文生图' });
-  }
+    // 3. Task Dimension
+    if (hasTTS || ['Index-TTS', 'CosyVoice', 'F5-TTS', 'ChatTTS', 'MOSS-TTS'].includes(modelInfo)) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '语音合成 (TTS)' });
+    } else if (hasMusic || modelInfo.includes('ACE')) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '歌声/音乐生成' });
+    } else if (hasAudio) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '音视频对齐与配乐' });
+    } else if (hasVideo || ['Wan 2.1', 'MiniMax H3', 'LTX-Video', 'HunyuanVideo', 'CogVideoX', 'Krea 2'].some(v => modelInfo.includes(v))) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '视频生成' });
+    } else if (hasInpaint) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '局部重绘' });
+    } else if (hasImageToImage) {
+      suggestedTags.push({ categoryKey: 'task', tagName: '图生图' });
+    } else {
+      suggestedTags.push({ categoryKey: 'task', tagName: '文生图' });
+    }
 
-  // 4. Technique Dimension
-  if (hasPuLID) suggestedTags.push({ categoryKey: 'technique', tagName: 'PuLID' });
-  if (hasIPAdapter) suggestedTags.push({ categoryKey: 'technique', tagName: 'IP-Adapter' });
-  if (hasControlNet) suggestedTags.push({ categoryKey: 'technique', tagName: 'ControlNet' });
-  if (loras.size > 0) suggestedTags.push({ categoryKey: 'technique', tagName: 'LoRA' });
+    // 4. Technique Dimension
+    if (hasPuLID) suggestedTags.push({ categoryKey: 'technique', tagName: 'PuLID' });
+    if (hasIPAdapter) suggestedTags.push({ categoryKey: 'technique', tagName: 'IP-Adapter' });
+    if (hasControlNet) suggestedTags.push({ categoryKey: 'technique', tagName: 'ControlNet' });
+    if (loras.size > 0) suggestedTags.push({ categoryKey: 'technique', tagName: 'LoRA' });
 
-  // 5. Scenario Dimension (heuristics)
-  if (hasFaceRestore || hasPuLID) {
-    suggestedTags.push({ categoryKey: 'scenario', tagName: '人像写真' });
-  }
+    // 5. Scenario Dimension (heuristics)
+    if (hasFaceRestore || hasPuLID) {
+      suggestedTags.push({ categoryKey: 'scenario', tagName: '人像写真' });
+    }
 
-  // 6. Traits Dimension (based on quantization)
-  if (quantization === 'INT8' || quantization === 'INT4' || quantization === 'FP8' || quantization === 'GGUF') {
-    suggestedTags.push({ categoryKey: 'custom', tagName: '轻量显存' });
+    // 6. Traits Dimension (based on quantization)
+    if (quantization === 'INT8' || quantization === 'INT4' || quantization === 'FP8' || quantization === 'GGUF') {
+      suggestedTags.push({ categoryKey: 'custom', tagName: '轻量显存' });
+    }
   }
 
   return { modelInfo, meta, suggestedTags };
@@ -669,7 +671,10 @@ export function parseComfyUIWorkflow(
   const record: WorkflowRecord = {
     id,
     name: derivedName,
-    description: `包含 ${raw.nodes.length} 个节点和 ${raw.links.length} 条连接的 ${modelInfo} 工作流。`,
+    description:
+      raw.nodes.length === 0
+        ? '空白工作流画布，等待添加或通过智能副驾构建节点。'
+        : `包含 ${raw.nodes.length} 个节点和 ${raw.links.length} 条连接的 ${modelInfo} 工作流。`,
     source: fileName || 'Imported File',
     createdAt: Date.now(),
     updatedAt: Date.now(),

@@ -1,9 +1,13 @@
 /* ==========================================================================
-   PRIMITIVES LAYER (Private Raw Palette & Scale Ramps)
+   PRIMITIVES LAYER (Decoupled Neutral Surface System + 4 Brand Accents)
    --------------------------------------------------------------------------
-   Two orthogonal axes:
-     1) Theme context [data-theme="porcelain-slate" | "ivory-press" | "greige-atelier"]
-     2) Color mode    [data-mode="light" | "dark"]
+   Two truly orthogonal axes:
+     1) Color Mode    [data-mode="light" | "dark"]
+        -> Single high-clarity, zero-tint neutral surface & typography ramp
+           so large areas never suffer color cast or visual fatigue.
+     2) Brand Accent  [data-theme="cobalt" | "emerald" | "violet" | "obsidian"]
+        -> Strictly scoped to primary CTAs, active indicators, and focus rings
+           (< 10% viewport area). Never tints canvas or surface backgrounds.
 
    NEVER reference --_* variables directly inside React components.
    Components exclusively consume semantic roles defined in tokens.css
@@ -14,355 +18,266 @@
    Shared Invariants (Media Darkroom Backdrop, On-Media Foregrounds, Graph Domain)
    -------------------------------------------------------------------------- */
 :root {
-  --_media-backdrop: #0a0c0f;
-  --_on-media-strong: #f4f6f9;
-  --_on-media-muted: #c2c9d2;
+  --_media-backdrop: #0b0d11;
+  --_on-media-strong: #f8fafc;
+  --_on-media-muted: #cbd5e1;
   --_on-media-border: rgba(255, 255, 255, 0.18);
 
   /* ComfyUI Node Graph Domain Palette (Strictly isolated from UI Chrome) */
-  --_graph-slot-model: #8f67dc;
-  --_graph-slot-clip: #cca43b;
-  --_graph-slot-vae: #d15b5b;
-  --_graph-slot-latent: #cf639b;
-  --_graph-slot-image: #4f88d6;
-  --_graph-slot-conditioning: #d4803e;
-  --_graph-slot-mask: #3aaec0;
-  --_graph-slot-controlnet: #38ab96;
-  --_graph-slot-pulid: #6d77d9;
-  --_graph-slot-number: #41aa78;
-  --_graph-slot-string: #846cd6;
-  --_graph-slot-boolean: #7fb33e;
-  --_graph-slot-any: #7f8a9b;
+  --_graph-slot-model: #8b5cf6;
+  --_graph-slot-clip: #d9a026;
+  --_graph-slot-vae: #dc4c4c;
+  --_graph-slot-latent: #db5697;
+  --_graph-slot-image: #3b82f6;
+  --_graph-slot-conditioning: #e07b39;
+  --_graph-slot-mask: #14b8a6;
+  --_graph-slot-controlnet: #10b981;
+  --_graph-slot-pulid: #6366f1;
+  --_graph-slot-number: #22c55e;
+  --_graph-slot-string: #8b5cf6;
+  --_graph-slot-boolean: #84cc16;
+  --_graph-slot-any: #64748b;
 
-  --_graph-hdr-checkpoint: #573896;
-  --_graph-hdr-clip: #8f5e1d;
-  --_graph-hdr-sampler: #1d704e;
-  --_graph-hdr-vae: #943434;
-  --_graph-hdr-latent: #943566;
-  --_graph-hdr-output: #295694;
-  --_graph-hdr-controlnet: #1c6b63;
-  --_graph-hdr-face: #414094;
-  --_graph-hdr-lora: #683794;
-  --_graph-hdr-inpaint: #942c46;
-  --_graph-hdr-video: #82661a;
-  --_graph-hdr-default: #263140;
+  --_graph-hdr-checkpoint: #7c3aed;
+  --_graph-hdr-clip: #d97706;
+  --_graph-hdr-sampler: #059669;
+  --_graph-hdr-vae: #e11d48;
+  --_graph-hdr-latent: #db2777;
+  --_graph-hdr-output: #2563eb;
+  --_graph-hdr-controlnet: #0d9488;
+  --_graph-hdr-face: #4f46e5;
+  --_graph-hdr-lora: #9333ea;
+  --_graph-hdr-inpaint: #be123c;
+  --_graph-hdr-video: #ca8a04;
+  --_graph-hdr-default: #64748b;
 }
 
 /* --------------------------------------------------------------------------
-   Mode-Level Signals & Defaults (Light Mode)
+   UNIFIED NEUTRAL SURFACE & TYPOGRAPHY SYSTEM — LIGHT MODE
+   Pure crisp neutral studio palette (zero color cast, sharp ink contrast)
    -------------------------------------------------------------------------- */
 :root[data-mode="light"] {
-  --_scrim-modal: rgba(18, 22, 27, 0.42);
-  --_scrim-media: rgba(10, 12, 15, 0.74);
+  --_surface-sunken: #eff1f5;
+  --_surface-canvas: #f6f7f9;
+  --_surface-sidebar: #fafbfc;
+  --_surface-card: #ffffff;
+  --_surface-popover: #ffffff;
+  --_surface-dialog: #ffffff;
 
-  --_state-hover: rgba(24, 30, 36, 0.05);
-  --_state-disabled: rgba(24, 30, 36, 0.035);
+  --_text-strong: #0d0f14;
+  --_text-base: #1f242d;
+  --_text-muted: #4b5563;
+  --_text-subtle: #6b7280;
+
+  --_line-subtle: rgba(17, 24, 39, 0.06);
+  --_line-base: #e3e6ec;
+  --_line-strong: #cbd2dc;
+
+  --_scrim-modal: rgba(15, 23, 42, 0.42);
+  --_scrim-media: rgba(11, 13, 17, 0.76);
+
+  --_state-hover: rgba(17, 24, 39, 0.045);
+  --_state-disabled: rgba(17, 24, 39, 0.03);
+
+  --_shadow-card-val: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.025);
+  --_shadow-popover-val: 0 10px 28px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+  --_shadow-dialog-val: 0 24px 52px -12px rgba(15, 23, 42, 0.18), 0 8px 20px -6px rgba(15, 23, 42, 0.08);
+
+  --_canvas-bg: #f1f3f7;
+  --_canvas-grid: rgba(17, 24, 39, 0.10);
+  --_canvas-node-bg: #ffffff;
+  --_canvas-node-border: #dce0e8;
+  --_canvas-group-bg: rgba(17, 24, 39, 0.03);
+  --_canvas-group-border: rgba(17, 24, 39, 0.14);
 
   /* Signal Hues tuned for Light surfaces (WCAG >= 4.5:1) */
-  --_green-base: #1d784e;
-  --_green-soft: rgba(29, 120, 78, 0.10);
-  --_green-border: rgba(29, 120, 78, 0.30);
-  --_green-text: #17623f;
-  --_green-on: #f4faf7;
+  --_green-base: #15803d;
+  --_green-soft: rgba(21, 128, 61, 0.09);
+  --_green-border: rgba(21, 128, 61, 0.28);
+  --_green-text: #166534;
+  --_green-on: #f4faf6;
 
-  --_amber-base: #9b610a;
-  --_amber-soft: rgba(155, 97, 10, 0.10);
-  --_amber-border: rgba(155, 97, 10, 0.30);
-  --_amber-text: #7f4e07;
-  --_amber-on: #fffbf2;
+  --_amber-base: #b45309;
+  --_amber-soft: rgba(180, 83, 9, 0.09);
+  --_amber-border: rgba(180, 83, 9, 0.28);
+  --_amber-text: #92400e;
+  --_amber-on: #fffcf5;
 
-  --_red-base: #b5333c;
-  --_red-hover: #992931;
-  --_red-soft: rgba(181, 51, 60, 0.10);
-  --_red-border: rgba(181, 51, 60, 0.30);
-  --_red-text: #9c262e;
-  --_red-on: #fdf4f4;
+  --_red-base: #dc2626;
+  --_red-hover: #b91c1c;
+  --_red-soft: rgba(220, 38, 38, 0.09);
+  --_red-border: rgba(220, 38, 38, 0.28);
+  --_red-text: #b91c1c;
+  --_red-on: #fef2f2;
 
-  --_blue-base: #255d90;
-  --_blue-soft: rgba(37, 93, 144, 0.10);
-  --_blue-border: rgba(37, 93, 144, 0.30);
-  --_blue-text: #1d4d79;
-  --_blue-on: #f4f8fc;
+  --_blue-base: #2563eb;
+  --_blue-soft: rgba(37, 99, 235, 0.09);
+  --_blue-border: rgba(37, 99, 235, 0.28);
+  --_blue-text: #1d4ed8;
+  --_blue-on: #f5f8ff;
 }
 
 /* --------------------------------------------------------------------------
-   Mode-Level Signals & Defaults (Dark Mode — also fallback when data-mode unset)
+   UNIFIED NEUTRAL SURFACE & TYPOGRAPHY SYSTEM — DARK MODE
+   Clean pure graphite surfaces with bright, fatigue-free text hierarchy
    -------------------------------------------------------------------------- */
 :root,
 :root[data-mode="dark"] {
-  --_scrim-modal: rgba(5, 8, 12, 0.74);
-  --_scrim-media: rgba(6, 9, 13, 0.80);
+  --_surface-sunken: #161922;
+  --_surface-canvas: #0f1117;
+  --_surface-sidebar: #13161e;
+  --_surface-card: #191d27;
+  --_surface-popover: #202532;
+  --_surface-dialog: #242a38;
 
-  --_state-hover: rgba(226, 232, 240, 0.06);
-  --_state-disabled: rgba(226, 232, 240, 0.04);
+  --_text-strong: #f8fafc;
+  --_text-base: #e6e9f0;
+  --_text-muted: #b0b7c4;
+  --_text-subtle: #8790a3;
 
-  /* Signal Hues tuned for Dark surfaces (muted saturation, >= 4.5:1) */
-  --_green-base: #1f7d50;
-  --_green-soft: rgba(34, 135, 87, 0.14);
-  --_green-border: rgba(74, 189, 134, 0.34);
-  --_green-text: #65cf9b;
-  --_green-on: #f2faf6;
+  --_line-subtle: rgba(248, 250, 252, 0.075);
+  --_line-base: #292f3e;
+  --_line-strong: #3b4356;
 
-  --_amber-base: #8f5b0b;
-  --_amber-soft: rgba(184, 121, 24, 0.14);
-  --_amber-border: rgba(226, 176, 85, 0.34);
-  --_amber-text: #e2b055;
+  --_scrim-modal: rgba(5, 7, 11, 0.72);
+  --_scrim-media: rgba(5, 7, 11, 0.80);
+
+  --_state-hover: rgba(248, 250, 252, 0.06);
+  --_state-disabled: rgba(248, 250, 252, 0.04);
+
+  --_shadow-card-val: 0 1px 2px rgba(3, 5, 9, 0.42), 0 0 0 1px rgba(248, 250, 252, 0.03);
+  --_shadow-popover-val: 0 14px 32px -6px rgba(3, 5, 9, 0.68), 0 4px 12px -4px rgba(3, 5, 9, 0.45);
+  --_shadow-dialog-val: 0 24px 56px -12px rgba(3, 5, 9, 0.80), 0 8px 20px -6px rgba(3, 5, 9, 0.56);
+
+  --_canvas-bg: #0b0d12;
+  --_canvas-grid: rgba(248, 250, 252, 0.07);
+  --_canvas-node-bg: #191d27;
+  --_canvas-node-border: rgba(248, 250, 252, 0.14);
+  --_canvas-group-bg: rgba(30, 36, 48, 0.36);
+  --_canvas-group-border: rgba(248, 250, 252, 0.16);
+
+  /* Signal Hues tuned for Dark surfaces (high legibility, >= 4.5:1) */
+  --_green-base: #16a34a;
+  --_green-soft: rgba(34, 197, 94, 0.14);
+  --_green-border: rgba(74, 222, 128, 0.34);
+  --_green-text: #4ade80;
+  --_green-on: #f2fbf5;
+
+  --_amber-base: #b45309;
+  --_amber-soft: rgba(245, 158, 11, 0.14);
+  --_amber-border: rgba(251, 191, 36, 0.34);
+  --_amber-text: #fbbf24;
   --_amber-on: #fffdf7;
 
-  --_red-base: #b63842;
-  --_red-hover: #ca4650;
-  --_red-soft: rgba(184, 59, 68, 0.14);
-  --_red-border: rgba(235, 118, 127, 0.34);
-  --_red-text: #ed828a;
-  --_red-on: #fbf4f4;
+  --_red-base: #dc2626;
+  --_red-hover: #ef4444;
+  --_red-soft: rgba(239, 68, 68, 0.14);
+  --_red-border: rgba(248, 113, 113, 0.34);
+  --_red-text: #f87171;
+  --_red-on: #fef2f2;
 
-  --_blue-base: #2f6494;
-  --_blue-soft: rgba(53, 108, 156, 0.15);
-  --_blue-border: rgba(123, 179, 230, 0.34);
-  --_blue-text: #7bb3e6;
-  --_blue-on: #f3f8fc;
+  --_blue-base: #2563eb;
+  --_blue-soft: rgba(59, 130, 246, 0.15);
+  --_blue-border: rgba(96, 165, 250, 0.36);
+  --_blue-text: #60a5fa;
+  --_blue-on: #f5f8ff;
 }
 
 /* ==========================================================================
-   THEME A (Default): Porcelain Slate / 冷瓷石板
-   OKLCH H 235–245, C 0.003–0.012 · Glazed ceramic & anodized aluminum
-   Hero Accent: Verdigris / 氧化铜 (#2C5954 Light · #3E6B66 Dark)
+   DECOUPLED BRAND ACCENT PALETTES (4 Curated Studio Accents)
+   ONLY defines --_brand-* tokens. Surfaces, borders, and base typography remain
+   100% pure neutral across all accent selections.
    ========================================================================== */
+
+/* 1. Cobalt (极客蓝 — Default) */
 :root,
-:root[data-theme="porcelain-slate"][data-mode="dark"] {
-  --_surface-sunken: #0f1317;
-  --_surface-canvas: #0c0f12;
-  --_surface-sidebar: #101418;
-  --_surface-card: #13181b;
-  --_surface-popover: #192025;
-  --_surface-dialog: #1d252b;
-
-  --_text-strong: #f2f5f7;
-  --_text-base: #e2e5e8;
-  --_text-muted: #8d9398;
-  --_text-subtle: #687076;
-
-  --_line-subtle: rgba(226, 229, 232, 0.08);
-  --_line-base: #2c3135;
-  --_line-strong: #3f474d;
-
-  --_brand-base: #3e6b66;
-  --_brand-hover: #4a7e78;
-  --_brand-active: #335955;
-  --_brand-soft: rgba(104, 173, 165, 0.14);
-  --_brand-border: rgba(120, 190, 182, 0.34);
-  --_brand-text: #78beb6;
-  --_brand-on: #f5faf9;
-  --_brand-ring: rgba(120, 190, 182, 0.52);
-
-  --_shadow-card-val: 0 1px 2px rgba(4, 7, 11, 0.36), 0 0 0 1px rgba(226, 229, 232, 0.03);
-  --_shadow-popover-val: 0 12px 28px -6px rgba(4, 7, 11, 0.65), 0 4px 10px -4px rgba(4, 7, 11, 0.45);
-  --_shadow-dialog-val: 0 24px 56px -12px rgba(4, 7, 11, 0.78), 0 8px 20px -6px rgba(4, 7, 11, 0.55);
-
-  --_canvas-bg: #0a0d10;
-  --_canvas-grid: rgba(226, 229, 232, 0.065);
-  --_canvas-node-bg: #13181b;
-  --_canvas-node-border: rgba(226, 229, 232, 0.14);
-  --_canvas-group-bg: rgba(28, 36, 42, 0.38);
-  --_canvas-group-border: rgba(226, 229, 232, 0.16);
+:root[data-theme="cobalt"][data-mode="dark"] {
+  --_brand-base: #2563eb;
+  --_brand-hover: #3b82f6;
+  --_brand-active: #1d4ed8;
+  --_brand-soft: rgba(59, 130, 246, 0.14);
+  --_brand-border: rgba(96, 165, 250, 0.38);
+  --_brand-text: #60a5fa;
+  --_brand-on: #f8fafc;
+  --_brand-ring: rgba(96, 165, 250, 0.55);
 }
 
-:root[data-theme="porcelain-slate"][data-mode="light"] {
-  --_surface-sunken: #e5eaee;
-  --_surface-canvas: #f0f4f7;
-  --_surface-sidebar: #e9eef2;
-  --_surface-card: #f9fbfd;
-  --_surface-popover: #ffffff;
-  --_surface-dialog: #fbfdff;
-
-  --_text-strong: #101518;
-  --_text-base: #1a2024;
-  --_text-muted: #555c61;
-  --_text-subtle: #70787e;
-
-  --_line-subtle: rgba(26, 32, 36, 0.08);
-  --_line-base: #c5ccd0;
-  --_line-strong: #a1abb2;
-
-  --_brand-base: #2c5954;
-  --_brand-hover: #234844;
-  --_brand-active: #1b3835;
-  --_brand-soft: rgba(62, 107, 102, 0.11);
-  --_brand-border: rgba(44, 89, 84, 0.32);
-  --_brand-text: #26504b;
-  --_brand-on: #f7fafa;
-  --_brand-ring: rgba(44, 89, 84, 0.45);
-
-  --_shadow-card-val: 0 1px 2px rgba(26, 32, 36, 0.06), 0 1px 1px rgba(26, 32, 36, 0.03);
-  --_shadow-popover-val: 0 10px 26px -6px rgba(26, 32, 36, 0.14), 0 4px 10px -4px rgba(26, 32, 36, 0.08);
-  --_shadow-dialog-val: 0 22px 48px -12px rgba(20, 26, 30, 0.22), 0 8px 18px -6px rgba(20, 26, 30, 0.10);
-
-  --_canvas-bg: #e5eaee;
-  --_canvas-grid: rgba(26, 32, 36, 0.12);
-  --_canvas-node-bg: #f9fbfd;
-  --_canvas-node-border: #c5ccd0;
-  --_canvas-group-bg: rgba(26, 32, 36, 0.04);
-  --_canvas-group-border: rgba(26, 32, 36, 0.15);
+:root[data-theme="cobalt"][data-mode="light"] {
+  --_brand-base: #2563eb;
+  --_brand-hover: #1d4ed8;
+  --_brand-active: #1e40af;
+  --_brand-soft: rgba(37, 99, 235, 0.08);
+  --_brand-border: rgba(37, 99, 235, 0.28);
+  --_brand-text: #1d4ed8;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(37, 99, 235, 0.45);
 }
 
-/* ==========================================================================
-   THEME B: Ivory Press / 暖纸编辑
-   OKLCH H 82, C 0.007–0.014 · Archival cotton paper & editorial ink
-   Hero Accent: Ink Blue / 墨蓝 (#1F3A5F Light · #2F5587 Dark)
-   ========================================================================== */
-:root[data-theme="ivory-press"][data-mode="dark"] {
-  --_surface-sunken: #18140f;
-  --_surface-canvas: #13100c;
-  --_surface-sidebar: #17140f;
-  --_surface-card: #1c1913;
-  --_surface-popover: #231f18;
-  --_surface-dialog: #27221b;
-
-  --_text-strong: #f5f2ed;
-  --_text-base: #e7e4df;
-  --_text-muted: #9b9891;
-  --_text-subtle: #75716a;
-
-  --_line-subtle: rgba(231, 228, 223, 0.08);
-  --_line-base: #33302a;
-  --_line-strong: #47433b;
-
-  --_brand-base: #2f5587;
-  --_brand-hover: #3b67a1;
-  --_brand-active: #24436b;
-  --_brand-soft: rgba(104, 156, 224, 0.14);
-  --_brand-border: rgba(133, 180, 236, 0.34);
-  --_brand-text: #85b4ec;
-  --_brand-on: #f5f8fc;
-  --_brand-ring: rgba(133, 180, 236, 0.52);
-
-  --_shadow-card-val: 0 1px 2px rgba(8, 6, 4, 0.38), 0 0 0 1px rgba(231, 228, 223, 0.03);
-  --_shadow-popover-val: 0 12px 28px -6px rgba(8, 6, 4, 0.66), 0 4px 10px -4px rgba(8, 6, 4, 0.45);
-  --_shadow-dialog-val: 0 24px 56px -12px rgba(8, 6, 4, 0.80), 0 8px 20px -6px rgba(8, 6, 4, 0.56);
-
-  --_canvas-bg: #100d0a;
-  --_canvas-grid: rgba(231, 228, 223, 0.065);
-  --_canvas-node-bg: #1c1913;
-  --_canvas-node-border: rgba(231, 228, 223, 0.14);
-  --_canvas-group-bg: rgba(42, 37, 30, 0.38);
-  --_canvas-group-border: rgba(231, 228, 223, 0.16);
+/* 2. Emerald (青碧绿) */
+:root[data-theme="emerald"][data-mode="dark"] {
+  --_brand-base: #0d9488;
+  --_brand-hover: #14b8a6;
+  --_brand-active: #0f766e;
+  --_brand-soft: rgba(20, 184, 166, 0.14);
+  --_brand-border: rgba(45, 212, 191, 0.36);
+  --_brand-text: #2dd4bf;
+  --_brand-on: #f0fdfa;
+  --_brand-ring: rgba(45, 212, 191, 0.52);
 }
 
-:root[data-theme="ivory-press"][data-mode="light"] {
-  --_surface-sunken: #eee9df;
-  --_surface-canvas: #f6f2ea;
-  --_surface-sidebar: #efeae0;
-  --_surface-card: #fcfaf5;
-  --_surface-popover: #fffdf9;
-  --_surface-dialog: #fcfaf5;
-
-  --_text-strong: #1a1712;
-  --_text-base: #25211b;
-  --_text-muted: #615d56;
-  --_text-subtle: #7a756d;
-
-  --_line-subtle: rgba(37, 33, 27, 0.08);
-  --_line-base: #cecac2;
-  --_line-strong: #ada79e;
-
-  --_brand-base: #1f3a5f;
-  --_brand-hover: #294b7a;
-  --_brand-active: #172c49;
-  --_brand-soft: rgba(31, 58, 95, 0.10);
-  --_brand-border: rgba(31, 58, 95, 0.28);
-  --_brand-text: #1f3a5f;
-  --_brand-on: #f7f9fc;
-  --_brand-ring: rgba(31, 58, 95, 0.45);
-
-  --_shadow-card-val: 0 1px 2px rgba(37, 33, 27, 0.06), 0 1px 1px rgba(37, 33, 27, 0.03);
-  --_shadow-popover-val: 0 10px 26px -6px rgba(37, 33, 27, 0.14), 0 4px 10px -4px rgba(37, 33, 27, 0.08);
-  --_shadow-dialog-val: 0 22px 48px -12px rgba(32, 28, 22, 0.22), 0 8px 18px -6px rgba(32, 28, 22, 0.10);
-
-  --_canvas-bg: #eee9df;
-  --_canvas-grid: rgba(37, 33, 27, 0.12);
-  --_canvas-node-bg: #fcfaf5;
-  --_canvas-node-border: #cecac2;
-  --_canvas-group-bg: rgba(37, 33, 27, 0.04);
-  --_canvas-group-border: rgba(37, 33, 27, 0.15);
+:root[data-theme="emerald"][data-mode="light"] {
+  --_brand-base: #0f766e;
+  --_brand-hover: #0d9488;
+  --_brand-active: #115e59;
+  --_brand-soft: rgba(13, 148, 136, 0.08);
+  --_brand-border: rgba(13, 148, 136, 0.28);
+  --_brand-text: #0f766e;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(13, 148, 136, 0.45);
 }
 
-/* ==========================================================================
-   THEME C: Greige Atelier / 灰米工坊
-   OKLCH H 55, C 0.005–0.010 · Warm limestone & gallery clay
-   Hero Accent: Bordeaux / 波尔多 (#5A2B35 Light · #8A4453 Dark)
-   ========================================================================== */
-:root[data-theme="greige-atelier"][data-mode="dark"] {
-  --_surface-sunken: #171310;
-  --_surface-canvas: #120f0c;
-  --_surface-sidebar: #16120f;
-  --_surface-card: #1c1714;
-  --_surface-popover: #231d19;
-  --_surface-dialog: #27211c;
-
-  --_text-strong: #f5f2ef;
-  --_text-base: #e8e4e1;
-  --_text-muted: #9a948f;
-  --_text-subtle: #746e69;
-
-  --_line-subtle: rgba(232, 228, 225, 0.08);
-  --_line-base: #37322e;
-  --_line-strong: #4c4540;
-
-  --_brand-base: #8a4453;
-  --_brand-hover: #9d5060;
-  --_brand-active: #733744;
-  --_brand-soft: rgba(196, 118, 134, 0.14);
-  --_brand-border: rgba(216, 141, 156, 0.34);
-  --_brand-text: #d88d9c;
-  --_brand-on: #faf5f6;
-  --_brand-ring: rgba(216, 141, 156, 0.52);
-
-  --_shadow-card-val: 0 1px 2px rgba(8, 6, 5, 0.38), 0 0 0 1px rgba(232, 228, 225, 0.03);
-  --_shadow-popover-val: 0 12px 28px -6px rgba(8, 6, 5, 0.66), 0 4px 10px -4px rgba(8, 6, 5, 0.45);
-  --_shadow-dialog-val: 0 24px 56px -12px rgba(8, 6, 5, 0.80), 0 8px 20px -6px rgba(8, 6, 5, 0.56);
-
-  --_canvas-bg: #0f0c0a;
-  --_canvas-grid: rgba(232, 228, 225, 0.065);
-  --_canvas-node-bg: #1c1714;
-  --_canvas-node-border: rgba(232, 228, 225, 0.14);
-  --_canvas-group-bg: rgba(42, 35, 30, 0.38);
-  --_canvas-group-border: rgba(232, 228, 225, 0.16);
+/* 3. Violet (星云紫) */
+:root[data-theme="violet"][data-mode="dark"] {
+  --_brand-base: #7c3aed;
+  --_brand-hover: #8b5cf6;
+  --_brand-active: #6d28d9;
+  --_brand-soft: rgba(139, 92, 246, 0.15);
+  --_brand-border: rgba(167, 139, 250, 0.38);
+  --_brand-text: #a78bfa;
+  --_brand-on: #faf5ff;
+  --_brand-ring: rgba(167, 139, 250, 0.55);
 }
 
-:root[data-theme="greige-atelier"][data-mode="light"] {
-  --_surface-sunken: #eae3de;
-  --_surface-canvas: #f3ede9;
-  --_surface-sidebar: #ece5e0;
-  --_surface-card: #fbf8f5;
-  --_surface-popover: #fffdfb;
-  --_surface-dialog: #fbf8f5;
+:root[data-theme="violet"][data-mode="light"] {
+  --_brand-base: #7c3aed;
+  --_brand-hover: #6d28d9;
+  --_brand-active: #5b21b6;
+  --_brand-soft: rgba(124, 58, 237, 0.08);
+  --_brand-border: rgba(124, 58, 237, 0.28);
+  --_brand-text: #6d28d9;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(124, 58, 237, 0.45);
+}
 
-  --_text-strong: #1d1916;
-  --_text-base: #28231f;
-  --_text-muted: #655f5b;
-  --_text-subtle: #7e7772;
+/* 4. Obsidian (极简墨黑 — High-Contrast Editorial Studio) */
+:root[data-theme="obsidian"][data-mode="dark"] {
+  --_brand-base: #f3f4f6;
+  --_brand-hover: #ffffff;
+  --_brand-active: #e5e7eb;
+  --_brand-soft: rgba(248, 250, 252, 0.11);
+  --_brand-border: rgba(248, 250, 252, 0.28);
+  --_brand-text: #f8fafc;
+  --_brand-on: #0f172a;
+  --_brand-ring: rgba(248, 250, 252, 0.45);
+}
 
-  --_line-subtle: rgba(40, 35, 31, 0.08);
-  --_line-base: #cdc6c1;
-  --_line-strong: #b0a8a2;
-
-  --_brand-base: #5a2b35;
-  --_brand-hover: #6e3642;
-  --_brand-active: #472129;
-  --_brand-soft: rgba(90, 43, 53, 0.10);
-  --_brand-border: rgba(90, 43, 53, 0.28);
-  --_brand-text: #5a2b35;
-  --_brand-on: #faf5f6;
-  --_brand-ring: rgba(90, 43, 53, 0.45);
-
-  --_shadow-card-val: 0 1px 2px rgba(40, 35, 31, 0.06), 0 1px 1px rgba(40, 35, 31, 0.03);
-  --_shadow-popover-val: 0 10px 26px -6px rgba(40, 35, 31, 0.14), 0 4px 10px -4px rgba(40, 35, 31, 0.08);
-  --_shadow-dialog-val: 0 22px 48px -12px rgba(34, 29, 25, 0.22), 0 8px 18px -6px rgba(34, 29, 25, 0.10);
-
-  --_canvas-bg: #eae3de;
-  --_canvas-grid: rgba(40, 35, 31, 0.12);
-  --_canvas-node-bg: #fbf8f5;
-  --_canvas-node-border: #cdc6c1;
-  --_canvas-group-bg: rgba(40, 35, 31, 0.04);
-  --_canvas-group-border: rgba(40, 35, 31, 0.15);
+:root[data-theme="obsidian"][data-mode="light"] {
+  --_brand-base: #111827;
+  --_brand-hover: #1f2937;
+  --_brand-active: #030712;
+  --_brand-soft: rgba(17, 24, 39, 0.07);
+  --_brand-border: rgba(17, 24, 39, 0.24);
+  --_brand-text: #111827;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(17, 24, 39, 0.35);
 }

@@ -17,7 +17,8 @@ import {
   Zap,
   Check,
   Map as MapIcon,
-  Filter
+  Filter,
+  Play
 } from 'lucide-react';
 import {
   CanvasSettings,
@@ -338,6 +339,33 @@ export const CanvasSettingsPopover: React.FC<CanvasSettingsPopoverProps> = ({
               className={`w-3 h-3 rounded-full shadow-card transform transition-transform ${
                 settings.showMinimap
                   ? 'translate-x-3 bg-text-on-primary'
+                  : 'translate-x-0 bg-text-muted'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* 8. 左侧模拟运行入口 */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-base text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Play className="w-3.5 h-3.5 text-status-success-text shrink-0" />
+            <div>
+              <div className="text-text-base font-medium">启用模拟运行入口</div>
+              <div className="text-[10px] text-text-subtle leading-tight">
+                在画布左侧展示工作流时序模拟按钮
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => onUpdateSettings({ showSimulationEntry: !settings.showSimulationEntry })}
+            className={`w-7 h-4 flex items-center rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+              settings.showSimulationEntry ? 'bg-status-success-base' : 'bg-surface-sunken border border-border-base'
+            }`}
+          >
+            <div
+              className={`w-3 h-3 rounded-full shadow-card transform transition-transform ${
+                settings.showSimulationEntry
+                  ? 'translate-x-3 bg-text-on-status'
                   : 'translate-x-0 bg-text-muted'
               }`}
             />

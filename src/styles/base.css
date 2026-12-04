@@ -62,26 +62,33 @@
   }
 }
 
-/* Material-Representative Theme Swatch Chips (used in Appearance Switcher) */
-.theme-swatch-porcelain-slate {
-  background: linear-gradient(135deg, #f0f4f7 0%, #f0f4f7 52%, #2c5954 52%, #2c5954 100%);
+/* Brand Accent Swatch Chips (used in Appearance Switcher — surface remains pure neutral) */
+.theme-swatch-cobalt {
+  background-color: #2563eb;
 }
-html[data-mode="dark"] .theme-swatch-porcelain-slate {
-  background: linear-gradient(135deg, #0c0f12 0%, #0c0f12 52%, #3e6b66 52%, #3e6b66 100%);
-}
-
-.theme-swatch-ivory-press {
-  background: linear-gradient(135deg, #f6f2ea 0%, #f6f2ea 52%, #1f3a5f 52%, #1f3a5f 100%);
-}
-html[data-mode="dark"] .theme-swatch-ivory-press {
-  background: linear-gradient(135deg, #13100c 0%, #13100c 52%, #2f5587 52%, #2f5587 100%);
+html[data-mode="dark"] .theme-swatch-cobalt {
+  background-color: #3b82f6;
 }
 
-.theme-swatch-greige-atelier {
-  background: linear-gradient(135deg, #f3ede9 0%, #f3ede9 52%, #5a2b35 52%, #5a2b35 100%);
+.theme-swatch-emerald {
+  background-color: #0f766e;
 }
-html[data-mode="dark"] .theme-swatch-greige-atelier {
-  background: linear-gradient(135deg, #120f0c 0%, #120f0c 52%, #8a4453 52%, #8a4453 100%);
+html[data-mode="dark"] .theme-swatch-emerald {
+  background-color: #14b8a6;
+}
+
+.theme-swatch-violet {
+  background-color: #7c3aed;
+}
+html[data-mode="dark"] .theme-swatch-violet {
+  background-color: #8b5cf6;
+}
+
+.theme-swatch-obsidian {
+  background-color: #111827;
+}
+html[data-mode="dark"] .theme-swatch-obsidian {
+  background-color: #f3f4f6;
 }
 
 /* ComfyUI Wire Energy & Photon Pulse Animations */

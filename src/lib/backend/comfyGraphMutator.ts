@@ -4,6 +4,10 @@
  */
 
 import { ComfyLink, ComfyNode, ComfyWorkflowRaw } from '../../types/workflow';
+import {
+  parseSynthesisSpecFromIntent,
+  synthesizeComfyWorkflow
+} from './comfyGraphSynthesizer';
 
 export interface GraphMutationPlan {
   patchedRaw: ComfyWorkflowRaw;
@@ -42,7 +46,7 @@ function getNodePos(
 
 /**
  * Surgically patches an existing ComfyWorkflowRaw based on natural-language engineering intent.
- * Preserves all existing node IDs and wiring outside modified segments so undo/diff stays exact.
+ * When starting from a blank workflow (0 nodes), synthesizes the full requested node chain onto the canvas.
  */
 export function planWorkflowMutationFromIntent(
   raw: ComfyWorkflowRaw,
@@ -53,6 +57,29 @@ export function planWorkflowMutationFromIntent(
   const patched: ComfyWorkflowRaw = JSON.parse(JSON.stringify(raw));
   patched.nodes = patched.nodes || [];
   patched.links = patched.links || [];
+
+  // ------------------------------------------------------------------
+  // 0. Blank Canvas Assembly: Synthesize full pipeline onto empty graph
+  // ------------------------------------------------------------------
+  if (patched.nodes.length === 0) {
+    const spec = parseSynthesisSpecFromIntent(
+      userIntent || '搭建 Flux.1 Dev 文生图标准工作流'
+    );
+    const synthesized = synthesizeComfyWorkflow(spec);
+    const chainSummary = synthesized.raw.nodes
+      .map(n => `#${n.id} ${n.title || n.type}`)
+      .join(' → ');
+
+    return {
+      patchedRaw: synthesized.raw,
+      summaryTitle: `在空白画布构建「${spec.workflowName}」`,
+      operationsSummary: [
+        `识别任务意图并装配 ${spec.modelFamily} 核心链路（共 ${synthesized.raw.nodes.length} 节点 / ${synthesized.raw.links.length} 连线）`,
+        `节点拓扑：${chainSummary}`
+      ],
+      highlightedNodeIds: synthesized.raw.nodes.map(n => String(n.id))
+    };
+  }
 
   let nextNodeId = Math.max(patched.last_node_id || 0, getNumericMaxNodeId(patched.nodes)) + 1;
   let nextLinkId = Math.max(patched.last_link_id || 0, getNumericMaxLinkId(patched.links)) + 1;

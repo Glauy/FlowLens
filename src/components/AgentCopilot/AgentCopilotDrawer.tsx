@@ -27,7 +27,11 @@ import {
   Undo2,
   Wrench,
   Copy,
-  Download
+  Download,
+  GripHorizontal,
+  LocateFixed,
+  Sparkles,
+  Minus
 } from 'lucide-react';
 import {
   AgentExecutionMode,
@@ -52,8 +56,11 @@ export interface ControlParamEdit {
 interface AgentCopilotDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  onToggle?: () => void;
+  presentation?: 'docked' | 'floating';
   scopeLabel: string;
   scopeMode: 'library' | 'canvas';
+  isBlankWorkflow?: boolean;
   selectedNodesSummary?: string | null;
   profiles: BackendAgentProfile[];
   activeProfileId: string;
@@ -971,8 +978,11 @@ const LibraryHealthCard: React.FC<{
 export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   isOpen,
   onClose,
+  onToggle,
+  presentation = 'docked',
   scopeLabel,
   scopeMode,
+  isBlankWorkflow = false,
   selectedNodesSummary,
   profiles,
   activeProfileId,
@@ -1001,6 +1011,12 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  // Floating draggable position state (relative to canvas container)
+  const panelRef = useRef<HTMLElement>(null);
+  const [floatingPos, setFloatingPos] = useState<{ x: number; y: number } | null>(null);
+  const [hasCustomPos, setHasCustomPos] = useState(false);
+  const [isDraggingPanel, setIsDraggingPanel] = useState(false);
+
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isStreaming]);
@@ -1011,7 +1027,185 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  // Keep unified floating widget (both collapsed trigger & expanded window) aligned and clamped inside canvas container
+  useEffect(() => {
+    if (presentation !== 'floating') return;
+    const panelEl = panelRef.current;
+    const parentEl = panelEl?.parentElement;
+    if (!panelEl || !parentEl) return;
+
+    const clampOrAlignPosition = () => {
+      const parentRect = parentEl.getBoundingClientRect();
+      const panelWidth = panelEl.offsetWidth || (isOpen ? 400 : 144);
+      const panelHeight = panelEl.offsetHeight || (isOpen ? 620 : 38);
+      const margin = 12;
+      const topDefault = 16;
+      const rightDefault = 16;
+      const maxX = Math.max(margin, parentRect.width - panelWidth - margin);
+      const maxY = Math.max(margin, parentRect.height - panelHeight - margin);
+
+      if (!hasCustomPos) {
+        setFloatingPos({
+          x: Math.max(margin, parentRect.width - panelWidth - rightDefault),
+          y: Math.min(maxY, topDefault)
+        });
+        return;
+      }
+
+      setFloatingPos(prev => {
+        if (!prev) {
+          return {
+            x: Math.max(margin, parentRect.width - panelWidth - rightDefault),
+            y: Math.min(maxY, topDefault)
+          };
+        }
+        return {
+          x: Math.min(Math.max(margin, prev.x), maxX),
+          y: Math.min(Math.max(margin, prev.y), maxY)
+        };
+      });
+    };
+
+    clampOrAlignPosition();
+    const ro = new ResizeObserver(() => clampOrAlignPosition());
+    ro.observe(parentEl);
+    ro.observe(panelEl);
+    return () => ro.disconnect();
+  }, [isOpen, presentation, hasCustomPos]);
+
+  const handleResetFloatingPos = () => {
+    const panelEl = panelRef.current;
+    const parentEl = panelEl?.parentElement;
+    if (!panelEl || !parentEl) return;
+    const parentRect = parentEl.getBoundingClientRect();
+    const panelWidth = panelEl.offsetWidth || (isOpen ? 400 : 144);
+    const panelHeight = panelEl.offsetHeight || (isOpen ? 620 : 38);
+    const maxY = Math.max(12, parentRect.height - panelHeight - 12);
+    setFloatingPos({
+      x: Math.max(12, parentRect.width - panelWidth - 16),
+      y: Math.min(maxY, 16)
+    });
+    setHasCustomPos(false);
+  };
+
+  const startFloatingDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    onClickWithoutDrag?: () => void
+  ) => {
+    if (presentation !== 'floating' || e.button !== 0) return;
+    const panelEl = panelRef.current;
+    const parentEl = panelEl?.parentElement;
+    if (!panelEl || !parentEl) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const parentRect = parentEl.getBoundingClientRect();
+    const panelRect = panelEl.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const originX = floatingPos ? floatingPos.x : panelRect.left - parentRect.left;
+    const originY = floatingPos ? floatingPos.y : panelRect.top - parentRect.top;
+    let didDrag = false;
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (!didDrag && Math.hypot(dx, dy) <= 4) {
+        return;
+      }
+      if (!didDrag) {
+        didDrag = true;
+        setIsDraggingPanel(true);
+      }
+      const margin = 12;
+      const maxX = Math.max(margin, parentRect.width - panelRect.width - margin);
+      const maxY = Math.max(margin, parentRect.height - panelRect.height - margin);
+      const nextX = Math.min(Math.max(margin, originX + dx), maxX);
+      const nextY = Math.min(Math.max(margin, originY + dy), maxY);
+      setFloatingPos({ x: nextX, y: nextY });
+      setHasCustomPos(true);
+    };
+
+    const handlePointerUp = () => {
+      setIsDraggingPanel(false);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      if (!didDrag && onClickWithoutDrag) {
+        onClickWithoutDrag();
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
+  if (!isOpen && presentation !== 'floating') return null;
+
+  if (!isOpen && presentation === 'floating') {
+    return (
+      <aside
+        ref={panelRef}
+        data-canvas-overlay="true"
+        aria-label="展开工作流智能副驾"
+        onWheel={e => e.stopPropagation()}
+        onMouseDown={e => e.stopPropagation()}
+        style={
+          floatingPos
+            ? {
+                left: `${floatingPos.x}px`,
+                top: `${floatingPos.y}px`
+              }
+            : {
+                right: '16px',
+                top: '16px'
+              }
+        }
+        className={`absolute z-30 flex items-center rounded-xl bg-surface-popover/95 backdrop-blur-md border shadow-popover select-none transition-colors ${
+          isDraggingPanel
+            ? 'border-primary-border ring-2 ring-focus-ring'
+            : 'border-border-strong hover:border-primary-border'
+        }`}
+      >
+        <div
+          role="button"
+          tabIndex={0}
+          onPointerDown={e =>
+            startFloatingDrag(e, () => {
+              if (onToggle) onToggle();
+              else onClose();
+            })
+          }
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (onToggle) onToggle();
+              else onClose();
+            }
+          }}
+          title="点击展开工作流智能副驾 (⌘J)，按住可拖拽移动"
+          className="flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-text-strong cursor-grab active:cursor-grabbing whitespace-nowrap"
+        >
+          <GripHorizontal className="w-3.5 h-3.5 text-text-subtle shrink-0" />
+          <Sparkles className="w-3.5 h-3.5 text-primary-text shrink-0" />
+          <span>智能副驾</span>
+          <span className="text-[10px] font-mono text-text-muted ml-0.5">⌘J</span>
+        </div>
+
+        {hasCustomPos && (
+          <button
+            type="button"
+            onPointerDown={e => e.stopPropagation()}
+            onClick={handleResetFloatingPos}
+            className="pr-2.5 pl-1.5 py-1.5 border-l border-border-subtle text-text-muted hover:text-text-strong cursor-pointer transition-colors"
+            title="归位到右上角"
+          >
+            <LocateFixed className="w-3 h-3" />
+          </button>
+        )}
+      </aside>
+    );
+  }
 
   const presets: {
     title: string;
@@ -1019,33 +1213,60 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
     prompt: string;
     taskType: WorkflowAssistTaskType;
   }[] =
-    scopeMode === 'canvas'
+    scopeMode === 'canvas' && isBlankWorkflow
       ? [
           {
-            title: '分步导览当前工作流（画布聚光灯）',
-            subtitle: '拆解为顺序执行章节，步进时自动框选并聚光高亮对应子图',
-            prompt: '请分步导览讲解当前工作流，按阶段用画布聚光灯带我梳理核心链路',
-            taskType: 'guided_tour'
-          },
-          {
-            title: 'AI 应用式调参控制面与导出 JSON',
-            subtitle: '直接修改提示词、步数、CFG 与权重，应用到画布或复制可运行 JSON',
-            prompt: '提取当前工作流的核心可调参数面，让我直接改参并导出可运行 JSON',
-            taskType: 'extract_controls'
-          },
-          {
-            title: '画布局部改写：追加 2x 超分或 8步加速',
-            subtitle: '自动在 VAEDecode 后接高清放大链路或插接蒸馏 LoRA，改动可一键撤销',
-            prompt: '在当前工作流 VAEDecode 后追加 2x 高清放大链路（Upscale），并聚光定位新增节点',
+            title: '在空白画布搭建 Flux.1 Dev 文生图 + 2x 超分链路',
+            subtitle: '自动装配 UNET/CLIP/VAE 加载、正向提示词、采样器、超分放大与保存节点',
+            prompt: '在当前空白画布搭建 Flux.1 Dev 文生图并追加 2x 超分放大链路',
             taskType: 'modify_workflow'
           },
           {
-            title: '运行前参数冲突与断路体检',
-            subtitle: '排查蒸馏 LoRA 与步数冲突、高 CFG、未连线节点与爆显存风险',
-            prompt: '对当前工作流做运行前工程体检，标出风险节点和配置建议',
-            taskType: 'preflight_audit'
+            title: '在空白画布搭建 Qwen Image 2.1 文生图链路',
+            subtitle: '生成完整千问生图节点链与工程连线并聚光定位全部节点',
+            prompt: '在当前空白画布搭建 Qwen Image 2.1 文生图标准工作流',
+            taskType: 'modify_workflow'
+          },
+          {
+            title: '在空白画布搭建 Wan 2.1 图生视频 (I2V) 链路',
+            subtitle: '装配视频输入、模型加载、时序采样与视频导出节点',
+            prompt: '在当前空白画布搭建 Wan 2.1 图生视频工作流',
+            taskType: 'modify_workflow'
+          },
+          {
+            title: '在空白画布搭建局部遮罩重绘 (Inpaint) 链路',
+            subtitle: '创建加载图像、遮罩重绘编码与采样输出链路',
+            prompt: '在当前空白画布搭建局部重绘（Inpaint）工作流节点',
+            taskType: 'modify_workflow'
           }
         ]
+      : scopeMode === 'canvas'
+        ? [
+            {
+              title: '分步导览当前工作流（画布聚光灯）',
+              subtitle: '拆解为顺序执行章节，步进时自动框选并聚光高亮对应子图',
+              prompt: '请分步导览讲解当前工作流，按阶段用画布聚光灯带我梳理核心链路',
+              taskType: 'guided_tour'
+            },
+            {
+              title: 'AI 应用式调参控制面与导出 JSON',
+              subtitle: '直接修改提示词、步数、CFG 与权重，应用到画布或复制可运行 JSON',
+              prompt: '提取当前工作流的核心可调参数面，让我直接改参并导出可运行 JSON',
+              taskType: 'extract_controls'
+            },
+            {
+              title: '画布局部改写：追加 2x 超分或 8步加速',
+              subtitle: '自动在 VAEDecode 后接高清放大链路或插接蒸馏 LoRA，改动可一键撤销',
+              prompt: '在当前工作流 VAEDecode 后追加 2x 高清放大链路（Upscale），并聚光定位新增节点',
+              taskType: 'modify_workflow'
+            },
+            {
+              title: '运行前参数冲突与断路体检',
+              subtitle: '排查蒸馏 LoRA 与步数冲突、高 CFG、未连线节点与爆显存风险',
+              prompt: '对当前工作流做运行前工程体检，标出风险节点和配置建议',
+              taskType: 'preflight_audit'
+            }
+          ]
       : [
           {
             title: '按素材与任务智能召回工作流',
@@ -1080,18 +1301,70 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
     onSendMessage(trimmed, 'product_command');
   };
 
+  const isFloating = presentation === 'floating';
+
   return (
     <aside
+      ref={panelRef}
+      data-canvas-overlay="true"
       aria-label="工作流智能副驾"
-      className="w-[390px] sm:w-[430px] h-full shrink-0 bg-surface-sidebar border-l border-border-base flex flex-col select-text z-30"
+      onWheel={e => e.stopPropagation()}
+      onMouseDown={e => e.stopPropagation()}
+      style={
+        isFloating
+          ? floatingPos
+            ? {
+                left: `${floatingPos.x}px`,
+                top: `${floatingPos.y}px`
+              }
+            : {
+                right: '16px',
+                top: '16px'
+              }
+          : undefined
+      }
+      className={
+        isFloating
+          ? `absolute z-30 w-[380px] sm:w-[410px] max-w-[calc(100%-24px)] h-[min(640px,calc(100%-32px))] min-h-[380px] rounded-xl bg-surface-popover/95 backdrop-blur-md border shadow-dialog flex flex-col select-text overflow-hidden ${
+              isDraggingPanel ? 'border-primary-border ring-2 ring-focus-ring' : 'border-border-strong'
+            }`
+          : 'w-[390px] sm:w-[430px] h-full shrink-0 bg-surface-sidebar border-l border-border-base flex flex-col select-text z-30'
+      }
     >
-      {/* Header */}
-      <div className="h-14 px-4 border-b border-border-subtle flex items-center justify-between shrink-0">
-        <div className="min-w-0">
+      {/* Header (Draggable handle in floating mode) */}
+      <div
+        onPointerDown={e => startFloatingDrag(e)}
+        title={isFloating ? '按住标题栏可拖拽移动位置' : undefined}
+        className={`px-4 border-b border-border-subtle flex items-center justify-between shrink-0 ${
+          isFloating
+            ? 'h-12 bg-surface-sidebar/90 cursor-grab active:cursor-grabbing select-none'
+            : 'h-14'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {isFloating && (
+            <>
+              <GripHorizontal className="w-3.5 h-3.5 text-text-subtle shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-primary-text shrink-0" />
+            </>
+          )}
           <h2 className="text-sm font-semibold text-text-strong truncate">工作流智能副驾</h2>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div
+          className="flex items-center gap-1 shrink-0"
+          onPointerDown={e => e.stopPropagation()}
+        >
+          {isFloating && hasCustomPos && (
+            <button
+              type="button"
+              onClick={handleResetFloatingPos}
+              className="p-1.5 rounded-md text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+              title="归位到右上角"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+            </button>
+          )}
           {messages.length > 0 && (
             <button
               type="button"
@@ -1102,14 +1375,26 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-md text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
-            title="收起副驾面板 (⌘J)"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {isFloating ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+              title="收起为悬浮按钮 (⌘J)"
+            >
+              <Minus className="w-3.5 h-3.5" />
+              <span>收起</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-md text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+              title="隐藏副驾面板 (⌘J)"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1597,9 +1882,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
               }
             }}
             placeholder={
-              scopeMode === 'canvas'
-                ? '可输入“追加 2x 高清放大链路”“改用分块 VAE 解码”“开启调参面板”“分步导览”“运行体检”...'
-                : '可输入“我有一张人像图，帮我匹配工作流”“巡检缺文档的工作流”“对比两个 Qwen 流”...'
+              scopeMode === 'canvas' && isBlankWorkflow
+                ? '描述你想在当前空白画布搭建的节点链路，例如“搭建 Flux 文生图加 2x 超分”...'
+                : scopeMode === 'canvas'
+                  ? '可输入“追加 2x 高清放大链路”“改用分块 VAE 解码”“开启调参面板”“分步导览”“运行体检”...'
+                  : '可输入“我有一张人像图，帮我匹配工作流”“巡检缺文档的工作流”“对比两个 Qwen 流”...'
             }
             className="w-full bg-transparent text-xs text-text-strong placeholder:text-text-subtle outline-none resize-none leading-relaxed"
           />

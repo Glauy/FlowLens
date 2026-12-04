@@ -251,7 +251,14 @@ type ResolvedIntentKind =
   | 'compound_full_organize';
 
 function detectIntentKind(request: WorkflowAssistRequest): ResolvedIntentKind {
-  if (request.taskType !== 'product_command') {
+  const isBlankCanvas = Boolean(
+    request.workflowId && request.snapshot && request.snapshot.nodeCount === 0
+  );
+
+  if (request.taskType && request.taskType !== 'product_command') {
+    if (isBlankCanvas && request.taskType === 'create_workflow') {
+      return 'modify_workflow';
+    }
     return request.taskType;
   }
 
@@ -265,16 +272,31 @@ function detectIntentKind(request: WorkflowAssistRequest): ResolvedIntentKind {
     return 'inspect_selection';
   }
 
+  if (/(对比|区别|差异|compare|diff|两个版本|哪个更好)/.test(intent)) {
+    return 'compare_workflows';
+  }
+
+  if (/(巡检|审计|检查库|缺少备忘|缺少笔记|批量补全|未绑定|盲区)/.test(intent)) {
+    return 'audit_library';
+  }
+
+  // On a blank canvas (0 nodes), creation/building intents assemble nodes directly onto the open canvas!
+  if (isBlankCanvas) {
+    if (/(关联|绑定|挂载|连接).*(素材|图片|视频|音频|参考图)/.test(intent)) {
+      return 'link_asset';
+    }
+    if (/(标签|tag|分类)/.test(intent) && !/(创建|搭建|生成|构建|添加|节点|工作流|文生图|图生图|视频)/.test(intent)) {
+      return 'suggest_metadata';
+    }
+    return 'modify_workflow';
+  }
+
   if (/(导览|讲解|一步步|带我看|分步|聚光灯|拆解流程|讲解当前)/.test(intent)) {
     return 'guided_tour';
   }
 
   if (/(控制面|可调参数|核心参数|去哪改|改提示词|改步数|模型清单|依赖清单)/.test(intent)) {
     return 'extract_controls';
-  }
-
-  if (/(对比|区别|差异|compare|diff|两个版本|哪个更好)/.test(intent)) {
-    return 'compare_workflows';
   }
 
   if (
@@ -294,10 +316,6 @@ function detectIntentKind(request: WorkflowAssistRequest): ResolvedIntentKind {
 
   if (/(体检|风险|诊断|排查|报错|断路|孤立|显存|步数|cfg|未连接|检查工作流)/.test(intent)) {
     return request.workflowId ? 'preflight_audit' : 'audit_library';
-  }
-
-  if (/(巡检|审计|检查库|缺少备忘|缺少笔记|批量补全|未绑定|盲区)/.test(intent)) {
-    return 'audit_library';
   }
 
   const wantsCreate =
@@ -1146,7 +1164,7 @@ export class TsPythonAgentSimulator {
     let targetRaw: ComfyWorkflowRaw | null = null;
 
     const matchedFromLib =
-      catalog?.workflows && intent
+      !request.workflowId && catalog?.workflows && intent
         ? findMatchingWorkflow(intent, catalog.workflows, targetWfId)
         : undefined;
 
@@ -1251,6 +1269,19 @@ export class TsPythonAgentSimulator {
         event: 'delta_text',
         text: '请先进入某个工作流画布，或在指令中指定工作流名称（如“对比两个 Qwen 工作流差异”或“巡检全库”）。'
       };
+      yield { event: 'done', requestId: request.requestId };
+      return;
+    }
+
+    if (
+      targetRaw.nodes.length === 0 &&
+      resolvedTask !== 'modify_workflow' &&
+      resolvedTask !== 'suggest_metadata' &&
+      resolvedTask !== 'link_asset'
+    ) {
+      const hint = `当前 **《${targetWfName}》** 为空白工作流画布（0 节点），尚无节点可供导览、提取参数或体检。\n\n你可以直接在下方描述想要生成的工作流（例如 **“在当前空白画布搭建 Flux.1 Dev 文生图加 2x 超分链路”** 或 **“搭建 Qwen Image 2.1 文生图工作流”**），我将直接在当前画布为你构建节点与连线。`;
+      yield* streamTextChunks(hint, 24, 14, signal);
+      yield { event: 'stage', stage: 'completed', message: '完成' };
       yield { event: 'done', requestId: request.requestId };
       return;
     }

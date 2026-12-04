@@ -18,7 +18,10 @@ import {
   Copy,
   Check,
   Plus,
-  Volume2
+  Volume2,
+  Package,
+  FolderOpen,
+  Expand
 } from 'lucide-react';
 
 interface NodeViewProps {
@@ -43,6 +46,9 @@ interface NodeViewProps {
   hideUnconnectedPorts?: boolean;
   connectedPorts?: NodeConnectedPorts;
   onPortClick?: (nodeId: string, slotIndex: number, isInput: boolean) => void;
+  isNativeSubgraph?: boolean;
+  onEnterSubgraph?: (subgraphId: string) => void;
+  onExpandSubgraph?: (subgraphId: string) => void;
 }
 
 export const NodeView: React.FC<NodeViewProps> = ({
@@ -66,11 +72,20 @@ export const NodeView: React.FC<NodeViewProps> = ({
   onDoubleClick,
   onBindAsset,
   onPreviewAsset,
-  onPortClick
+  onPortClick,
+  isNativeSubgraph = false,
+  onEnterSubgraph,
+  onExpandSubgraph
 }) => {
   const idStr = String(node.id);
-  const [width] = getNodeDimensions(node);
-  const headerColor = node.color || getNodeHeaderColor(node.type);
+  const isSubgraphCard = node.type === 'Subgraph';
+  const isBoundaryProxy = node.type === 'SubgraphInput' || node.type === 'SubgraphOutput';
+  const subgraphId = String(node.properties?.subgraphId || idStr);
+  const [rawWidth] = getNodeDimensions(node);
+  const width = isSubgraphCard ? Math.max(276, rawWidth) : rawWidth;
+  const headerAccent =
+    (isSubgraphCard && typeof node.properties?.subgraphColor === 'string' && node.properties.subgraphColor) ||
+    getNodeHeaderColor(node.type);
 
   // Audio Playback State
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -195,12 +210,12 @@ export const NodeView: React.FC<NodeViewProps> = ({
           isSelected
             ? 'ring-2 ring-primary-text border-primary-border bg-primary-soft'
             : isLit
-            ? 'ring-2 ring-status-info-text border-status-info-border bg-surface-card'
-            : 'border-border-base bg-surface-card hover:border-border-strong'
+            ? 'ring-2 ring-status-info-text border-status-info-border bg-[var(--canvas-node-bg)]'
+            : 'border-[var(--canvas-node-border)] bg-[var(--canvas-node-bg)] hover:border-border-strong'
         }`}
         style={{
-          left: position.x,
-          top: position.y,
+          left: Math.round(position.x),
+          top: Math.round(position.y),
           width: 80,
           height: 36
         }}
@@ -219,7 +234,7 @@ export const NodeView: React.FC<NodeViewProps> = ({
           className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 border-[var(--canvas-node-bg)]"
           style={{ backgroundColor: getSlotColor(node.inputs?.[0]?.type || 'ANY') }}
         />
-        <span className="text-[11px] font-mono text-text-muted">Reroute</span>
+        <span className="text-[10px] font-mono font-medium text-text-muted">Reroute</span>
         {/* Right output port */}
         <div
           className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 border-[var(--canvas-node-bg)]"
@@ -269,8 +284,8 @@ export const NodeView: React.FC<NodeViewProps> = ({
         isDimmed ? 'opacity-20 grayscale-[50%] hover:opacity-85' : ''
       } ${borderClass}`}
       style={{
-        left: position.x,
-        top: position.y,
+        left: Math.round(position.x),
+        top: Math.round(position.y),
         width,
         minHeight: 68
       }}
@@ -302,17 +317,32 @@ export const NodeView: React.FC<NodeViewProps> = ({
         </div>
       )}
 
-      {/* Node Header - fixed exactly 32px height (h-8) */}
+      {/* Node Header - fixed exactly 32px height (h-8), crisp studio tint + 2.5px semantic top accent */}
       <div
-        className="h-8 px-3 rounded-t-lg flex items-center justify-between border-b border-border-on-media overflow-hidden"
-        style={{ backgroundColor: headerColor }}
+        className="relative h-8 px-3 rounded-t-lg flex items-center justify-between border-b border-border-subtle overflow-hidden bg-[var(--canvas-node-bg)]"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${headerAccent} 10%, var(--canvas-node-bg))`
+        }}
       >
-        <div className="flex items-center gap-1.5 overflow-hidden">
-          <span className="w-2 h-2 rounded-full bg-text-on-media/80 shrink-0" />
+        <div
+          className="absolute top-0 inset-x-0 h-[2.5px]"
+          style={{ backgroundColor: headerAccent }}
+        />
+        <div className="flex items-center gap-2 overflow-hidden pt-0.5">
+          {isSubgraphCard || isNativeSubgraph ? (
+            <Package className="w-3.5 h-3.5 shrink-0" style={{ color: headerAccent }} />
+          ) : (
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: headerAccent }}
+            />
+          )}
           <h3
-            className="text-xs font-semibold tracking-wide truncate text-text-on-media"
+            className="text-xs font-semibold tracking-tight truncate text-text-strong"
             title={
-              hiddenPortsTotal > 0
+              isSubgraphCard
+                ? `${node.title || '子图模块'}（双击进入子图内部视图）`
+                : hiddenPortsTotal > 0
                 ? `${node.title || node.type}（已隐藏 ${hiddenPortsTotal} 个未连接端口，双击查看完整属性）`
                 : node.title || node.type
             }
@@ -320,15 +350,29 @@ export const NodeView: React.FC<NodeViewProps> = ({
             {node.title || node.type}
           </h3>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
           {simStatus === 'pruned' && (
-            <span className="text-[9px] font-mono text-text-on-media-muted bg-media-scrim px-1 py-0.5 rounded-sm border border-border-on-media" title="未连接至输出保存节点，ComfyUI执行时将自动剪枝跳过">
+            <span className="text-[9px] font-mono text-text-muted bg-surface-sunken px-1 py-0.5 rounded-sm border border-border-subtle" title="未连接至输出保存节点，ComfyUI执行时将自动剪枝跳过">
               跳过
             </span>
           )}
-          <span className="text-[10px] font-mono tabular-nums text-text-on-media/90 bg-media-scrim px-1.5 py-0.5 rounded-sm">
-            #{node.id}
-          </span>
+          {isSubgraphCard ? (
+            <span className="text-[10px] font-mono tabular-nums text-primary-text bg-primary-soft px-1.5 py-0.5 rounded-sm border border-primary-border font-semibold">
+              子图 · {Number(node.properties?.memberCount || 0)}
+            </span>
+          ) : isNativeSubgraph ? (
+            <span className="text-[10px] font-mono text-primary-text bg-primary-soft px-1.5 py-0.5 rounded-sm border border-primary-border font-semibold">
+              原生子图
+            </span>
+          ) : isBoundaryProxy ? (
+            <span className="text-[10px] font-mono text-text-muted bg-surface-sunken px-1.5 py-0.5 rounded-sm border border-border-subtle">
+              {node.type === 'SubgraphInput' ? '外部输入' : '外部输出'}
+            </span>
+          ) : (
+            <span className="text-[10px] font-mono tabular-nums text-text-muted bg-surface-sunken px-1.5 py-0.5 rounded-sm border border-border-subtle">
+              #{node.id}
+            </span>
+          )}
         </div>
       </div>
 
@@ -382,11 +426,77 @@ export const NodeView: React.FC<NodeViewProps> = ({
               ))}
             </div>
           </div>
-        ) : !hasVisibleWidgets && !matchedAsset && !isMediaNode ? (
+        ) : !hasVisibleWidgets && !matchedAsset && !isMediaNode && !isSubgraphCard ? (
           <div className="py-1 text-center text-[10px] text-text-subtle">
             {hiddenPortsTotal > 0 ? `已隐藏 ${hiddenPortsTotal} 个未连接端口` : '无连接端口'}
           </div>
         ) : null}
+
+        {/* Subgraph Encapsulated Module Summary & Quick Drill-Down Controls */}
+        {(isSubgraphCard || isNativeSubgraph) && (
+          <div className={`${hasVisiblePorts ? 'mt-2 pt-2 border-t border-border-subtle' : ''} space-y-2`}>
+            {isSubgraphCard && (
+              <div className="bg-surface-sunken border border-border-subtle rounded-md px-2 py-1.5 space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-text-muted">
+                  <span>已封装内部节点</span>
+                  <span className="font-mono tabular-nums text-text-strong font-medium">
+                    {Number(node.properties?.memberCount || 0)} 个
+                  </span>
+                </div>
+                {Array.isArray(node.properties?.summaryItems) &&
+                  (node.properties?.summaryItems as string[]).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {(node.properties?.summaryItems as string[]).slice(0, 4).map((item, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[10px] font-mono text-text-base bg-surface-card border border-border-subtle px-1.5 py-0.5 rounded-sm truncate max-w-[116px]"
+                          title={item}
+                        >
+                          {item}
+                        </span>
+                      ))}
+                      {(node.properties?.summaryItems as string[]).length > 4 && (
+                        <span className="text-[10px] font-mono text-text-subtle px-1 py-0.5">
+                          +{(node.properties?.summaryItems as string[]).length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              {onEnterSubgraph && (
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onEnterSubgraph(subgraphId);
+                  }}
+                  className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-primary-soft hover:bg-primary-hover/15 border border-primary-border text-primary-text text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  title="下钻进入该子图内部查看节点细节"
+                >
+                  <FolderOpen className="w-3 h-3 shrink-0" />
+                  <span>进入子图</span>
+                </button>
+              )}
+              {isSubgraphCard && onExpandSubgraph && (
+                <button
+                  type="button"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onExpandSubgraph(subgraphId);
+                  }}
+                  className="flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-surface-sunken hover:bg-state-hover border border-border-base text-text-muted hover:text-text-strong text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  title="在当前主画布展开显示内部节点"
+                >
+                  <Expand className="w-3 h-3 shrink-0" />
+                  <span>展开</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Widgets Value Preview (Prompts, Model Checkpoints, Sampler parameters) */}
         {hasVisibleWidgets && (
@@ -399,10 +509,10 @@ export const NodeView: React.FC<NodeViewProps> = ({
                 return (
                   <div key={idx} className="relative group/prompt">
                     <div
-                      className="text-[11px] text-text-base bg-surface-sunken p-2 pr-7 rounded-sm border border-border-subtle line-clamp-3 font-sans italic"
+                      className="text-[11px] text-text-base bg-surface-sunken px-2.5 py-2 pr-7 rounded-sm border border-border-subtle line-clamp-3 font-sans leading-relaxed"
                       title={val}
                     >
-                      "{val}"
+                      {val}
                     </div>
                     <button
                       onClick={e => {
@@ -426,7 +536,7 @@ export const NodeView: React.FC<NodeViewProps> = ({
                 return (
                   <div
                     key={idx}
-                    className="text-[10px] font-mono text-primary-text bg-primary-soft px-1.5 py-0.5 rounded-sm border border-primary-border truncate flex items-center gap-1"
+                    className="text-[10px] font-mono text-primary-text bg-primary-soft px-2 py-0.5 rounded-sm border border-primary-border truncate flex items-center gap-1.5"
                     title={val}
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-primary-text shrink-0" />
@@ -439,10 +549,10 @@ export const NodeView: React.FC<NodeViewProps> = ({
               return (
                 <div
                   key={idx}
-                  className="inline-flex items-center text-[10px] font-mono text-text-muted bg-surface-sunken px-1.5 py-0.5 rounded-sm mr-1 mb-1 border border-border-subtle"
+                  className="inline-flex items-center text-[10px] font-mono text-text-muted bg-surface-sunken px-2 py-0.5 rounded-sm mr-1 mb-1 border border-border-subtle"
                 >
                   <span className="text-text-subtle mr-1 tabular-nums">p{idx}:</span>
-                  <span className="text-text-base truncate max-w-[120px]">{String(val)}</span>
+                  <span className="text-text-strong font-medium truncate max-w-[120px]">{String(val)}</span>
                 </div>
               );
             })}
@@ -613,6 +723,14 @@ export const NodeView: React.FC<NodeViewProps> = ({
         <span className="absolute -top-2 right-4 px-1.5 py-0.5 bg-status-success-base text-status-success-on text-[9px] font-bold rounded-sm uppercase tracking-wider">
           Downstream
         </span>
+      )}
+
+      {/* Subtle stacked layer rim for Subgraph cards */}
+      {isSubgraphCard && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-1.5 inset-x-2.5 h-1.5 rounded-b-md bg-surface-sunken border border-t-0 border-[var(--canvas-node-border)] -z-10"
+        />
       )}
     </div>
   );

@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
-export type ThemeId = 'porcelain-slate' | 'ivory-press' | 'greige-atelier';
+export type ThemeId = 'cobalt' | 'emerald' | 'violet' | 'obsidian';
 export type ColorMode = 'light' | 'dark';
 
 export interface ThemeMeta {
@@ -19,28 +19,36 @@ export interface ThemeMeta {
 
 export const THEME_OPTIONS: ThemeMeta[] = [
   {
-    id: 'porcelain-slate',
-    name: '冷瓷石板',
-    englishName: 'Porcelain Slate',
-    accentLabel: '氧化铜',
-    contextLabel: '精密工程 · 节点建筑',
-    swatchClass: 'theme-swatch-porcelain-slate'
+    id: 'cobalt',
+    name: '极客蓝',
+    englishName: 'Cobalt',
+    accentLabel: 'Cobalt',
+    contextLabel: '主按钮与激活聚焦色 · 纯净中性底',
+    swatchClass: 'theme-swatch-cobalt'
   },
   {
-    id: 'ivory-press',
-    name: '暖纸编辑',
-    englishName: 'Ivory Press',
-    accentLabel: '墨蓝',
-    contextLabel: '研究手账 · 文献笔记',
-    swatchClass: 'theme-swatch-ivory-press'
+    id: 'emerald',
+    name: '青碧绿',
+    englishName: 'Emerald',
+    accentLabel: 'Teal',
+    contextLabel: '低疲劳工程点缀色 · 纯净中性底',
+    swatchClass: 'theme-swatch-emerald'
   },
   {
-    id: 'greige-atelier',
-    name: '灰米工坊',
-    englishName: 'Greige Atelier',
-    accentLabel: '波尔多',
-    contextLabel: '影像展厅 · 视觉策展',
-    swatchClass: 'theme-swatch-greige-atelier'
+    id: 'violet',
+    name: '星云紫',
+    englishName: 'Violet',
+    accentLabel: 'Violet',
+    contextLabel: '智能创意高亮色 · 纯净中性底',
+    swatchClass: 'theme-swatch-violet'
+  },
+  {
+    id: 'obsidian',
+    name: '极简墨黑',
+    englishName: 'Obsidian',
+    accentLabel: 'Mono',
+    contextLabel: '高对比黑白极简态 · 纯净中性底',
+    swatchClass: 'theme-swatch-obsidian'
   }
 ];
 
@@ -48,15 +56,23 @@ const THEME_STORAGE_KEY = 'flowlens_theme';
 const MODE_STORAGE_KEY = 'flowlens_mode';
 const APPEARANCE_EVENT = 'flowlens:appearance-change';
 
-const VALID_THEMES = new Set<ThemeId>(['porcelain-slate', 'ivory-press', 'greige-atelier']);
+const VALID_THEMES = new Set<ThemeId>(['cobalt', 'emerald', 'violet', 'obsidian']);
+const LEGACY_THEME_MAP: Record<string, ThemeId> = {
+  'porcelain-slate': 'emerald',
+  'ivory-press': 'cobalt',
+  'greige-atelier': 'obsidian'
+};
 const VALID_MODES = new Set<ColorMode>(['light', 'dark']);
 
 export function getStoredTheme(): ThemeId {
   try {
-    const raw = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
-    if (raw && VALID_THEMES.has(raw)) return raw;
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw) {
+      if (VALID_THEMES.has(raw as ThemeId)) return raw as ThemeId;
+      if (raw in LEGACY_THEME_MAP) return LEGACY_THEME_MAP[raw];
+    }
   } catch {}
-  return 'porcelain-slate';
+  return 'cobalt';
 }
 
 export function getStoredMode(): ColorMode {
@@ -64,7 +80,7 @@ export function getStoredMode(): ColorMode {
     const raw = localStorage.getItem(MODE_STORAGE_KEY) as ColorMode | null;
     if (raw && VALID_MODES.has(raw)) return raw;
   } catch {}
-  return 'dark';
+  return 'light';
 }
 
 export function applyAppearance(theme: ThemeId, mode: ColorMode) {
@@ -109,21 +125,15 @@ export function useAppearance() {
     return () => window.removeEventListener(APPEARANCE_EVENT, handleSync);
   }, []);
 
-  const setTheme = useCallback(
-    (nextTheme: ThemeId) => {
-      const currentMode = getStoredMode();
-      setStoredAppearance(nextTheme, currentMode);
-    },
-    []
-  );
+  const setTheme = useCallback((nextTheme: ThemeId) => {
+    const currentMode = getStoredMode();
+    setStoredAppearance(nextTheme, currentMode);
+  }, []);
 
-  const setMode = useCallback(
-    (nextMode: ColorMode) => {
-      const currentTheme = getStoredTheme();
-      setStoredAppearance(currentTheme, nextMode);
-    },
-    []
-  );
+  const setMode = useCallback((nextMode: ColorMode) => {
+    const currentTheme = getStoredTheme();
+    setStoredAppearance(currentTheme, nextMode);
+  }, []);
 
   const toggleMode = useCallback(() => {
     const currentTheme = getStoredTheme();

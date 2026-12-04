@@ -25,6 +25,8 @@ import { AgentCopilotDrawer } from '../AgentCopilot/AgentCopilotDrawer';
 import { useComfySimulation } from '../../hooks/useComfySimulation';
 import { useWorkflowOrganizer } from '../../hooks/useWorkflowOrganizer';
 import { FocusNodesOptions, useProductAgent } from '../../hooks/useProductAgent';
+import { buildGuidedPipelineSteps } from '../../lib/workflowOrganizer';
+import { GuidedStepBar, GuidedStepPanel } from './GuidedStepOverlay';
 
 interface ReaderViewProps {
   workflowId: string;
@@ -100,11 +102,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [bindModalParamName, setBindModalParamName] = useState<string | null>(null);
   const [bindModalSlotIndex, setBindModalSlotIndex] = useState<number | null>(null);
 
-  // Decoupled Headless ComfyUI Simulation Hook
-  const sim = useComfySimulation(raw);
+  // Decoupled Headless ComfyUI Simulation Hook (follows active projected view)
+  const effectiveCanvasRaw = organizer.projectedRaw ?? raw;
+  const sim = useComfySimulation(effectiveCanvasRaw);
 
   // Agent Copilot Drawer & Focus Nodes / Spotlight State
   const [isAgentOpen, setIsAgentOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'canvas' | 'guided'>('canvas');
+  const [guidedStepIndex, setGuidedStepIndex] = useState(0);
+  const [isGuidedPanelOpen, setIsGuidedPanelOpen] = useState(false);
   const [spotlightNodeIds, setSpotlightNodeIds] = useState<string[] | null>(null);
   const [focusNodesRequest, setFocusNodesRequest] = useState<{
     nodeIds: string[];
@@ -257,34 +263,106 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     onRefreshActiveWorkflow: handleRefreshActiveWorkflow
   });
 
-  // Keyboard shortcuts: 'I' toggles Sheet, '⌘J / Ctrl+J' toggles Agent Copilot
+  const guidedSteps = React.useMemo(
+    () => buildGuidedPipelineSteps(raw, organizer.organizedGroups),
+    [raw, organizer.organizedGroups]
+  );
+
+  // Maps raw node IDs of a pipeline step to visible canvas node IDs (or their collapsed Subgraph card)
+  const resolveStepCanvasTargets = useCallback(
+    (stepNodeIds: string[]) => {
+      const visibleIds = new Set((effectiveCanvasRaw?.nodes || []).map(n => String(n.id)));
+      const collapsedNodeToSg = new Map<string, string>();
+      organizer.subgraphs.forEach(sg => {
+        if (sg.collapsed) {
+          sg.nodeIds.forEach(nid => collapsedNodeToSg.set(nid, sg.id));
+        }
+      });
+      const resolved = new Set<string>();
+      stepNodeIds.forEach(nid => {
+        if (visibleIds.has(nid)) {
+          resolved.add(nid);
+        } else {
+          const sgId = collapsedNodeToSg.get(nid);
+          if (sgId && visibleIds.has(sgId)) resolved.add(sgId);
+        }
+      });
+      return Array.from(resolved);
+    },
+    [effectiveCanvasRaw, organizer.subgraphs]
+  );
+
+  const focusGuidedStep = useCallback(
+    (stepIdx: number) => {
+      const clamped = Math.max(0, Math.min(guidedSteps.length - 1, stepIdx));
+      setGuidedStepIndex(clamped);
+      const step = guidedSteps[clamped];
+      if (!step) return;
+      const targets = resolveStepCanvasTargets(step.nodeIds);
+      if (targets.length > 0) {
+        handleFocusCanvasNodes(targets, { fitGroup: true, spotlight: true });
+      }
+    },
+    [guidedSteps, resolveStepCanvasTargets, handleFocusCanvasNodes]
+  );
+
+  const handleChangeViewMode = useCallback(
+    (nextMode: 'canvas' | 'guided') => {
+      if (nextMode === viewMode) return;
+      if (nextMode === 'guided') {
+        if (!raw || raw.nodes.length === 0 || guidedSteps.length === 0) return;
+        setIsSheetOpen(false);
+        if (organizer.activeSubgraphId) {
+          organizer.exitSubgraph();
+        }
+        setViewMode('guided');
+        const safeIdx = guidedStepIndex < guidedSteps.length ? guidedStepIndex : 0;
+        window.setTimeout(() => focusGuidedStep(safeIdx), 60);
+      } else {
+        setViewMode('canvas');
+        setSpotlightNodeIds(null);
+        organizer.triggerFitToView();
+      }
+    },
+    [viewMode, raw, guidedSteps.length, guidedStepIndex, organizer, focusGuidedStep]
+  );
+
+  // Keyboard shortcuts: 'I' toggles Sheet, '⌘J / Ctrl+J' toggles Agent Copilot, Arrow Left/Right steps in Guided Mode
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (isBindModalOpen) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
-        setIsAgentOpen(prev => {
-          if (!prev) setIsSheetOpen(false);
-          return !prev;
-        });
+        setIsAgentOpen(prev => !prev);
         return;
       }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
         return;
+      }
+      if (viewMode === 'guided' && !sim.isSimulating) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (guidedStepIndex < guidedSteps.length - 1) focusGuidedStep(guidedStepIndex + 1);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          if (guidedStepIndex > 0) focusGuidedStep(guidedStepIndex - 1);
+          return;
+        }
       }
       if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setIsSheetOpen(prev => {
           if (prev && dockMode === 'workflow') return false;
           setDockMode('workflow');
-          setIsAgentOpen(false);
           return true;
         });
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [dockMode, isBindModalOpen]);
+  }, [dockMode, isBindModalOpen, viewMode, sim.isSimulating, guidedStepIndex, guidedSteps.length, focusGuidedStep]);
 
   // Load Workflow and associated data
   useEffect(() => {
@@ -346,12 +424,23 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [raw, initialFocusNodeIds, handleFocusCanvasNodes, onConsumeInitialFocus]);
 
+  const nativeSubgraphIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    (raw?.definitions?.subgraphs || []).forEach(sg => {
+      if (sg.id) ids.add(sg.id);
+    });
+    return ids;
+  }, [raw]);
+
   // Single click: Selection & Highlight (keeps inspecting node in sync)
   const handleSelectNode = (nId: string | null) => {
     setSelectedNodeId(nId);
     if (nId) {
       setSelectedNodeIds(new Set([nId]));
-      const target = raw?.nodes.find(n => String(n.id) === nId) || null;
+      const target =
+        effectiveCanvasRaw?.nodes.find(n => String(n.id) === nId) ||
+        raw?.nodes.find(n => String(n.id) === nId) ||
+        null;
       setInspectingNode(target);
     } else {
       setSelectedNodeIds(new Set());
@@ -363,16 +452,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (nodeIds.size === 1) {
       const singleId = Array.from(nodeIds)[0];
       setSelectedNodeId(singleId);
-      const target = raw?.nodes.find(n => String(n.id) === singleId) || null;
+      const target =
+        effectiveCanvasRaw?.nodes.find(n => String(n.id) === singleId) ||
+        raw?.nodes.find(n => String(n.id) === singleId) ||
+        null;
       setInspectingNode(target);
     } else {
       setSelectedNodeId(null);
     }
   };
 
-  // Double click: Open the Dock Panel directly to Node Details!
+  // Double click: Drill into Subgraph if Subgraph node, otherwise open Node Details sheet
   const handleDoubleClickNode = (node: ComfyNode) => {
     const idStr = String(node.id);
+    if (node.type === 'Subgraph') {
+      const sgId = String(node.properties?.subgraphId || idStr);
+      organizer.enterSubgraph(sgId);
+      setSelectedNodeId(null);
+      setSelectedNodeIds(new Set());
+      return;
+    }
+    if (nativeSubgraphIds.has(node.type)) {
+      organizer.enterSubgraph(idStr);
+      setSelectedNodeId(null);
+      setSelectedNodeIds(new Set());
+      return;
+    }
+    if (node.type === 'SubgraphInput' || node.type === 'SubgraphOutput') {
+      return;
+    }
     setSelectedNodeId(idStr);
     setSelectedNodeIds(new Set([idStr]));
     setInspectingNode(node);
@@ -544,18 +652,24 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           } else {
             setIsSheetOpen(true);
             setDockMode('workflow');
-            setIsAgentOpen(false);
           }
         }}
         assetCount={assets.length}
         onOpenBindModal={() => handleOpenBindModal()}
-        isAgentOpen={isAgentOpen}
-        onToggleAgent={() => {
-          setIsAgentOpen(prev => {
-            if (!prev) setIsSheetOpen(false);
-            return !prev;
-          });
+        subgraphs={organizer.subgraphs}
+        selectedNodeCount={selectedNodeIds.size}
+        onCollapseStagesToSubgraphs={organizer.collapseStagesToSubgraphs}
+        onExpandAllSubgraphs={organizer.expandAllSubgraphs}
+        onPackSelectedToSubgraph={() => {
+          const ok = organizer.packNodesIntoSubgraph(Array.from(selectedNodeIds));
+          if (ok) {
+            setSelectedNodeId(null);
+            setSelectedNodeIds(new Set());
+          }
         }}
+        onEnterSubgraph={organizer.enterSubgraph}
+        onToggleSubgraphCollapsed={organizer.toggleSubgraphCollapsed}
+        onDissolveSubgraph={organizer.dissolveSubgraph}
       />
 
       {/* Main Workspace (Flex Row: Left Canvas 100% interactive + Right Zero-Overlay Dock) */}
@@ -563,7 +677,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         {/* Full Canvas (dynamically resizes, zero backdrop dimming!) */}
         <div className="flex-1 relative h-full overflow-hidden">
           <GraphCanvas
-            raw={raw}
+            raw={effectiveCanvasRaw ?? raw}
             nodePositions={organizer.nodePositions}
             groupPositions={organizer.groupPositions}
             organizedGroups={organizer.organizedGroups}
@@ -607,78 +721,127 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             focusNodesRequest={focusNodesRequest}
             spotlightNodeIds={spotlightNodeIds}
             onClearSpotlight={() => setSpotlightNodeIds(null)}
+            onOpenAgent={() => setIsAgentOpen(true)}
+            activeSubgraph={organizer.activeSubgraph}
+            nativeSubgraphIds={nativeSubgraphIds}
+            onEnterSubgraph={organizer.enterSubgraph}
+            onExpandSubgraph={organizer.toggleSubgraphCollapsed}
+            onExitSubgraph={organizer.exitSubgraph}
+            onPackSelectedSubgraph={() => {
+              const ok = organizer.packNodesIntoSubgraph(Array.from(selectedNodeIds));
+              if (ok) {
+                setSelectedNodeId(null);
+                setSelectedNodeIds(new Set());
+              }
+            }}
+            viewMode={viewMode}
+            onChangeViewMode={handleChangeViewMode}
+            isGuidedMode={viewMode === 'guided'}
+          />
+
+          {/* Guided Step Reader Mode: Global Pipeline Stepper Bar */}
+          {viewMode === 'guided' && (
+            <GuidedStepBar
+              steps={guidedSteps}
+              activeStepIndex={guidedStepIndex}
+              onSelectStep={focusGuidedStep}
+              onOverviewAll={() => {
+                setSpotlightNodeIds(null);
+                organizer.triggerFitToView();
+              }}
+              isPanelOpen={isGuidedPanelOpen}
+              onTogglePanel={() => setIsGuidedPanelOpen(prev => !prev)}
+            />
+          )}
+
+          {/* Unified Floating Collapsible & Draggable Product Agent Copilot */}
+          <AgentCopilotDrawer
+            isOpen={isAgentOpen}
+            presentation="floating"
+            onClose={() => setIsAgentOpen(false)}
+            onToggle={() => setIsAgentOpen(prev => !prev)}
+            scopeLabel={`当前画布：${workflow.name} (${workflow.nodeCount} 节点)`}
+            scopeMode="canvas"
+            isBlankWorkflow={raw.nodes.length === 0}
+            selectedNodesSummary={selectedNodesSummary}
+            profiles={agent.profiles}
+            activeProfileId={agent.activeProfileId}
+            onSelectProfile={agent.setActiveProfileId}
+            executionMode={agent.executionMode}
+            onChangeExecutionMode={agent.setExecutionMode}
+            messages={agent.messages}
+            isStreaming={agent.isStreaming}
+            onSendMessage={agent.sendMessage}
+            onAbort={agent.abortCurrentTask}
+            onClear={() => {
+              agent.clearMessages();
+              setSpotlightNodeIds(null);
+            }}
+            onApplyAction={agent.applyProposalAction}
+            onApplyAllActions={agent.applyAllProposals}
+            onUndoAction={agent.undoProposalAction}
+            onOpenWorkflow={(id, focusIds) => onOpenWorkflow?.(id, focusIds)}
+            onFocusNodes={handleFocusCanvasNodes}
+            onClearSpotlight={() => setSpotlightNodeIds(null)}
+            onApplyControlEdits={handleApplyControlEdits}
+            onUndoControlEdits={handleUndoControlEdits}
+            canUndoControlEdits={Boolean(lastControlEditUndoRaw)}
+            onExportControlJson={handleExportControlJson}
           />
         </div>
 
-        {/* Docked Zero-Overlay Panel (Workflow Knowledge & Node Inspector) */}
-        <WorkflowSheet
-          isOpen={isSheetOpen}
-          onClose={() => setIsSheetOpen(false)}
-          dockMode={dockMode}
-          onSwitchDockMode={setDockMode}
-          inspectingNode={inspectingNode}
-          raw={raw}
-          onSelectNodeById={nId => {
-            handleSelectNode(nId);
-            const target = raw?.nodes.find(n => String(n.id) === nId);
-            if (target) setInspectingNode(target);
-          }}
-          onOpenBindAssetModal={handleOpenBindModal}
-          onUnbindNodeAsset={handleUnbindNodeAsset}
-          workflow={workflow}
-          onUpdateWorkflow={updated => {
-            const next = { ...workflow, ...updated };
-            setWorkflow(next);
-            StorageService.saveWorkflow(next);
-          }}
-          categories={categories}
-          allTags={allTags}
-          workflowTags={workflowTags}
-          onToggleTag={handleToggleTag}
-          onCreateTag={handleCreateTag}
-          noteText={noteText}
-          onSaveNote={handleSaveNote}
-          assets={assets}
-          onAddAsset={handleAddAsset}
-          onUnlinkAsset={handleUnlinkAsset}
-          onBindAssetToNode={handleBindAssetToNode}
-          onOpenBindModal={handleOpenBindModal}
-        />
-
-        {/* Docked Product Agent Copilot Drawer */}
-        <AgentCopilotDrawer
-          isOpen={isAgentOpen}
-          onClose={() => {
-            setIsAgentOpen(false);
-            setSpotlightNodeIds(null);
-          }}
-          scopeLabel={`当前画布：${workflow.name} (${workflow.nodeCount} 节点)`}
-          scopeMode="canvas"
-          selectedNodesSummary={selectedNodesSummary}
-          profiles={agent.profiles}
-          activeProfileId={agent.activeProfileId}
-          onSelectProfile={agent.setActiveProfileId}
-          executionMode={agent.executionMode}
-          onChangeExecutionMode={agent.setExecutionMode}
-          messages={agent.messages}
-          isStreaming={agent.isStreaming}
-          onSendMessage={agent.sendMessage}
-          onAbort={agent.abortCurrentTask}
-          onClear={() => {
-            agent.clearMessages();
-            setSpotlightNodeIds(null);
-          }}
-          onApplyAction={agent.applyProposalAction}
-          onApplyAllActions={agent.applyAllProposals}
-          onUndoAction={agent.undoProposalAction}
-          onOpenWorkflow={(id, focusIds) => onOpenWorkflow?.(id, focusIds)}
-          onFocusNodes={handleFocusCanvasNodes}
-          onClearSpotlight={() => setSpotlightNodeIds(null)}
-          onApplyControlEdits={handleApplyControlEdits}
-          onUndoControlEdits={handleUndoControlEdits}
-          canUndoControlEdits={Boolean(lastControlEditUndoRaw)}
-          onExportControlJson={handleExportControlJson}
-        />
+        {/* Right Panel: Optional Guided Step Digest Panel (Guided Mode when expanded) OR Workflow Knowledge Dock */}
+        {viewMode === 'guided' ? (
+          isGuidedPanelOpen ? (
+            <GuidedStepPanel
+              steps={guidedSteps}
+              activeStepIndex={guidedStepIndex}
+              onSelectStep={focusGuidedStep}
+              onFocusStepOnCanvas={focusGuidedStep}
+              onFocusNodeOnCanvas={nodeId => {
+                const targets = resolveStepCanvasTargets([nodeId]);
+                if (targets.length > 0) {
+                  handleFocusCanvasNodes(targets, { fitGroup: false, spotlight: true });
+                }
+              }}
+              onClosePanel={() => setIsGuidedPanelOpen(false)}
+            />
+          ) : null
+        ) : (
+          <WorkflowSheet
+            isOpen={isSheetOpen}
+            onClose={() => setIsSheetOpen(false)}
+            dockMode={dockMode}
+            onSwitchDockMode={setDockMode}
+            inspectingNode={inspectingNode}
+            raw={raw}
+            onSelectNodeById={nId => {
+              handleSelectNode(nId);
+              const target = raw?.nodes.find(n => String(n.id) === nId);
+              if (target) setInspectingNode(target);
+            }}
+            onOpenBindAssetModal={handleOpenBindModal}
+            onUnbindNodeAsset={handleUnbindNodeAsset}
+            workflow={workflow}
+            onUpdateWorkflow={updated => {
+              const next = { ...workflow, ...updated };
+              setWorkflow(next);
+              StorageService.saveWorkflow(next);
+            }}
+            categories={categories}
+            allTags={allTags}
+            workflowTags={workflowTags}
+            onToggleTag={handleToggleTag}
+            onCreateTag={handleCreateTag}
+            noteText={noteText}
+            onSaveNote={handleSaveNote}
+            assets={assets}
+            onAddAsset={handleAddAsset}
+            onUnlinkAsset={handleUnlinkAsset}
+            onBindAssetToNode={handleBindAssetToNode}
+            onOpenBindModal={handleOpenBindModal}
+          />
+        )}
 
         {/* Dedicated Bind Asset to Node & Parameter Modal */}
         {raw && (

@@ -12,7 +12,8 @@ import {
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
   AlignHorizontalDistributeCenter,
-  AlignVerticalDistributeCenter
+  AlignVerticalDistributeCenter,
+  Package
 } from 'lucide-react';
 
 interface AlignmentToolbarProps {
@@ -25,6 +26,7 @@ interface AlignmentToolbarProps {
   onAlignCenterY: () => void;
   onDistributeHorizontal: () => void;
   onDistributeVertical: () => void;
+  onPackSubgraph?: () => void;
 }
 
 export const AlignmentToolbar: React.FC<AlignmentToolbarProps> = ({
@@ -36,13 +38,14 @@ export const AlignmentToolbar: React.FC<AlignmentToolbarProps> = ({
   onAlignCenterX,
   onAlignCenterY,
   onDistributeHorizontal,
-  onDistributeVertical
+  onDistributeVertical,
+  onPackSubgraph
 }) => {
   if (selectedCount < 2) return null;
 
   return (
     <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 bg-surface-popover border border-border-strong rounded-lg px-3 py-1.5 shadow-popover flex items-center gap-1.5 text-text-base">
-      <div className="text-[11px] font-semibold text-primary-text font-mono tabular-nums pr-2 border-r border-border-base">
+      <div className="text-[11px] font-semibold text-primary-text font-mono tabular-nums pr-2 border-r border-border-base whitespace-nowrap">
         已选 {selectedCount} 节点
       </div>
 
@@ -115,6 +118,20 @@ export const AlignmentToolbar: React.FC<AlignmentToolbarProps> = ({
               <AlignVerticalDistributeCenter className="w-4 h-4" />
             </button>
           </div>
+        </>
+      )}
+
+      {onPackSubgraph && (
+        <>
+          <div className="w-[1px] h-4 bg-border-base mx-0.5" />
+          <button
+            onClick={onPackSubgraph}
+            title="将当前选中的节点封装为一个可折叠的子图模块"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary-soft hover:bg-primary-hover/15 border border-primary-border text-primary-text text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>打包为子图</span>
+          </button>
         </>
       )}
     </div>

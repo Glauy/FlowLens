@@ -237,6 +237,7 @@ export const StorageService = {
             direction: 'LR',
             nodePositions: smart.nodePositions,
             groupPositions: smart.groupPositions,
+            organizedGroups: smart.organizedGroups,
             viewport: { x: 40, y: 40, zoom: 0.8 },
             updatedAt: sample.record.updatedAt
           });
@@ -416,6 +417,7 @@ export const StorageService = {
         direction: 'LR',
         nodePositions: smart.nodePositions,
         groupPositions: smart.groupPositions,
+        organizedGroups: smart.organizedGroups,
         viewport: { x: 40, y: 40, zoom: 0.8 },
         updatedAt: sample.record.updatedAt
       });
