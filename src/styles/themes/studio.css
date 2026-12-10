@@ -1,0 +1,113 @@
+/* ==========================================================================
+   THEME 01: PRECISION STUDIO (精密工作室 · 默认)
+   --------------------------------------------------------------------------
+   Character : Crisp optical neutral paper & carbon obsidian (saturation < 1.5%)
+   Accent    : Studio Cobalt (strictly <= 10% viewport budget)
+   Geometry  : Balanced 6px / 8px / 12px radii
+   Typeface  : Plus Jakarta Sans + JetBrains Mono
+   ========================================================================== */
+
+:root,
+:root[data-theme="studio"] {
+  --_font-sans: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --_font-display: 'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+
+  --_radius-sm: 6px;
+  --_radius-md: 8px;
+  --_radius-lg: 12px;
+}
+
+/* --- Light Mode (Airy cool alabaster stage ~96% L*, crisp pure white cards) --- */
+:root[data-mode="light"],
+:root[data-theme="studio"][data-mode="light"] {
+  --_surface-sunken: #e8ecf2;
+  --_surface-canvas: #f3f5f8;
+  --_surface-sidebar: #fafbfc;
+  --_surface-card: #ffffff;
+  --_surface-popover: #ffffff;
+  --_surface-dialog: #ffffff;
+
+  --_text-strong: #11131a;
+  --_text-base: #2a2f3a;
+  --_text-muted: #5c6372;
+  --_text-subtle: #788090;
+
+  --_line-subtle: rgba(15, 23, 42, 0.065);
+  --_line-base: #dfe3ea;
+  --_line-strong: #c5ccd8;
+
+  --_scrim-modal: rgba(15, 23, 42, 0.36);
+  --_scrim-media: rgba(15, 23, 42, 0.70);
+
+  --_state-hover: rgba(15, 23, 42, 0.042);
+  --_state-disabled: rgba(15, 23, 42, 0.025);
+
+  --_shadow-card-val: 0 1px 2px rgba(15, 23, 42, 0.045), 0 1px 1px rgba(15, 23, 42, 0.02);
+  --_shadow-popover-val: 0 0 0 1px rgba(15, 23, 42, 0.05), 0 14px 34px -6px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  --_shadow-dialog-val: 0 0 0 1px rgba(15, 23, 42, 0.06), 0 26px 60px -12px rgba(15, 23, 42, 0.22), 0 8px 22px -6px rgba(15, 23, 42, 0.10);
+
+  --_canvas-bg: #f3f5f8;
+  --_canvas-grid: rgba(15, 23, 42, 0.085);
+  --_canvas-node-bg: #ffffff;
+  --_canvas-node-border: #d5dce6;
+  --_canvas-group-bg: rgba(15, 23, 42, 0.025);
+  --_canvas-group-border: rgba(15, 23, 42, 0.16);
+
+  /* Primary Brand Accent: Studio Cobalt */
+  --_brand-base: #1f54d1;
+  --_brand-hover: #1945b0;
+  --_brand-active: #143994;
+  --_brand-soft: rgba(31, 84, 209, 0.08);
+  --_brand-border: rgba(31, 84, 209, 0.26);
+  --_brand-text: #1c4bbd;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(31, 84, 209, 0.42);
+}
+
+/* --- Dark Mode (Orthogonal obsidian ladder: sunken < canvas < sidebar < card < popover < dialog) --- */
+:root,
+:root[data-mode="dark"],
+:root[data-theme="studio"][data-mode="dark"] {
+  --_surface-sunken: #090a0e;
+  --_surface-canvas: #0e1015;
+  --_surface-sidebar: #13161d;
+  --_surface-card: #181c25;
+  --_surface-popover: #202531;
+  --_surface-dialog: #252a38;
+
+  --_text-strong: #f2f4f8;
+  --_text-base: #d8dce5;
+  --_text-muted: #98a0b0;
+  --_text-subtle: #747c8e;
+
+  --_line-subtle: rgba(242, 244, 248, 0.075);
+  --_line-base: #262b38;
+  --_line-strong: #384054;
+
+  --_scrim-modal: rgba(5, 6, 9, 0.74);
+  --_scrim-media: rgba(5, 6, 9, 0.82);
+
+  --_state-hover: rgba(242, 244, 248, 0.06);
+  --_state-disabled: rgba(242, 244, 248, 0.035);
+
+  --_shadow-card-val: 0 1px 2px rgba(2, 3, 6, 0.40);
+  --_shadow-popover-val: 0 0 0 1px rgba(242, 244, 248, 0.07), 0 16px 36px -6px rgba(2, 3, 6, 0.72), 0 4px 12px -4px rgba(2, 3, 6, 0.48);
+  --_shadow-dialog-val: 0 0 0 1px rgba(242, 244, 248, 0.09), 0 26px 60px -12px rgba(2, 3, 6, 0.84), 0 8px 22px -6px rgba(2, 3, 6, 0.60);
+
+  --_canvas-bg: #13151a;
+  --_canvas-grid: rgba(255, 255, 255, 0.07);
+  --_canvas-node-bg: #1e2128;
+  --_canvas-node-border: #313642;
+  --_canvas-group-bg: rgba(255, 255, 255, 0.028);
+  --_canvas-group-border: rgba(255, 255, 255, 0.14);
+
+  /* Primary Brand Accent: Luminous Studio Cobalt */
+  --_brand-base: #3b6ef0;
+  --_brand-hover: #4e7ef5;
+  --_brand-active: #2c5cd6;
+  --_brand-soft: rgba(78, 126, 245, 0.15);
+  --_brand-border: rgba(114, 155, 255, 0.36);
+  --_brand-text: #7ca8ff;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(114, 155, 255, 0.52);
+}

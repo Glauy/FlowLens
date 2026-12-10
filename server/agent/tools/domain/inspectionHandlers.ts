@@ -1,0 +1,345 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import type { ComfyWorkflowRaw } from '../../../../src/types/workflow.ts';
+import { compareTwoWorkflows } from '../../../../src/lib/backend/comfyWorkflowAnalyzer.ts';
+import { serializeWorkflowSnapshot } from '../../../../src/lib/backend/contextSerializer.ts';
+import type {
+  AgentPlanStep,
+  BackendStreamEvent,
+  CompactAssetRef,
+  CompactWorkflowRef,
+  LibraryHealthEntry,
+  WorkflowAssistRequest,
+  WorkflowProposalAction
+} from '../../../../src/lib/backend/protocol.ts';
+import { findComparisonPair } from '../comfyIntentHelpers.ts';
+import { buildPeerRecord, buildWorkflowAnalysisReport, findPeerPayload } from './sharedHelpers.ts';
+
+export function handleInspectSelection(request: WorkflowAssistRequest): BackendStreamEvent[] {
+  const snap = request.snapshot!;
+  const targetIds = request.selectedNodeIds || [];
+  const selectedNodes = snap.nodes.filter(n => targetIds.includes(n.id));
+  const events: BackendStreamEvent[] = [];
+
+  if (selectedNodes.length === 0) {
+    return [
+      { event: 'delta_text', text: '当前画布尚未选中任何节点。请在画布上单击节点后再发起溯源提问。' },
+      { event: 'stage', stage: 'completed' },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+
+  const steps: AgentPlanStep[] = [
+    { id: 's1', title: `读取选区 ${selectedNodes.length} 个节点上下文`, status: 'completed' },
+    { id: 's2', title: '追踪直接上游输入与下游消费链路', status: 'completed' },
+    { id: 's3', title: '生成局部聚光灯高亮与笔记归档提案', status: 'completed' }
+  ];
+  events.push({ event: 'plan', steps });
+
+  const primary = selectedNodes[0];
+  const upLinks = snap.links.filter(l => targetIds.includes(l.targetId));
+  const downLinks = snap.links.filter(l => targetIds.includes(l.originId));
+  const neighborIds = Array.from(
+    new Set([
+      ...targetIds,
+      ...upLinks.map(l => l.originId),
+      ...downLinks.map(l => l.targetId)
+    ])
+  );
+
+  events.push({
+    event: 'tool_call',
+    toolName: 'trace_selected_subgraph',
+    detail: `选中 #${primary.id} (${primary.title || primary.type})：上游 ${upLinks.length} 路，下游 ${downLinks.length} 路`
+  });
+
+  const nodeMap = new Map(snap.nodes.map(n => [n.id, n]));
+  const upLines =
+    upLinks.length > 0
+      ? upLinks.map(l => {
+          const o = nodeMap.get(l.originId);
+          return `\`#${l.originId} ${o?.title || o?.type || 'Node'}\` (${l.originSlot}) → \`${l.targetSlot}\``;
+        })
+      : ['无上游连线（属于入口或权重加载节点）'];
+  const downLines =
+    downLinks.length > 0
+      ? downLinks.map(l => {
+          const t = nodeMap.get(l.targetId);
+          return `\`${l.originSlot}\` → \`#${l.targetId} ${t?.title || t?.type || 'Node'}\` (${l.targetSlot})`;
+        })
+      : ['无下游连线（属于末端保存或预览节点）'];
+
+  events.push({
+    event: 'delta_text',
+    text: [
+      `节点 **#${primary.id} ${primary.title || primary.type}**（\`${primary.type}\`）链路追踪结果：`,
+      '',
+      `- **核心参数**：${primary.summaryParams.length > 0 ? primary.summaryParams.map(v => `\`${String(v)}\``).join(' · ') : '无显式参数'}`,
+      `- **上游输入 (${upLinks.length})**：${upLines.join('；')}`,
+      `- **下游去向 (${downLinks.length})**：${downLines.join('；')}`
+    ].join('\n')
+  });
+
+  events.push({
+    event: 'proposal',
+    summary: `选区节点 #${primary.id} 上下游聚光与笔记沉淀`,
+    actions: [
+      {
+        type: 'FOCUS_NODES',
+        workflowId: snap.workflowId,
+        nodeIds: neighborIds,
+        fitGroup: true,
+        spotlight: true,
+        reason: `聚光高亮 #${primary.id} 及其 ${neighborIds.length - targetIds.length} 个上下游关联节点`
+      },
+      {
+        type: 'DRAFT_NOTE',
+        workflowId: snap.workflowId,
+        workflowName: snap.workflowName,
+        mode: 'append',
+        markdown: `### 节点链路备忘：#${primary.id} ${primary.title || primary.type}\n\n- **上游**：${upLines.join('；')}\n- **下游**：${downLines.join('；')}`
+      }
+    ]
+  });
+  events.push({ event: 'stage', stage: 'completed' });
+  events.push({ event: 'done', requestId: request.requestId });
+  return events;
+}
+
+export function handleCompareWorkflows(
+  request: WorkflowAssistRequest,
+  intent: string
+): BackendStreamEvent[] {
+  const catalog = request.workspaceCatalog!;
+  const events: BackendStreamEvent[] = [];
+  const pair = findComparisonPair(
+    intent,
+    catalog.workflows,
+    request.workflowId || catalog.activeWorkflowId
+  );
+  if (!pair) {
+    return [
+      { event: 'delta_text', text: '当前工作流库不足 2 个工作流，请先导入更多工作流后再使用版本差异对比。' },
+      { event: 'stage', stage: 'completed' },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+
+  const [leftRef, rightRef] = pair;
+  const leftPeer = findPeerPayload(request, leftRef.id);
+  const rightPeer = findPeerPayload(request, rightRef.id);
+
+  if (!leftPeer || !rightPeer) {
+    return [
+      { event: 'delta_text', text: '未能获取对比目标工作流的完整节点结构，请重试。' },
+      { event: 'stage', stage: 'completed' },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+
+  const leftRec = buildPeerRecord(leftPeer);
+  const rightRec = buildPeerRecord(rightPeer);
+
+  events.push({
+    event: 'plan',
+    steps: [
+      { id: 'cmp1', title: `读取《${leftRef.name}》与《${rightRef.name}》完整 JSON`, status: 'completed' },
+      { id: 'cmp2', title: '比对模型权重、精度、LoRA 与采样调度差异', status: 'completed' }
+    ]
+  });
+  events.push({
+    event: 'tool_call',
+    toolName: 'diff_workflow_graphs',
+    detail: `对比《${leftRec.name}》(${leftRec.nodeCount} 节点) vs 《${rightRec.name}》(${rightRec.nodeCount} 节点)`
+  });
+
+  const diff = compareTwoWorkflows(leftRec, leftPeer.raw, rightRec, rightPeer.raw);
+  events.push({
+    event: 'artifact',
+    artifact: {
+      kind: 'workflow_diff',
+      leftWorkflow: {
+        id: leftRec.id,
+        name: leftRec.name,
+        modelInfo: leftRec.modelInfo,
+        nodeCount: leftRec.nodeCount,
+        linkCount: leftRec.linkCount
+      },
+      rightWorkflow: {
+        id: rightRec.id,
+        name: rightRec.name,
+        modelInfo: rightRec.modelInfo,
+        nodeCount: rightRec.nodeCount,
+        linkCount: rightRec.linkCount
+      },
+      rows: diff.rows,
+      addedNodeTypes: diff.addedNodeTypes,
+      removedNodeTypes: diff.removedNodeTypes,
+      verdict: diff.verdict
+    }
+  });
+  events.push({ event: 'delta_text', text: diff.verdict });
+
+  if (rightRec.id !== request.workflowId) {
+    events.push({
+      event: 'proposal',
+      summary: '快捷切换到对比目标工作流',
+      actions: [
+        {
+          type: 'OPEN_WORKFLOW',
+          workflowId: rightRec.id,
+          workflowName: rightRec.name,
+          reason: `查看《${rightRec.name}》画布细节（${rightRec.modelInfo} · ${rightRec.nodeCount} 节点）`
+        }
+      ]
+    });
+  }
+
+  events.push({ event: 'stage', stage: 'completed' });
+  events.push({ event: 'done', requestId: request.requestId });
+  return events;
+}
+
+export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStreamEvent[] {
+  const catalog = request.workspaceCatalog!;
+  const events: BackendStreamEvent[] = [];
+  const entries: LibraryHealthEntry[] = [];
+  const needNotes: { id: string; name: string; modelInfo: string; raw: ComfyWorkflowRaw }[] = [];
+  const linkCandidates: {
+    wf: CompactWorkflowRef;
+    asset: CompactAssetRef;
+    nodeId: string;
+    nodeTitle: string;
+  }[] = [];
+
+  for (const wf of catalog.workflows) {
+    const peer = findPeerPayload(request, wf.id);
+    const hasNote = Boolean(wf.hasCustomNote ?? peer?.hasNote);
+    const inputSlots = wf.inputNodes || [];
+    let recommendedAsset: CompactAssetRef | undefined;
+
+    if (!hasNote && peer?.raw) {
+      needNotes.push({
+        id: wf.id,
+        name: wf.name,
+        modelInfo: wf.modelInfo,
+        raw: peer.raw
+      });
+    }
+
+    if (wf.linkedAssetIds.length === 0 && inputSlots.length > 0 && catalog.assets.length > 0) {
+      const slot = inputSlots[0];
+      const isVideo = /video|vhs_load/.test(slot.type.toLowerCase());
+      const isAudio = /audio/.test(slot.type.toLowerCase());
+      recommendedAsset =
+        catalog.assets.find(a =>
+          isVideo ? a.type === 'video' : isAudio ? a.type === 'audio' : a.type === 'reference' || a.type === 'input'
+        ) || catalog.assets[0];
+
+      if (recommendedAsset) {
+        linkCandidates.push({
+          wf,
+          asset: recommendedAsset,
+          nodeId: slot.id,
+          nodeTitle: slot.title || slot.type
+        });
+      }
+    }
+
+    entries.push({
+      workflowId: wf.id,
+      workflowName: wf.name,
+      modelInfo: wf.modelInfo,
+      nodeCount: wf.nodeCount,
+      hasNote,
+      linkedAssetCount: wf.linkedAssetIds.length,
+      inputSlotCount: inputSlots.length,
+      recommendedAssetName: recommendedAsset?.name
+    });
+  }
+
+  events.push({
+    event: 'plan',
+    steps: [
+      { id: 'a1', title: `扫描全库 ${catalog.workflows.length} 个工作流与 ${catalog.assets.length} 项素材`, status: 'completed' },
+      { id: 'a2', title: '诊断备忘缺失、未绑定输入槽与兼容素材', status: 'completed' },
+      { id: 'a3', title: '生成文档补齐与槽位匹配可执行提案', status: 'completed' }
+    ]
+  });
+  events.push({
+    event: 'tool_call',
+    toolName: 'audit_workspace_health',
+    detail: `扫描 ${catalog.workflows.length} 个工作流：${needNotes.length} 份待补齐文档，${linkCandidates.length} 个输入槽待关联素材`
+  });
+  events.push({
+    event: 'artifact',
+    artifact: {
+      kind: 'library_health',
+      totalWorkflows: catalog.workflows.length,
+      totalAssets: catalog.assets.length,
+      missingNoteCount: needNotes.length,
+      unlinkedWorkflowCount: entries.filter(e => e.linkedAssetCount === 0).length,
+      entries
+    }
+  });
+
+  const batchActions: WorkflowProposalAction[] = [];
+  for (const item of needNotes.slice(0, 3)) {
+    const snap = serializeWorkflowSnapshot(item.raw, {
+      workflowId: item.id,
+      workflowName: item.name,
+      modelInfo: item.modelInfo
+    });
+    const report = buildWorkflowAnalysisReport(item.raw, snap, item.name, item.modelInfo);
+    batchActions.push({
+      type: 'DRAFT_NOTE',
+      workflowId: item.id,
+      workflowName: item.name,
+      mode: 'append',
+      markdown: report.markdownNote
+    });
+    if (report.suggestedTags.length > 0) {
+      batchActions.push({
+        type: 'SUGGEST_TAGS',
+        workflowId: item.id,
+        workflowName: item.name,
+        tags: report.suggestedTags
+      });
+    }
+  }
+  for (const cand of linkCandidates.slice(0, 2)) {
+    batchActions.push({
+      type: 'LINK_ASSET',
+      workflowId: cand.wf.id,
+      workflowName: cand.wf.name,
+      assetId: cand.asset.id,
+      assetName: cand.asset.name,
+      assetType: cand.asset.type,
+      nodeId: cand.nodeId,
+      nodeTitle: cand.nodeTitle,
+      paramName: cand.asset.type === 'audio' ? 'audio' : cand.asset.type === 'video' ? 'video' : 'image',
+      caption: `智能巡检匹配并挂载至 #${cand.nodeId}`
+    });
+  }
+
+  events.push({
+    event: 'delta_text',
+    text:
+      batchActions.length > 0
+        ? `巡检完毕：发现 ${needNotes.length} 个工作流缺少工程文档、${linkCandidates.length} 个输入槽尚无绑定素材，已生成一键补全与绑定提案。`
+        : '全库文档与素材绑定完整度良好，可点击列表任意条目进入画布深入拆解。'
+  });
+  if (batchActions.length > 0) {
+    events.push({
+      event: 'proposal',
+      summary: `批量补齐工程文档与空置输入槽 (${batchActions.length} 项)`,
+      actions: batchActions
+    });
+  }
+  events.push({ event: 'stage', stage: 'completed' });
+  events.push({ event: 'done', requestId: request.requestId });
+  return events;
+}

@@ -1,0 +1,41 @@
+/* ==========================================================================
+   THIRD-PARTY ADAPTER: shadcn/ui Compatibility Layer (Canonical -> shadcn)
+   --------------------------------------------------------------------------
+   Optional one-way adapter. Import into src/index.css ONLY when shadcn/ui or
+   Radix-based third-party primitives relying on shadcn variable names are
+   installed. Prevents dead aliases when unused.
+   Note: shadcn's --accent actually represents subtle hover/highlight surface,
+   so it maps cleanly to --color-state-hover rather than a brand accent color.
+   ========================================================================== */
+
+:root {
+  --background: var(--color-surface-canvas);
+  --foreground: var(--color-text-base);
+
+  --card: var(--color-surface-card);
+  --card-foreground: var(--color-text-base);
+
+  --popover: var(--color-surface-popover);
+  --popover-foreground: var(--color-text-base);
+
+  --primary: var(--color-primary-base);
+  --primary-foreground: var(--color-text-on-primary);
+
+  --secondary: var(--color-surface-sunken);
+  --secondary-foreground: var(--color-text-base);
+
+  --muted: var(--color-surface-sunken);
+  --muted-foreground: var(--color-text-muted);
+
+  --accent: var(--color-state-hover);
+  --accent-foreground: var(--color-text-strong);
+
+  --destructive: var(--color-status-danger-base);
+  --destructive-foreground: var(--color-status-danger-on);
+
+  --border: var(--color-border-base);
+  --input: var(--color-border-strong);
+  --ring: var(--color-focus-ring);
+
+  --radius: var(--radius-md);
+}

@@ -1,0 +1,309 @@
+/* ==========================================================================
+   SEMANTIC TOKENS CONTRACT & CROSS-THEME INVARIANTS
+   --------------------------------------------------------------------------
+   Architecture:
+     1) styles/themes/*.css  -> Theme-specific surfaces, brand accent, radii, font
+     2) styles/tokens.css    -> Cross-theme invariants (status signals, graph domain,
+                                motion) + canonical semantic contract consumed by UI
+     3) styles/theme.css     -> Tailwind v4 @theme inline utility bridge
+     4) styles/base.css      -> Global typography, scrollbars, focus, reduced-motion
+
+   RULE: UI components NEVER read --_* variables directly. Consume ONLY semantic
+   roles exposed via Tailwind utilities or --color-* / --canvas-* custom properties.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Shared Invariants (Media Darkroom & ComfyUI Node Graph Domain Palette)
+   Strictly isolated from UI themes so graph engineering semantics never drift.
+   -------------------------------------------------------------------------- */
+:root {
+  --_media-backdrop: #0b0c10;
+  --_on-media-strong: #f9fafb;
+  --_on-media-muted: #d1d5db;
+  --_on-media-border: rgba(255, 255, 255, 0.16);
+}
+
+/* Calibrated Graph Palette: Light Mode (crisp mid-tone ink saturation, zero neon glare on light paper) */
+:root[data-mode="light"] {
+  --_graph-slot-model: #6344e5;
+  --_graph-slot-clip: #b87a08;
+  --_graph-slot-vae: #c83232;
+  --_graph-slot-latent: #be3378;
+  --_graph-slot-image: #2160cc;
+  --_graph-slot-conditioning: #c75f1a;
+  --_graph-slot-mask: #0b8c82;
+  --_graph-slot-controlnet: #0b8a5e;
+  --_graph-slot-pulid: #484dd4;
+  --_graph-slot-number: #158b45;
+  --_graph-slot-string: #6c4be0;
+  --_graph-slot-boolean: #5f9d0d;
+  --_graph-slot-any: #64748b;
+
+  --_graph-hdr-checkpoint: #5b3de0;
+  --_graph-hdr-clip: #b56c07;
+  --_graph-hdr-sampler: #0b7a52;
+  --_graph-hdr-vae: #c42544;
+  --_graph-hdr-latent: #bc256b;
+  --_graph-hdr-output: #1d57c4;
+  --_graph-hdr-controlnet: #0b7e74;
+  --_graph-hdr-face: #443fc8;
+  --_graph-hdr-lora: #762bc7;
+  --_graph-hdr-inpaint: #a81c3c;
+  --_graph-hdr-video: #a66c05;
+  --_graph-hdr-default: #525c6b;
+
+  --_canvas-node-slot-bg: #f6f7f9;
+  --_canvas-node-slot-border: #e6e9ef;
+  --_canvas-node-shadow-val: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  --_canvas-node-shadow-active-val: 0 4px 10px -2px rgba(15, 23, 42, 0.09), 0 12px 28px -6px rgba(15, 23, 42, 0.12);
+  --_canvas-wire-idle-opacity: 0.42;
+  --_canvas-wire-halo-opacity: 0.56;
+  --_canvas-group-fill-opacity: 0.042;
+  --_canvas-group-stroke-opacity: 0.42;
+}
+
+/* Calibrated Graph Palette: Dark Mode (luminous clarity on neutral charcoal without washout) */
+:root,
+:root[data-mode="dark"] {
+  --_graph-slot-model: #8f75ff;
+  --_graph-slot-clip: #eba829;
+  --_graph-slot-vae: #f05d5d;
+  --_graph-slot-latent: #ed64a6;
+  --_graph-slot-image: #4b91ff;
+  --_graph-slot-conditioning: #f28c45;
+  --_graph-slot-mask: #22c5b8;
+  --_graph-slot-controlnet: #24c28c;
+  --_graph-slot-pulid: #787eff;
+  --_graph-slot-number: #34c76e;
+  --_graph-slot-string: #9478ff;
+  --_graph-slot-boolean: #95d92e;
+  --_graph-slot-any: #8a94a6;
+
+  --_graph-hdr-checkpoint: #8063ff;
+  --_graph-hdr-clip: #e0911f;
+  --_graph-hdr-sampler: #1ca874;
+  --_graph-hdr-vae: #eb4766;
+  --_graph-hdr-latent: #e84a93;
+  --_graph-hdr-output: #417ef0;
+  --_graph-hdr-controlnet: #1cad9f;
+  --_graph-hdr-face: #6763f0;
+  --_graph-hdr-lora: #9d54eb;
+  --_graph-hdr-inpaint: #d93b5e;
+  --_graph-hdr-video: #d4961c;
+  --_graph-hdr-default: #7b8596;
+
+  --_canvas-node-slot-bg: #15171c;
+  --_canvas-node-slot-border: rgba(255, 255, 255, 0.075);
+  --_canvas-node-shadow-val: 0 2px 6px rgba(0, 0, 0, 0.36), 0 8px 20px -4px rgba(0, 0, 0, 0.44);
+  --_canvas-node-shadow-active-val: 0 6px 16px rgba(0, 0, 0, 0.48), 0 16px 36px -6px rgba(0, 0, 0, 0.62);
+  --_canvas-wire-idle-opacity: 0.48;
+  --_canvas-wire-halo-opacity: 0.65;
+  --_canvas-group-fill-opacity: 0.068;
+  --_canvas-group-stroke-opacity: 0.46;
+}
+
+/* --------------------------------------------------------------------------
+   2. Functional Semantic Status Palette (Role-Isolated, Mode-Calibrated)
+   Always consistent across all 3 visual themes; calibrated for WCAG >= 4.5:1.
+   -------------------------------------------------------------------------- */
+:root[data-mode="light"] {
+  --_green-base: #147a3c;
+  --_green-soft: rgba(20, 122, 60, 0.085);
+  --_green-border: rgba(20, 122, 60, 0.24);
+  --_green-text: #136333;
+  --_green-on: #f5fbf7;
+
+  --_amber-base: #ad4f08;
+  --_amber-soft: rgba(173, 79, 8, 0.085);
+  --_amber-border: rgba(173, 79, 8, 0.24);
+  --_amber-text: #8c3f06;
+  --_amber-on: #fffdf6;
+
+  --_red-base: #d42626;
+  --_red-hover: #b41d1d;
+  --_red-soft: rgba(212, 38, 38, 0.085);
+  --_red-border: rgba(212, 38, 38, 0.24);
+  --_red-text: #b41d1d;
+  --_red-on: #fef4f4;
+
+  --_blue-base: #1f57d6;
+  --_blue-soft: rgba(31, 87, 214, 0.085);
+  --_blue-border: rgba(31, 87, 214, 0.24);
+  --_blue-text: #1b49b5;
+  --_blue-on: #f5f8ff;
+}
+
+:root,
+:root[data-mode="dark"] {
+  --_green-base: #169c47;
+  --_green-soft: rgba(34, 197, 94, 0.13);
+  --_green-border: rgba(74, 222, 128, 0.30);
+  --_green-text: #4ade80;
+  --_green-on: #f2fbf5;
+
+  --_amber-base: #b45309;
+  --_amber-soft: rgba(245, 158, 11, 0.13);
+  --_amber-border: rgba(251, 191, 36, 0.30);
+  --_amber-text: #fbbf24;
+  --_amber-on: #fffdf7;
+
+  --_red-base: #d42626;
+  --_red-hover: #ef4444;
+  --_red-soft: rgba(239, 68, 68, 0.13);
+  --_red-border: rgba(248, 113, 113, 0.30);
+  --_red-text: #f87171;
+  --_red-on: #fef2f2;
+
+  --_blue-base: #3367e6;
+  --_blue-soft: rgba(75, 123, 255, 0.14);
+  --_blue-border: rgba(110, 152, 255, 0.34);
+  --_blue-text: #6ea0ff;
+  --_blue-on: #f5f8ff;
+}
+
+/* --------------------------------------------------------------------------
+   3. Canonical Semantic Token Contract
+   -------------------------------------------------------------------------- */
+:root {
+  /* Surfaces (Orthogonal Depth Ladder) */
+  --color-surface-sunken: var(--_surface-sunken);
+  --color-surface-canvas: var(--_surface-canvas);
+  --color-surface-sidebar: var(--_surface-sidebar);
+  --color-surface-card: var(--_surface-card);
+  --color-surface-popover: var(--_surface-popover);
+  --color-surface-dialog: var(--_surface-dialog);
+  --color-surface-media: var(--_media-backdrop);
+
+  /* Scrims */
+  --color-scrim: var(--_scrim-modal);
+  --color-media-scrim: var(--_scrim-media);
+
+  /* Typography Ink Hierarchy */
+  --color-text-strong: var(--_text-strong);
+  --color-text-base: var(--_text-base);
+  --color-text-muted: var(--_text-muted);
+  --color-text-subtle: var(--_text-subtle);
+  --color-text-on-primary: var(--_brand-on);
+  --color-text-on-status: var(--_green-on);
+  --color-text-on-danger: var(--_red-on);
+
+  /* Invariant Foregrounds on Media & Scrims */
+  --color-text-on-media: var(--_on-media-strong);
+  --color-text-on-media-muted: var(--_on-media-muted);
+  --color-border-on-media: var(--_on-media-border);
+
+  /* Borders & Focus Ring */
+  --color-border-subtle: var(--_line-subtle);
+  --color-border-base: var(--_line-base);
+  --color-border-strong: var(--_line-strong);
+  --color-focus-ring: var(--_brand-ring);
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* Primary Action & Focus Accent (<= 10% viewport budget) */
+  --color-primary-base: var(--_brand-base);
+  --color-primary-hover: var(--_brand-hover);
+  --color-primary-active: var(--_brand-active);
+  --color-primary-soft: var(--_brand-soft);
+  --color-primary-border: var(--_brand-border);
+  --color-primary-text: var(--_brand-text);
+
+  /* Status Signals */
+  --color-status-success-base: var(--_green-base);
+  --color-status-success-soft: var(--_green-soft);
+  --color-status-success-border: var(--_green-border);
+  --color-status-success-text: var(--_green-text);
+  --color-status-success-on: var(--_green-on);
+
+  --color-status-warning-base: var(--_amber-base);
+  --color-status-warning-soft: var(--_amber-soft);
+  --color-status-warning-border: var(--_amber-border);
+  --color-status-warning-text: var(--_amber-text);
+  --color-status-warning-on: var(--_amber-on);
+
+  --color-status-danger-base: var(--_red-base);
+  --color-status-danger-hover: var(--_red-hover);
+  --color-status-danger-soft: var(--_red-soft);
+  --color-status-danger-border: var(--_red-border);
+  --color-status-danger-text: var(--_red-text);
+  --color-status-danger-on: var(--_red-on);
+
+  --color-status-info-base: var(--_blue-base);
+  --color-status-info-soft: var(--_blue-soft);
+  --color-status-info-border: var(--_blue-border);
+  --color-status-info-text: var(--_blue-text);
+  --color-status-info-on: var(--_blue-on);
+
+  /* Interaction State Layers */
+  --color-state-hover: var(--_state-hover);
+  --color-state-selected: var(--_brand-soft);
+  --color-state-disabled: var(--_state-disabled);
+
+  /* Typography (Theme-driven sans/display + invariant precision mono) */
+  --font-sans: var(--_font-sans);
+  --font-display: var(--_font-display);
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Geometry & Radii (Theme-driven corner language) */
+  --radius-sm: var(--_radius-sm);
+  --radius-md: var(--_radius-md);
+  --radius-lg: var(--_radius-lg);
+  --radius-xl: calc(var(--_radius-lg) + 4px);
+  --radius-full: 9999px;
+
+  /* Elevation Shadows (Material-derived) */
+  --shadow-card: var(--_shadow-card-val);
+  --shadow-popover: var(--_shadow-popover-val);
+  --shadow-dialog: var(--_shadow-dialog-val);
+
+  /* Motion Invariants */
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+  --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ComfyUI Canvas Domain Tokens (Neutral Optical Workbench) */
+  --canvas-bg: var(--_canvas-bg);
+  --canvas-grid: var(--_canvas-grid);
+  --canvas-node-bg: var(--_canvas-node-bg);
+  --canvas-node-border: var(--_canvas-node-border);
+  --canvas-node-slot-bg: var(--_canvas-node-slot-bg);
+  --canvas-node-slot-border: var(--_canvas-node-slot-border);
+  --canvas-node-shadow: var(--_canvas-node-shadow-val);
+  --canvas-node-shadow-active: var(--_canvas-node-shadow-active-val);
+  --canvas-node-selected: var(--color-primary-text);
+  --canvas-node-running: var(--color-status-success-text);
+  --canvas-group-bg: var(--_canvas-group-bg);
+  --canvas-group-border: var(--_canvas-group-border);
+  --canvas-wire-idle-opacity: var(--_canvas-wire-idle-opacity);
+  --canvas-wire-halo-opacity: var(--_canvas-wire-halo-opacity);
+  --canvas-group-fill-opacity: var(--_canvas-group-fill-opacity);
+  --canvas-group-stroke-opacity: var(--_canvas-group-stroke-opacity);
+
+  --canvas-slot-model: var(--_graph-slot-model);
+  --canvas-slot-clip: var(--_graph-slot-clip);
+  --canvas-slot-vae: var(--_graph-slot-vae);
+  --canvas-slot-latent: var(--_graph-slot-latent);
+  --canvas-slot-image: var(--_graph-slot-image);
+  --canvas-slot-conditioning: var(--_graph-slot-conditioning);
+  --canvas-slot-mask: var(--_graph-slot-mask);
+  --canvas-slot-controlnet: var(--_graph-slot-controlnet);
+  --canvas-slot-pulid: var(--_graph-slot-pulid);
+  --canvas-slot-number: var(--_graph-slot-number);
+  --canvas-slot-string: var(--_graph-slot-string);
+  --canvas-slot-boolean: var(--_graph-slot-boolean);
+  --canvas-slot-any: var(--_graph-slot-any);
+
+  --canvas-header-checkpoint: var(--_graph-hdr-checkpoint);
+  --canvas-header-clip: var(--_graph-hdr-clip);
+  --canvas-header-sampler: var(--_graph-hdr-sampler);
+  --canvas-header-vae: var(--_graph-hdr-vae);
+  --canvas-header-latent: var(--_graph-hdr-latent);
+  --canvas-header-output: var(--_graph-hdr-output);
+  --canvas-header-controlnet: var(--_graph-hdr-controlnet);
+  --canvas-header-face: var(--_graph-hdr-face);
+  --canvas-header-lora: var(--_graph-hdr-lora);
+  --canvas-header-inpaint: var(--_graph-hdr-inpaint);
+  --canvas-header-video: var(--_graph-hdr-video);
+  --canvas-header-default: var(--_graph-hdr-default);
+}

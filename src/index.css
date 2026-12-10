@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-mode="dark"], [data-mode="dark"] *));
+
+/* Visual Themes (3 orthogonal directions, each with Light + Dark) */
+@import "./styles/themes/studio.css";
+@import "./styles/themes/editorial.css";
+@import "./styles/themes/blueprint.css";
+
+/* Canonical Semantic Tokens, Tailwind v4 Bridge, and Global Base */
+@import "./styles/tokens.css";
+@import "./styles/theme.css";
+@import "./styles/base.css";

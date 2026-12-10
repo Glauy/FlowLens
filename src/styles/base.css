@@ -1,0 +1,138 @@
+/* ==========================================================================
+   BASE LAYER (Global Typography, Optical Compensation, Scrollbars, Motion)
+   ========================================================================== */
+
+@layer base {
+  html {
+    color-scheme: light;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  html[data-mode="light"] {
+    color-scheme: light;
+  }
+
+  html[data-mode="dark"] {
+    color-scheme: dark;
+    /* Subtle dark-mode optical tracking compensation for crisp legibility */
+    letter-spacing: 0.006em;
+  }
+
+  body {
+    background-color: var(--color-surface-canvas);
+    color: var(--color-text-base);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    caret-color: var(--color-primary-base);
+  }
+
+  ::selection {
+    background-color: var(--color-primary-soft);
+    color: var(--color-text-strong);
+  }
+
+  /* Accessible keyboard focus ring across interactive controls */
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: var(--focus-width) solid var(--color-focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+
+  /* Native form options match active popover surface */
+  option,
+  optgroup {
+    background-color: var(--color-surface-popover);
+    color: var(--color-text-base);
+  }
+
+  /* Minimal scrollbars aligned with border tokens */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-base) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border-base);
+    border-radius: var(--radius-full);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-border-strong);
+  }
+}
+
+/* Miniature Theme Swatch Indicators (matches each theme's surface + accent) */
+.theme-swatch-studio {
+  background-color: #1f54d1;
+}
+html[data-mode="dark"] .theme-swatch-studio {
+  background-color: #4e7ef5;
+}
+
+.theme-swatch-editorial {
+  background-color: #1f5c4d;
+}
+html[data-mode="dark"] .theme-swatch-editorial {
+  background-color: #389e85;
+}
+
+.theme-swatch-blueprint {
+  background-color: #0b7485;
+}
+html[data-mode="dark"] .theme-swatch-blueprint {
+  background-color: #14adc4;
+}
+
+/* ComfyUI Wire Energy & Photon Pulse Animations */
+@keyframes linkStreamFlow {
+  from {
+    stroke-dashoffset: 260;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-wire-stream-normal {
+  animation: linkStreamFlow 2.8s linear infinite;
+}
+
+.animate-wire-stream-fast {
+  animation: linkStreamFlow 1.4s linear infinite;
+}
+
+.animate-wire-stream-slow {
+  animation: linkStreamFlow 4.5s linear infinite;
+}
+
+/* Respect user motion preferences across transitions & wire streams */
+@media (prefers-reduced-motion: reduce) {
+  .animate-wire-stream-normal,
+  .animate-wire-stream-fast,
+  .animate-wire-stream-slow {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

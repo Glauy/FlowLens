@@ -1,0 +1,110 @@
+/* ==========================================================================
+   THEME 03: TECHNICAL BLUEPRINT (极客仪控 · 锐利高密)
+   --------------------------------------------------------------------------
+   Character : Swiss precision instrument white & aerospace midnight-slate
+               High-clarity geometry for dense node-graph debugging.
+   Accent    : Instrument Cyan-Teal
+   Geometry  : Crisp architectural 4px / 6px / 8px radii
+   Typeface  : DM Sans + JetBrains Mono
+   ========================================================================== */
+
+:root[data-theme="blueprint"] {
+  --_font-sans: 'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --_font-display: 'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+
+  --_radius-sm: 4px;
+  --_radius-md: 6px;
+  --_radius-lg: 8px;
+}
+
+/* --- Light Mode (Crisp Swiss instrument ice-porcelain field, lifted pure white cards) --- */
+:root[data-theme="blueprint"][data-mode="light"] {
+  --_surface-sunken: #e3e9f0;
+  --_surface-canvas: #eff3f8;
+  --_surface-sidebar: #f7fafe;
+  --_surface-card: #ffffff;
+  --_surface-popover: #ffffff;
+  --_surface-dialog: #ffffff;
+
+  --_text-strong: #0e1724;
+  --_text-base: #233044;
+  --_text-muted: #506076;
+  --_text-subtle: #718197;
+
+  --_line-subtle: rgba(14, 23, 36, 0.075);
+  --_line-base: #d5dee8;
+  --_line-strong: #b9c6d6;
+
+  --_scrim-modal: rgba(14, 23, 36, 0.38);
+  --_scrim-media: rgba(11, 18, 28, 0.72);
+
+  --_state-hover: rgba(14, 23, 36, 0.045);
+  --_state-disabled: rgba(14, 23, 36, 0.025);
+
+  --_shadow-card-val: 0 1px 2px rgba(14, 23, 36, 0.045), 0 1px 1px rgba(14, 23, 36, 0.02);
+  --_shadow-popover-val: 0 0 0 1px rgba(14, 23, 36, 0.055), 0 14px 34px -6px rgba(14, 23, 36, 0.15), 0 4px 12px -2px rgba(14, 23, 36, 0.07);
+  --_shadow-dialog-val: 0 0 0 1px rgba(14, 23, 36, 0.065), 0 26px 60px -12px rgba(14, 23, 36, 0.24), 0 8px 22px -6px rgba(14, 23, 36, 0.10);
+
+  --_canvas-bg: #f1f5f9;
+  --_canvas-grid: rgba(14, 23, 36, 0.09);
+  --_canvas-node-bg: #ffffff;
+  --_canvas-node-border: #d0dae6;
+  --_canvas-group-bg: rgba(14, 23, 36, 0.025);
+  --_canvas-group-border: rgba(14, 23, 36, 0.16);
+
+  /* Primary Brand Accent: Precision Cyan-Teal */
+  --_brand-base: #0b7485;
+  --_brand-hover: #085f6e;
+  --_brand-active: #064d59;
+  --_brand-soft: rgba(11, 116, 133, 0.085);
+  --_brand-border: rgba(11, 116, 133, 0.26);
+  --_brand-text: #096373;
+  --_brand-on: #ffffff;
+  --_brand-ring: rgba(11, 116, 133, 0.42);
+}
+
+/* --- Dark Mode (Deep aerospace midnight-slate orthogonal depth ladder) --- */
+:root[data-theme="blueprint"][data-mode="dark"] {
+  --_surface-sunken: #06090e;
+  --_surface-canvas: #0a0f16;
+  --_surface-sidebar: #0f1621;
+  --_surface-card: #141d2b;
+  --_surface-popover: #1b2638;
+  --_surface-dialog: #202d42;
+
+  --_text-strong: #eef4fa;
+  --_text-base: #cfdbe8;
+  --_text-muted: #8a9bb0;
+  --_text-subtle: #66788e;
+
+  --_line-subtle: rgba(226, 238, 250, 0.08);
+  --_line-base: #222e40;
+  --_line-strong: #34465e;
+
+  --_scrim-modal: rgba(4, 7, 12, 0.76);
+  --_scrim-media: rgba(4, 7, 12, 0.84);
+
+  --_state-hover: rgba(226, 238, 250, 0.062);
+  --_state-disabled: rgba(226, 238, 250, 0.035);
+
+  --_shadow-card-val: 0 1px 2px rgba(2, 5, 10, 0.44);
+  --_shadow-popover-val: 0 0 0 1px rgba(226, 238, 250, 0.08), 0 16px 36px -6px rgba(2, 5, 10, 0.76), 0 4px 12px -4px rgba(2, 5, 10, 0.50);
+  --_shadow-dialog-val: 0 0 0 1px rgba(226, 238, 250, 0.10), 0 26px 60px -12px rgba(2, 5, 10, 0.86), 0 8px 22px -6px rgba(2, 5, 10, 0.62);
+
+  --_canvas-bg: #11151c;
+  --_canvas-grid: rgba(226, 238, 250, 0.075);
+  --_canvas-node-bg: #1a212d;
+  --_canvas-node-border: #2c384a;
+  --_canvas-group-bg: rgba(226, 238, 250, 0.028);
+  --_canvas-group-border: rgba(226, 238, 250, 0.14);
+
+  /* Primary Brand Accent: Instrument Cyan */
+  --_brand-base: #0e94a8;
+  --_brand-hover: #14adc4;
+  --_brand-active: #0a7a8c;
+  --_brand-soft: rgba(20, 173, 196, 0.15);
+  --_brand-border: rgba(56, 206, 227, 0.36);
+  --_brand-text: #38cee3;
+  --_brand-on: #041317;
+  --_brand-ring: rgba(56, 206, 227, 0.50);
+}

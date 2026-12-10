@@ -1,0 +1,102 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { ComfyWorkflowRaw, WorkflowRecord } from '../../types/workflow';
+import {
+  AgentImageAttachment,
+  AgentPlanStep,
+  AgentRichArtifact,
+  BackendAssistStage,
+  WorkflowProposalAction
+} from '../../lib/backend';
+import { SemanticGroupAssignment } from '../../lib/workflowOrganizer';
+
+export type ActionExecStatus = 'pending' | 'applying' | 'applied' | 'undone' | 'error';
+export type AgentExecutionMode = 'confirm' | 'auto';
+
+export interface AgentToolTrace {
+  toolName: string;
+  detail: string;
+}
+
+export type UndoSnapshot =
+  | { type: 'DELETE_WORKFLOW'; workflowId: string }
+  | { type: 'RESTORE_NOTE'; workflowId: string; previousMarkdown: string }
+  | {
+      type: 'RESTORE_TAGS';
+      workflowId: string;
+      previousTags: { tagId: string; isAutoDetected: boolean }[];
+    }
+  | {
+      type: 'UNLINK_ASSET';
+      workflowId: string;
+      assetId: string;
+      previousCoverId?: string;
+    }
+  | {
+      type: 'RESTORE_WORKFLOW_RAW';
+      workflowId: string;
+      previousRawJson: string;
+      previousNodeCount: number;
+      previousLinkCount: number;
+      previousModelInfo: string;
+    }
+  | { type: 'UNDO_CANVAS_GROUPS' };
+
+export interface AgentProposalState {
+  summary?: string;
+  actions: WorkflowProposalAction[];
+  statuses: ActionExecStatus[];
+  results: (string | undefined)[];
+  createdWorkflowIds: (string | undefined)[];
+  undoSnapshots: (UndoSnapshot | undefined)[];
+}
+
+export interface AgentMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  imageAttachments?: AgentImageAttachment[];
+  stage?: BackendAssistStage;
+  stageMessage?: string;
+  planSteps?: AgentPlanStep[];
+  toolTraces?: AgentToolTrace[];
+  artifacts?: AgentRichArtifact[];
+  proposal?: AgentProposalState;
+  error?: string;
+  profileName?: string;
+  createdAt: number;
+}
+
+export interface FocusNodesOptions {
+  fitGroup?: boolean;
+  spotlight?: boolean;
+}
+
+export interface SendMessageOptions {
+  targetWorkflowIds?: string[];
+  overrideSelectedNodeIds?: string[];
+  imageAttachments?: AgentImageAttachment[];
+}
+
+export interface UseProductAgentOptions {
+  activeView: 'library' | 'assets' | 'starred' | 'canvas';
+  activeWorkflow?: WorkflowRecord | null;
+  activeRaw?: ComfyWorkflowRaw | null;
+  selectedNodeIds?: string[];
+  onOpenWorkflow: (workflowId: string, focusNodeIds?: string[]) => void;
+  onDataMutated?: () => void;
+  onApplyCanvasGroups?: (assignments: SemanticGroupAssignment[]) => void;
+  onUndoCanvasGroups?: () => void;
+  onFocusCanvasNodes?: (nodeIds: string[], options?: FocusNodesOptions) => void;
+  onPatchWorkflowRaw?: (patchedRaw: ComfyWorkflowRaw, highlightNodeIds?: string[]) => void;
+  onRefreshActiveWorkflow?: () => void | Promise<void>;
+}
+
+export interface ChainedExecContext {
+  lastCreatedWorkflowId?: string;
+  lastCreatedWorkflowName?: string;
+  lastCreatedRaw?: ComfyWorkflowRaw;
+}

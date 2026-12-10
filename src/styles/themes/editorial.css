@@ -1,0 +1,110 @@
+/* ==========================================================================
+   THEME 02: EDITORIAL PAPER (纸墨画廊 · 温润护眼)
+   --------------------------------------------------------------------------
+   Character : Archival museum paper & warm espresso-charcoal (saturation < 2%)
+               Designed for extended reading, note-taking, and visual curation.
+   Accent    : Deep Editorial Pine / Luminous Jade
+   Geometry  : Softer organic 8px / 10px / 14px radii
+   Typeface  : Manrope + JetBrains Mono
+   ========================================================================== */
+
+:root[data-theme="editorial"] {
+  --_font-sans: 'Manrope', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --_font-display: 'Manrope', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+
+  --_radius-sm: 8px;
+  --_radius-md: 10px;
+  --_radius-lg: 14px;
+}
+
+/* --- Light Mode (Soft warm limestone paper ~95.5% L*, lifted ivory cards, zero glare) --- */
+:root[data-theme="editorial"][data-mode="light"] {
+  --_surface-sunken: #eae4da;
+  --_surface-canvas: #f4f0e8;
+  --_surface-sidebar: #faf8f3;
+  --_surface-card: #fffefb;
+  --_surface-popover: #ffffff;
+  --_surface-dialog: #fffefb;
+
+  --_text-strong: #1c1917;
+  --_text-base: #36322e;
+  --_text-muted: #666059;
+  --_text-subtle: #857e75;
+
+  --_line-subtle: rgba(28, 25, 23, 0.07);
+  --_line-base: #e2dcd1;
+  --_line-strong: #cbc2b4;
+
+  --_scrim-modal: rgba(28, 25, 23, 0.38);
+  --_scrim-media: rgba(24, 21, 19, 0.72);
+
+  --_state-hover: rgba(28, 25, 23, 0.045);
+  --_state-disabled: rgba(28, 25, 23, 0.025);
+
+  --_shadow-card-val: 0 1px 2px rgba(28, 25, 23, 0.045), 0 1px 1px rgba(28, 25, 23, 0.02);
+  --_shadow-popover-val: 0 0 0 1px rgba(28, 25, 23, 0.055), 0 14px 34px -6px rgba(28, 25, 23, 0.14), 0 4px 12px -2px rgba(28, 25, 23, 0.06);
+  --_shadow-dialog-val: 0 0 0 1px rgba(28, 25, 23, 0.065), 0 26px 60px -12px rgba(28, 25, 23, 0.22), 0 8px 22px -6px rgba(28, 25, 23, 0.10);
+
+  --_canvas-bg: #f4f3ef;
+  --_canvas-grid: rgba(28, 25, 23, 0.08);
+  --_canvas-node-bg: #ffffff;
+  --_canvas-node-border: #dcd8cf;
+  --_canvas-group-bg: rgba(28, 25, 23, 0.024);
+  --_canvas-group-border: rgba(28, 25, 23, 0.16);
+
+  /* Primary Brand Accent: Deep Editorial Pine */
+  --_brand-base: #1f5c4d;
+  --_brand-hover: #184a3e;
+  --_brand-active: #123b31;
+  --_brand-soft: rgba(31, 92, 77, 0.085);
+  --_brand-border: rgba(31, 92, 77, 0.26);
+  --_brand-text: #1b5244;
+  --_brand-on: #fdfcfa;
+  --_brand-ring: rgba(31, 92, 77, 0.40);
+}
+
+/* --- Dark Mode (Warm espresso-charcoal orthogonal ladder) --- */
+:root[data-theme="editorial"][data-mode="dark"] {
+  --_surface-sunken: #0c0b0a;
+  --_surface-canvas: #121110;
+  --_surface-sidebar: #171513;
+  --_surface-card: #1e1b18;
+  --_surface-popover: #26231f;
+  --_surface-dialog: #2b2823;
+
+  --_text-strong: #f4f1ec;
+  --_text-base: #dad5cd;
+  --_text-muted: #9e978e;
+  --_text-subtle: #7c766e;
+
+  --_line-subtle: rgba(244, 241, 236, 0.075);
+  --_line-base: #2f2b26;
+  --_line-strong: #453f38;
+
+  --_scrim-modal: rgba(8, 7, 6, 0.76);
+  --_scrim-media: rgba(8, 7, 6, 0.84);
+
+  --_state-hover: rgba(244, 241, 236, 0.06);
+  --_state-disabled: rgba(244, 241, 236, 0.035);
+
+  --_shadow-card-val: 0 1px 2px rgba(4, 3, 2, 0.42);
+  --_shadow-popover-val: 0 0 0 1px rgba(244, 241, 236, 0.075), 0 16px 36px -6px rgba(4, 3, 2, 0.74), 0 4px 12px -4px rgba(4, 3, 2, 0.50);
+  --_shadow-dialog-val: 0 0 0 1px rgba(244, 241, 236, 0.095), 0 26px 60px -12px rgba(4, 3, 2, 0.85), 0 8px 22px -6px rgba(4, 3, 2, 0.60);
+
+  --_canvas-bg: #141312;
+  --_canvas-grid: rgba(255, 252, 246, 0.07);
+  --_canvas-node-bg: #1f1d1b;
+  --_canvas-node-border: #33302c;
+  --_canvas-group-bg: rgba(255, 252, 246, 0.028);
+  --_canvas-group-border: rgba(255, 252, 246, 0.14);
+
+  /* Primary Brand Accent: Luminous Sage-Jade */
+  --_brand-base: #2d8670;
+  --_brand-hover: #389e85;
+  --_brand-active: #236e5b;
+  --_brand-soft: rgba(56, 158, 133, 0.15);
+  --_brand-border: rgba(82, 196, 168, 0.34);
+  --_brand-text: #5cd1b4;
+  --_brand-on: #f4fbf8;
+  --_brand-ring: rgba(82, 196, 168, 0.48);
+}
