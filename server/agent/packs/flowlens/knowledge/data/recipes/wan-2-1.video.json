@@ -1,0 +1,469 @@
+{
+  "schemaVersion": 1,
+  "id": "wan-2-1.video",
+  "modelId": "wan-2-1",
+  "task": "video",
+  "displayName": "Wan 2.1 图生视频",
+  "nodes": [
+    {
+      "key": "n1",
+      "id": 1,
+      "type": "$model.loaders.unet.node",
+      "title": "主扩散模型加载 (UNET)",
+      "pos": [
+        60,
+        100
+      ],
+      "size": [
+        260,
+        179
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.unet.widgets.unet_name",
+        "$model.loaders.unet.widgets.weight_dtype"
+      ]
+    },
+    {
+      "key": "n2",
+      "id": 2,
+      "type": "$model.loaders.clip.node",
+      "title": "UMT5 文本编码器",
+      "pos": [
+        60,
+        275
+      ],
+      "size": [
+        260,
+        179
+      ],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.clip.widgets.clip_name",
+        "$model.loaders.clip.widgets.type"
+      ]
+    },
+    {
+      "key": "n3",
+      "id": 3,
+      "type": "$model.loaders.vae.node",
+      "title": "VAE 解码模型加载",
+      "pos": [
+        60,
+        455
+      ],
+      "size": [
+        260,
+        116
+      ],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.vae.widgets.vae_name"
+      ]
+    },
+    {
+      "key": "n4",
+      "id": 4,
+      "type": "CLIPTextEncode",
+      "title": "正向提示词编码",
+      "pos": [
+        410,
+        100
+      ],
+      "size": [
+        300,
+        168
+      ],
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING"
+        }
+      ],
+      "widgets": [
+        "$params.positivePrompt"
+      ]
+    },
+    {
+      "key": "n5",
+      "id": 5,
+      "type": "CLIPTextEncode",
+      "title": "负向提示词编码",
+      "pos": [
+        410,
+        315
+      ],
+      "size": [
+        300,
+        152
+      ],
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING"
+        }
+      ],
+      "widgets": [
+        "$params.negativePrompt"
+      ]
+    },
+    {
+      "key": "n6",
+      "id": 6,
+      "type": "LoadImage",
+      "title": "首帧参考图输入",
+      "pos": [
+        410,
+        580
+      ],
+      "size": [
+        250,
+        334
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE"
+        },
+        {
+          "name": "MASK",
+          "type": "MASK"
+        }
+      ],
+      "widgets": [
+        "$params.inputImageName",
+        "image"
+      ]
+    },
+    {
+      "key": "n7",
+      "id": 7,
+      "type": "WanImageToVideo",
+      "title": "Wan 2.1 首帧潜空间构建",
+      "pos": [
+        720,
+        580
+      ],
+      "size": [
+        270,
+        213
+      ],
+      "inputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "vae",
+          "type": "VAE"
+        },
+        {
+          "name": "start_image",
+          "type": "IMAGE"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "latent",
+          "type": "LATENT"
+        }
+      ],
+      "widgets": [
+        "$params.videoWidth",
+        "$params.videoHeight",
+        "$params.frames",
+        "$params.batchSize"
+      ]
+    },
+    {
+      "key": "n8",
+      "id": 8,
+      "type": "KSampler",
+      "title": "KSampler 核心去噪采样器",
+      "pos": [
+        1090,
+        175
+      ],
+      "size": [
+        270,
+        265
+      ],
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT"
+        }
+      ],
+      "widgets": [
+        "$params.seed",
+        "randomize",
+        "$model.sampling.steps",
+        "$model.sampling.cfg",
+        "$model.sampling.sampler",
+        "$model.sampling.scheduler",
+        "$model.sampling.denoise"
+      ]
+    },
+    {
+      "key": "n9",
+      "id": 9,
+      "type": "VAEDecode",
+      "title": "VAE 图像解码重建",
+      "pos": [
+        1455,
+        175
+      ],
+      "size": [
+        220,
+        108
+      ],
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT"
+        },
+        {
+          "name": "vae",
+          "type": "VAE"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE"
+        }
+      ]
+    },
+    {
+      "key": "n10",
+      "id": 10,
+      "type": "VHS_VideoCombine",
+      "title": "视频帧合成与保存",
+      "pos": [
+        1750,
+        175
+      ],
+      "size": [
+        250,
+        310
+      ],
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE"
+        }
+      ],
+      "widgets": [
+        16,
+        0,
+        "video/h264-mp4",
+        "wan21_output"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "n2",
+      "fromSlot": "CLIP",
+      "to": "n4",
+      "toSlot": "clip"
+    },
+    {
+      "from": "n2",
+      "fromSlot": "CLIP",
+      "to": "n5",
+      "toSlot": "clip"
+    },
+    {
+      "from": "n4",
+      "fromSlot": "CONDITIONING",
+      "to": "n7",
+      "toSlot": "positive"
+    },
+    {
+      "from": "n5",
+      "fromSlot": "CONDITIONING",
+      "to": "n7",
+      "toSlot": "negative"
+    },
+    {
+      "from": "n3",
+      "fromSlot": "VAE",
+      "to": "n7",
+      "toSlot": "vae"
+    },
+    {
+      "from": "n6",
+      "fromSlot": "IMAGE",
+      "to": "n7",
+      "toSlot": "start_image"
+    },
+    {
+      "from": "n1",
+      "fromSlot": "MODEL",
+      "to": "n8",
+      "toSlot": "model"
+    },
+    {
+      "from": "n7",
+      "fromSlot": "positive",
+      "to": "n8",
+      "toSlot": "positive"
+    },
+    {
+      "from": "n7",
+      "fromSlot": "negative",
+      "to": "n8",
+      "toSlot": "negative"
+    },
+    {
+      "from": "n7",
+      "fromSlot": "latent",
+      "to": "n8",
+      "toSlot": "latent_image"
+    },
+    {
+      "from": "n8",
+      "fromSlot": "LATENT",
+      "to": "n9",
+      "toSlot": "samples"
+    },
+    {
+      "from": "n3",
+      "fromSlot": "VAE",
+      "to": "n9",
+      "toSlot": "vae"
+    },
+    {
+      "from": "n9",
+      "fromSlot": "IMAGE",
+      "to": "n10",
+      "toSlot": "images"
+    }
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · 模型与权重加载",
+      "bounding": [
+        34,
+        56,
+        312,
+        541
+      ],
+      "color": "#6366f1",
+      "fontSize": 14
+    },
+    {
+      "id": 2,
+      "title": "2 · 提示词与条件编码",
+      "bounding": [
+        384,
+        56,
+        352,
+        401
+      ],
+      "color": "#f59e0b",
+      "fontSize": 14
+    },
+    {
+      "id": 3,
+      "title": "3 · 潜空间与参考输入",
+      "bounding": [
+        384,
+        536,
+        632,
+        404
+      ],
+      "color": "#3b82f6",
+      "fontSize": 14
+    },
+    {
+      "id": 4,
+      "title": "4 · 核心去噪采样",
+      "bounding": [
+        1064,
+        131,
+        322,
+        335
+      ],
+      "color": "#6366f1",
+      "fontSize": 14
+    },
+    {
+      "id": 5,
+      "title": "5 · 解码超分与输出",
+      "bounding": [
+        1429,
+        131,
+        597,
+        380
+      ],
+      "color": "#22c55e",
+      "fontSize": 14
+    }
+  ],
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12"
+  },
+  "notes": "由基线构图迁移的 Wan 2.1 图生视频 配方。"
+}

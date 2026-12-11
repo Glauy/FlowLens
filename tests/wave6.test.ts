@@ -31,11 +31,6 @@ import {
   getMemberNodeIdsInsideGroup,
   materializeEffectiveGroups
 } from '../src/hooks/organizer/useGroupActions.ts';
-import {
-  parseSynthesisSpecFromIntent,
-  synthesizeComfyWorkflow,
-  UnsupportedWorkflowModelError
-} from '../src/lib/backend/comfyGraphSynthesizer.ts';
 import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoader.ts';
 import { handleCreateWorkflow } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
 
@@ -365,51 +360,8 @@ test('materializeEffectiveGroups and getMemberNodeIdsInsideGroup track dynamic g
   assert.deepEqual(dissolved, []);
 });
 
-test('Z-Image intent synthesizes the official Turbo text-to-image pipeline', () => {
-  const spec = parseSynthesisSpecFromIntent('创建一个 Z-Image 文生图工作流');
-  assert.equal(spec.modelFamily, 'Z-Image');
-  assert.equal(spec.workflowName, 'Z-Image 文生图');
-
-  const result = synthesizeComfyWorkflow(spec);
-  const byType = (type: string) => result.raw.nodes.find(node => node.type === type);
-
-  const unet = byType('UNETLoader');
-  assert.ok(unet);
-  assert.deepEqual(unet.widgets_values, ['z_image_turbo_bf16.safetensors', 'default']);
-
-  const clip = byType('CLIPLoader');
-  assert.ok(clip);
-  assert.deepEqual(clip.widgets_values, ['qwen_3_4b.safetensors', 'lumina2', 'default']);
-
-  assert.ok(byType('ModelSamplingAuraFlow'));
-  assert.ok(byType('ConditioningZeroOut'));
-  assert.ok(byType('EmptySD3LatentImage'));
-
-  const sampler = byType('KSampler');
-  assert.ok(sampler);
-  assert.equal(sampler.widgets_values?.[2], 8);
-  assert.equal(sampler.widgets_values?.[3], 1);
-  assert.equal(sampler.widgets_values?.[4], 'res_multistep');
-  assert.equal(sampler.widgets_values?.[5], 'simple');
-
-  const positive = byType('CLIPTextEncode');
-  assert.ok(positive);
-  assert.match(String(positive.widgets_values?.[0]), /masterpiece/);
-});
-
 test('unsupported models are rejected instead of silently falling back to Flux', () => {
   const intent = '创建一个 MiniMax H3 文生图工作流';
-  const spec = parseSynthesisSpecFromIntent(intent);
-  assert.equal(spec.unsupportedModel, 'MiniMax H3');
-
-  assert.throws(
-    () => synthesizeComfyWorkflow(spec),
-    error =>
-      error instanceof UnsupportedWorkflowModelError &&
-      /MiniMax H3/.test(error.message) &&
-      /Z-Image/.test(error.message)
-  );
-
   const events = handleCreateWorkflow(
     {
       requestId: 'req_unsupported',
@@ -464,108 +416,6 @@ test('create handler uses the catalog for a ready model and task', () => {
   );
   assert.equal(events.some(event => event.event === 'proposal'), true);
   assert.equal(events.some(event => event.event === 'error'), false);
-});
-
-test('model parsing avoids false positives and rejects unsupported task/model combinations', () => {
-  const wanVideo = parseSynthesisSpecFromIntent('创建 Wan 2.1 图生视频工作流');
-  assert.equal(wanVideo.taskKind, 'video');
-  assert.equal(wanVideo.modelFamily, 'Wan 2.1');
-  assert.equal(wanVideo.unsupportedModel, undefined);
-
-  const wanImage = parseSynthesisSpecFromIntent('创建 Wan 2.1 文生图工作流');
-  assert.equal(wanImage.taskKind, 't2i');
-  assert.match(wanImage.unsupportedModel ?? '', /Wan 2\.1 文生图/);
-
-  for (const intent of [
-    '创建适合 RTX 4090 的文生图工作流',
-    '创建 AI 文生图工作流',
-    '创建 LoRA + FP8 文生图工作流',
-    '创建 ComfyUI 工作流',
-    '创建 ComfyUI 0.3.40 工作流',
-    '创建 IPAdapter Plus 文生图工作流'
-  ]) {
-    assert.equal(
-      parseSynthesisSpecFromIntent(intent).unsupportedModel,
-      undefined,
-      intent
-    );
-  }
-
-  const wanChinese = parseSynthesisSpecFromIntent('创建 通义万相 图生视频工作流');
-  assert.equal(wanChinese.taskKind, 'video');
-  assert.equal(wanChinese.modelFamily, 'Wan 2.1');
-  assert.equal(wanChinese.unsupportedModel, undefined);
-
-  const sdxlLong = parseSynthesisSpecFromIntent('创建 Stable Diffusion XL 文生图工作流');
-  assert.equal(sdxlLong.modelFamily, 'SDXL');
-  assert.equal(sdxlLong.unsupportedModel, undefined);
-
-  const hailuo = parseSynthesisSpecFromIntent('创建海螺视频工作流');
-  assert.equal(hailuo.unsupportedModel, '海螺');
-
-  const lowerCase = parseSynthesisSpecFromIntent('创建 minimax h3 文生图工作流');
-  assert.match(lowerCase.unsupportedModel ?? '', /minimax h3/i);
-
-  const chinese = parseSynthesisSpecFromIntent('创建混元文生图工作流');
-  assert.equal(chinese.unsupportedModel, '混元');
-
-  const incompatible = parseSynthesisSpecFromIntent('创建 Qwen Image 2.1 图生视频工作流');
-  assert.equal(incompatible.taskKind, 'video');
-  assert.match(incompatible.unsupportedModel ?? '', /Qwen Image 2\.1/);
-
-  const zImageEdit = parseSynthesisSpecFromIntent('创建 Z-Image 图生图工作流');
-  assert.match(zImageEdit.unsupportedModel ?? '', /Z-Image 图生图/);
-
-  const miniMaxTts = parseSynthesisSpecFromIntent('创建 MiniMax TTS 工作流');
-  assert.equal(miniMaxTts.taskKind, 'tts');
-  assert.match(miniMaxTts.unsupportedModel ?? '', /MiniMax/i);
-
-  const fluxTts = parseSynthesisSpecFromIntent('创建 Flux TTS 工作流');
-  assert.equal(fluxTts.taskKind, 'tts');
-  assert.match(fluxTts.unsupportedModel ?? '', /Flux\.1 Dev 语音克隆/);
-});
-
-test('Agent workflow synthesis emits non-overlapping semantic ComfyGroups covering all synthesized nodes', () => {
-  const intents = [
-    '搭建 Flux.1 Dev 文生图并开启 LoRA 和高清放大',
-    '搭建 Wan 2.1 图生视频工作流',
-    '搭建 Index-TTS 零样本语音克隆工作流'
-  ];
-
-  for (const intent of intents) {
-    const spec = parseSynthesisSpecFromIntent(intent);
-    const result = synthesizeComfyWorkflow(spec);
-    const groups = result.raw.groups || [];
-    assert.ok(groups.length >= 3, `Expected semantic groups for intent: ${intent}`);
-
-    // Confirm every node center falls inside at least one generated group
-    for (const node of result.raw.nodes) {
-      const [nx, ny] = Array.isArray(node.pos) ? node.pos : [0, 0];
-      const [nw, nh] = getEffectiveNodeDimensions(node);
-      const cx = nx + nw / 2;
-      const cy = ny + nh / 2;
-      const insideAny = groups.some(g => {
-        const [gx, gy, gw, gh] = g.bounding;
-        return cx >= gx && cx <= gx + gw && cy >= gy && cy <= gy + gh;
-      });
-      assert.ok(insideAny, `Node #${node.id} (${node.type}) should belong to a semantic group for ${intent}`);
-    }
-
-    // Confirm generated groups do not overlap each other
-    for (let i = 0; i < groups.length; i++) {
-      for (let j = i + 1; j < groups.length; j++) {
-        const [ax, ay, aw, ah] = groups[i].bounding;
-        const [bx, by, bw, bh] = groups[j].bounding;
-        const overlapX = ax < bx + bw && ax + aw > bx;
-        const overlapY = ay < by + bh && ay + ah > by;
-        assert.equal(
-          overlapX && overlapY,
-          false,
-          `Groups "${groups[i].title}" and "${groups[j].title}" overlap for intent: ${intent}`
-        );
-      }
-    }
-  }
 });
 
 test('node color resolution enforces precedence: subgraph > node override > custom rule > category > default', () => {

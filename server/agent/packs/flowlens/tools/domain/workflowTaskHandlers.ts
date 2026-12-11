@@ -5,16 +5,6 @@
 
 import type { ComfyWorkflowRaw } from '../../../../../../src/types/workflow.ts';
 import { classifyAndGroupWorkflow } from '../../../../../../src/lib/workflowOrganizer/index.ts';
-import {
-  parseSynthesisSpecFromIntent,
-  synthesizeComfyWorkflow,
-  UnsupportedWorkflowModelError,
-  type WorkflowModelFamily,
-  type WorkflowSynthesisSpec,
-  type WorkflowTaskKind
-} from '../../../../../../src/lib/backend/comfyGraphSynthesizer.ts';
-import { resolveWorkflowIntent } from '../../knowledge/resolver.ts';
-import type { FlowLensPackServices } from '../../packServices.ts';
 import { planWorkflowMutationFromIntent } from '../../../../../../src/lib/backend/comfyGraphMutator.ts';
 import {
   buildGuidedTourChapters,
@@ -28,6 +18,10 @@ import type {
   WorkflowProposalAction
 } from '../../../../../../src/lib/backend/protocol.ts';
 import { findMatchingAsset } from '../comfyIntentHelpers.ts';
+import { compileWorkflow, findRecipeForModelTask } from '../../knowledge/compiler.ts';
+import { buildWorkflowParamsFromIntent } from '../../knowledge/params.ts';
+import { resolveWorkflowIntent } from '../../knowledge/resolver.ts';
+import type { FlowLensPackServices } from '../../packServices.ts';
 import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
 
 export interface ResolvedWorkflowGraphContext {
@@ -37,41 +31,6 @@ export interface ResolvedWorkflowGraphContext {
   targetRaw: ComfyWorkflowRaw;
   targetSnapshot: WorkflowGraphSnapshot;
   linkedAssetCount: number;
-}
-
-const LEGACY_TASK_NAMES: Record<WorkflowTaskKind, string> = {
-  t2i: '文生图',
-  i2i: '图生图参考生成',
-  inpaint: '局部遮罩重绘',
-  video: '图生视频工作流',
-  tts: '零样本语音克隆'
-};
-
-const LEGACY_MODEL_FAMILIES = new Set<WorkflowModelFamily>([
-  'Flux.1 Dev',
-  'Z-Image',
-  'Qwen Image 2.1',
-  'Wan 2.1',
-  'SDXL',
-  'Index-TTS'
-]);
-
-function isLegacyModelFamily(value: string): value is WorkflowModelFamily {
-  return LEGACY_MODEL_FAMILIES.has(value as WorkflowModelFamily);
-}
-
-function buildFlowLensWorkflowName(
-  modelFamily: WorkflowModelFamily,
-  taskKind: WorkflowTaskKind,
-  includeLora: boolean,
-  includeUpscale: boolean
-): string {
-  const extras = [
-    includeLora ? 'LoRA' : undefined,
-    includeUpscale ? '超分放大' : undefined
-  ].filter((value): value is string => Boolean(value));
-  const suffix = extras.length > 0 ? ` (${extras.join('+')})` : '';
-  return `${modelFamily} ${LEGACY_TASK_NAMES[taskKind]}${suffix}`;
 }
 
 export function handleCreateWorkflow(
@@ -121,48 +80,28 @@ export function handleCreateWorkflow(
     ];
   }
 
-  const parsed = parseSynthesisSpecFromIntent(normalizedIntent);
-  if (!isLegacyModelFamily(resolution.model.family)) {
+  const params = buildWorkflowParamsFromIntent(normalizedIntent, resolution.task);
+  const recipe = findRecipeForModelTask(knowledge, resolution.model.id, resolution.task);
+
+  let compiled: ReturnType<typeof compileWorkflow>;
+  try {
+    compiled = compileWorkflow(
+      recipe,
+      resolution.model,
+      params,
+      knowledge.knowledgeVersion
+    );
+  } catch (error) {
     return [
       {
         event: 'error',
-        code: 'MODEL_COMPILER_NOT_READY',
-        message: `知识库模型「${resolution.model.displayName}」尚未接入构图编译器，因此没有创建任何内容。`
+        code: 'WORKFLOW_COMPILE_ERROR',
+        message: `ComfyUI 配方编译失败，因此没有创建任何内容：${
+          error instanceof Error ? error.message : String(error)
+        }`
       },
       { event: 'done', requestId: request.requestId }
     ];
-  }
-  const modelFamily = resolution.model.family;
-  const spec: WorkflowSynthesisSpec = {
-    taskKind: resolution.task,
-    modelFamily,
-    workflowName: buildFlowLensWorkflowName(
-      modelFamily,
-      resolution.task,
-      parsed.includeLora,
-      parsed.includeUpscale
-    ),
-    positivePrompt: parsed.positivePrompt,
-    negativePrompt: parsed.negativePrompt,
-    includeLora: parsed.includeLora,
-    includeUpscale: parsed.includeUpscale
-  };
-
-  let synthesized: ReturnType<typeof synthesizeComfyWorkflow>;
-  try {
-    synthesized = synthesizeComfyWorkflow(spec);
-  } catch (error) {
-    if (error instanceof UnsupportedWorkflowModelError) {
-      return [
-        {
-          event: 'error',
-          code: 'UNSUPPORTED_MODEL',
-          message: error.message
-        },
-        { event: 'done', requestId: request.requestId }
-      ];
-    }
-    throw error;
   }
 
   events.push({
@@ -179,55 +118,55 @@ export function handleCreateWorkflow(
   events.push({
     event: 'tool_call',
     toolName: 'synthesize_comfy_graph',
-    detail: `构建《${spec.workflowName}》（${synthesized.raw.nodes.length} 节点 / ${synthesized.raw.links.length} 连线）`
+    detail: `构建《${compiled.workflowName}》（${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线）`
   });
 
   const actions: WorkflowProposalAction[] = [
     {
       type: 'CREATE_WORKFLOW',
-      name: spec.workflowName,
-      description: synthesized.description,
-      modelInfo: spec.modelFamily,
-      rawWorkflow: synthesized.raw,
-      noteMarkdown: synthesized.noteMarkdown,
-      tags: synthesized.tags
+      name: compiled.workflowName,
+      description: compiled.description,
+      modelInfo: resolution.model.family,
+      rawWorkflow: compiled.raw,
+      noteMarkdown: compiled.noteMarkdown,
+      tags: compiled.tags
     }
   ];
 
   if (isCompound && catalog?.assets && catalog.assets.length > 0) {
-    const matchedAsset = findMatchingAsset(rawIntent, catalog.assets, spec.modelFamily);
-    const inputCandidate = synthesized.raw.nodes.find(n =>
+    const matchedAsset = findMatchingAsset(rawIntent, catalog.assets, resolution.model.family);
+    const inputCandidate = compiled.raw.nodes.find(n =>
       /loadimage|loadaudio|vhs_load|loadvideo/.test((n.type || '').toLowerCase())
     );
     if (matchedAsset) {
       actions.push({
         type: 'LINK_ASSET',
         workflowId: '$LAST_CREATED_WORKFLOW',
-        workflowName: spec.workflowName,
+        workflowName: compiled.workflowName,
         assetId: matchedAsset.id,
         assetName: matchedAsset.name,
         assetType: matchedAsset.type,
         nodeId: inputCandidate ? String(inputCandidate.id) : undefined,
         nodeTitle: inputCandidate ? inputCandidate.title || inputCandidate.type : undefined,
         paramName: matchedAsset.type === 'audio' ? 'audio' : matchedAsset.type === 'video' ? 'video' : 'image',
-        caption: `自动挂载至 ${spec.workflowName}`
+        caption: `自动挂载至 ${compiled.workflowName}`
       });
     }
     actions.push({
       type: 'OPEN_WORKFLOW',
       workflowId: '$LAST_CREATED_WORKFLOW',
-      workflowName: spec.workflowName,
+      workflowName: compiled.workflowName,
       reason: '进入新建画布查看拓扑与已绑定素材'
     });
   }
 
   events.push({
     event: 'delta_text',
-    text: `已构建 **《${spec.workflowName}》** 骨架（${synthesized.raw.nodes.length} 节点 · ${synthesized.raw.links.length} 连线，架构：${spec.modelFamily}），确认下方提案即可落库。`
+    text: `已构建 **《${compiled.workflowName}》** 骨架（${compiled.raw.nodes.length} 节点 · ${compiled.raw.links.length} 连线，架构：${resolution.model.family}），确认下方提案即可落库。`
   });
   events.push({
     event: 'proposal',
-    summary: `创建骨架工作流《${spec.workflowName}》`,
+    summary: `创建骨架工作流《${compiled.workflowName}》`,
     actions
   });
   events.push({ event: 'stage', stage: 'completed' });
@@ -417,14 +356,72 @@ export function handlePreflightAudit(
 export function handleModifyWorkflow(
   request: WorkflowAssistRequest,
   ctx: ResolvedWorkflowGraphContext,
-  intent: string
+  intent: string,
+  services?: FlowLensPackServices
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw } = ctx;
-  const mutation = planWorkflowMutationFromIntent(
-    targetRaw,
-    targetModelInfo,
-    intent || '追加 2x 超分放大分支'
-  );
+  let mutation: ReturnType<typeof planWorkflowMutationFromIntent>;
+
+  if (targetRaw.nodes.length === 0) {
+    const knowledge = services?.knowledge;
+    if (!knowledge) {
+      return [
+        {
+          event: 'error',
+          code: 'KNOWLEDGE_UNAVAILABLE',
+          message: 'ComfyUI 能力知识库未加载，已拒绝在空白画布构建工作流。'
+        },
+        { event: 'done', requestId: request.requestId }
+      ];
+    }
+
+    const resolution = resolveWorkflowIntent(intent, knowledge);
+    if (resolution.status === 'needs_model') {
+      return [
+        { event: 'error', code: 'MODEL_REQUIRED', message: resolution.message },
+        { event: 'done', requestId: request.requestId }
+      ];
+    }
+    if (resolution.status === 'unsupported') {
+      return [
+        {
+          event: 'error',
+          code:
+            resolution.code === 'UNKNOWN_MODEL'
+              ? 'UNSUPPORTED_MODEL'
+              : resolution.code,
+          message: resolution.message
+        },
+        { event: 'done', requestId: request.requestId }
+      ];
+    }
+
+    const compiled = compileWorkflow(
+      findRecipeForModelTask(knowledge, resolution.model.id, resolution.task),
+      resolution.model,
+      buildWorkflowParamsFromIntent(intent, resolution.task),
+      knowledge.knowledgeVersion
+    );
+    const chainSummary = compiled.raw.nodes
+      .map(node => `#${node.id} ${node.title || node.type}`)
+      .join(' → ');
+
+    mutation = {
+      patchedRaw: compiled.raw,
+      summaryTitle: `在空白画布构建「${compiled.workflowName}」`,
+      operationsSummary: [
+        `按知识库配方装配 ${resolution.model.family} 核心链路（共 ${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线）`,
+        `节点拓扑：${chainSummary}`
+      ],
+      highlightedNodeIds: compiled.raw.nodes.map(node => String(node.id))
+    };
+  } else {
+    mutation = planWorkflowMutationFromIntent(
+      targetRaw,
+      targetModelInfo,
+      intent || '追加 2x 超分放大分支'
+    );
+  }
   const events: BackendStreamEvent[] = [];
 
   events.push({

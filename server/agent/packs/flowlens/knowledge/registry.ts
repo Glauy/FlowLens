@@ -9,7 +9,8 @@ import type {
   ComfyKnowledgeCatalog,
   ComfyKnowledgeCatalogInput,
   ComfyKnowledgeTaskKind,
-  ComfyModelProfile
+  ComfyModelProfile,
+  ComfyWorkflowRecipe
 } from './types.ts';
 
 function normalizeAlias(value: string): string {
@@ -34,6 +35,9 @@ export function createComfyKnowledgeCatalog(
   }
   if (input.models.length === 0) {
     throw new Error('Comfy knowledge catalog must contain at least one model');
+  }
+  if (input.recipes.length === 0) {
+    throw new Error('Comfy knowledge catalog must contain at least one recipe');
   }
 
   const taskIds = input.tasks.map(task => task.id);
@@ -68,14 +72,69 @@ export function createComfyKnowledgeCatalog(
     }
   }
 
+  const modelById = new Map(input.models.map(model => [model.id, model]));
+  const recipeIds = input.recipes.map(recipe => recipe.id);
+  assertUnique(recipeIds, 'recipe id');
+  const recipeById = new Map<string, ComfyWorkflowRecipe>();
+  const recipeByModelTask = new Map<string, ComfyWorkflowRecipe>();
+
+  for (const recipe of input.recipes) {
+    const model = modelById.get(recipe.modelId);
+    if (!model) {
+      throw new Error(`Recipe ${recipe.id} references unknown model: ${recipe.modelId}`);
+    }
+    if (!model.tasks.includes(recipe.task)) {
+      throw new Error(
+        `Recipe ${recipe.id} uses task ${recipe.task}, not supported by model ${model.id}`
+      );
+    }
+
+    const nodeKeys = recipe.nodes.map(node => node.key);
+    assertUnique(nodeKeys, `node key in recipe ${recipe.id}`);
+    const nodeIds = recipe.nodes.map(node => node.id);
+    assertUnique(nodeIds.map(String), `node id in recipe ${recipe.id}`);
+    const nodesByKey = new Map(recipe.nodes.map(node => [node.key, node]));
+
+    for (const link of recipe.links) {
+      const from = nodesByKey.get(link.from);
+      const to = nodesByKey.get(link.to);
+      if (!from) {
+        throw new Error(`Recipe ${recipe.id} link references unknown node: ${link.from}`);
+      }
+      if (!to) {
+        throw new Error(`Recipe ${recipe.id} link references unknown node: ${link.to}`);
+      }
+      if (!(from.outputs || []).some(slot => slot.name === link.fromSlot)) {
+        throw new Error(
+          `Recipe ${recipe.id} link references unknown output: ${link.from}.${link.fromSlot}`
+        );
+      }
+      if (!(to.inputs || []).some(slot => slot.name === link.toSlot)) {
+        throw new Error(
+          `Recipe ${recipe.id} link references unknown input: ${link.to}.${link.toSlot}`
+        );
+      }
+    }
+
+    const key = `${recipe.modelId}:${recipe.task}`;
+    if (recipeByModelTask.has(key)) {
+      throw new Error(`Duplicate recipe for model/task: ${key}`);
+    }
+    recipeById.set(recipe.id, recipe);
+    recipeByModelTask.set(key, recipe);
+  }
+
   return {
     schemaVersion: input.schemaVersion,
     knowledgeVersion: input.knowledgeVersion,
     tasks: Object.freeze([...input.tasks]),
     models: Object.freeze([...input.models]),
-    modelById: new Map(input.models.map(model => [model.id, model])),
+    recipes: Object.freeze([...input.recipes]),
+    modelById,
     modelByAlias,
-    taskById
+    taskById,
+    recipeById,
+    recipeByModelTask
   };
 }
 

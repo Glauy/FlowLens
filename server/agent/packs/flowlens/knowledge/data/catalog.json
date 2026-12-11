@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "knowledgeVersion": "2026.12.12.1",
+  "knowledgeVersion": "2026.12.12.2",
   "tasksFile": "tasks.json",
   "models": [
     "flux-1-dev.json",
@@ -9,5 +9,17 @@
     "wan-2.1.json",
     "sdxl.json",
     "index-tts.json"
+  ],
+  "recipes": [
+    "flux-1-dev.t2i.json",
+    "flux-1-dev.i2i.json",
+    "flux-1-dev.inpaint.json",
+    "z-image-turbo.t2i.json",
+    "qwen-image-2-1.t2i.json",
+    "wan-2-1.video.json",
+    "sdxl.t2i.json",
+    "sdxl.i2i.json",
+    "sdxl.inpaint.json",
+    "index-tts.tts.json"
   ]
 }

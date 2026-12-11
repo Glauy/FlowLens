@@ -9,10 +9,17 @@
  */
 
 import type { z } from 'zod';
-import type { modelProfileSchema, taskDefinitionSchema } from './schema.ts';
+import type {
+  modelProfileSchema,
+  recipeNodeSchema,
+  taskDefinitionSchema,
+  workflowRecipeSchema
+} from './schema.ts';
 
 export type ComfyModelProfile = z.infer<typeof modelProfileSchema>;
 export type ComfyTaskDefinition = z.infer<typeof taskDefinitionSchema>;
+export type ComfyWorkflowRecipe = z.infer<typeof workflowRecipeSchema>;
+export type ComfyRecipeNode = z.infer<typeof recipeNodeSchema>;
 export type ComfyKnowledgeTaskKind = ComfyModelProfile['tasks'][number];
 export type ComfyLoaderProfile = ComfyModelProfile['loaders'];
 export type ComfySamplingProfile = NonNullable<ComfyModelProfile['sampling']>;
@@ -22,9 +29,12 @@ export interface ComfyKnowledgeCatalog {
   knowledgeVersion: string;
   tasks: readonly ComfyTaskDefinition[];
   models: readonly ComfyModelProfile[];
+  recipes: readonly ComfyWorkflowRecipe[];
   modelById: ReadonlyMap<string, ComfyModelProfile>;
   modelByAlias: ReadonlyMap<string, ComfyModelProfile>;
   taskById: ReadonlyMap<string, ComfyTaskDefinition>;
+  recipeById: ReadonlyMap<string, ComfyWorkflowRecipe>;
+  recipeByModelTask: ReadonlyMap<string, ComfyWorkflowRecipe>;
 }
 
 export interface ComfyKnowledgeCatalogInput {
@@ -32,6 +42,7 @@ export interface ComfyKnowledgeCatalogInput {
   knowledgeVersion: string;
   tasks: ComfyTaskDefinition[];
   models: ComfyModelProfile[];
+  recipes: ComfyWorkflowRecipe[];
 }
 
 export interface ComfyModelSummary {

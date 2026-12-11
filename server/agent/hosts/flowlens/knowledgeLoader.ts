@@ -16,7 +16,8 @@ import {
 import {
   knowledgeCatalogManifestSchema,
   modelProfileSchema,
-  taskFileSchema
+  taskFileSchema,
+  workflowRecipeSchema
 } from '../../packs/flowlens/knowledge/schema.ts';
 import type { ComfyKnowledgeCatalog } from '../../packs/flowlens/knowledge/types.ts';
 
@@ -61,11 +62,19 @@ export function loadComfyKnowledge(
     );
   });
 
+  const recipes = manifest.recipes.map(fileName => {
+    assertSafeRelativeJsonFile(fileName, 'recipe file');
+    return workflowRecipeSchema.parse(
+      readJson(path.join(dataDir, 'recipes', fileName))
+    );
+  });
+
   return createComfyKnowledgeCatalog({
     schemaVersion: manifest.schemaVersion,
     knowledgeVersion: manifest.knowledgeVersion,
     tasks,
-    models
+    models,
+    recipes
   });
 }
 

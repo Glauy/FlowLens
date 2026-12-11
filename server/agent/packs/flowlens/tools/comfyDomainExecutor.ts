@@ -135,7 +135,9 @@ export async function executeServerComfyDomainTask(
   if (resolvedTask === 'preflight_audit' || resolvedTask === 'diagnose_graph') {
     return handlePreflightAudit(request, ctx);
   }
-  if (resolvedTask === 'modify_workflow') return handleModifyWorkflow(request, ctx, intent);
+  if (resolvedTask === 'modify_workflow') {
+    return handleModifyWorkflow(request, ctx, intent, services);
+  }
   if (resolvedTask === 'semantic_group' || resolvedTask === 'compound_full_organize') {
     return handleSemanticGroup(request, ctx, resolvedTask === 'compound_full_organize');
   }

@@ -13,7 +13,7 @@ const catalog = loadComfyKnowledge();
 
 test('Comfy knowledge catalog loads and validates the builtin data', () => {
   assert.equal(catalog.schemaVersion, 1);
-  assert.equal(catalog.knowledgeVersion, '2026.12.12.1');
+  assert.equal(catalog.knowledgeVersion, '2026.12.12.2');
   assert.equal(catalog.models.length, 6);
   assert.deepEqual(
     catalog.tasks.map(task => task.id),
@@ -73,7 +73,8 @@ test('Comfy knowledge catalog rejects duplicate aliases across models', () => {
         schemaVersion: 1,
         knowledgeVersion: 'test',
         tasks: [...catalog.tasks],
-        models: [first, conflict]
+        models: [first, conflict, ...catalog.models.slice(2)],
+        recipes: [...catalog.recipes]
       }),
     /Alias .* is shared/
   );
@@ -93,7 +94,8 @@ test('Comfy knowledge catalog rejects models referencing unknown tasks', () => {
         schemaVersion: 1,
         knowledgeVersion: 'test',
         tasks: [...catalog.tasks],
-        models: [bad]
+        models: [bad, ...catalog.models.slice(1)],
+        recipes: [...catalog.recipes]
       }),
     /unknown task/
   );

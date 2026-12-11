@@ -1,6 +1,6 @@
 # ComfyUI 能力知识库与工作流配方规范
 
-- **状态**：设计稿，待评审
+- **状态**：P0-P3 已实施；P4 部分实施，待 UI 模型选择器；P5 未开始
 - **日期**：2026-12-12
 - **目标**：把 FlowLens 的 ComfyUI 模型能力、任务能力、节点配方从“代码里的 if/else”升级为**版本化、可校验、可扩展的产品知识库**。
 - **原则**：不要被当前错误实现约束；以正确能力模型为准，再迁移现有代码。
@@ -25,6 +25,19 @@
 因此目标不是继续增加 `if (isZImage)`，而是：
 
 > **知识归数据，解析归 Resolver，构图归 Compiler，宿主只负责加载、注入和展示。**
+
+### 当前实施状态
+
+| 阶段 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| P0 基线冻结 | ✅ 完成 | 10 个模型/任务组合 + LoRA/超分基线快照 |
+| P1 Schema/模型档案 | ✅ 完成 | JSON 目录、zod 校验、Host loader、`knowledge:validate` |
+| P2 Resolver | ✅ 完成 | 判别联合解析、未知模型守卫、创建入口接入 |
+| P3 Recipe/Compiler | ✅ 完成 | 10 份配方、声明式编译器、LoRA/超分后处理、基线等价测试 |
+| P4 Pack/UI 接入 | 🟡 部分完成 | 创建与空白画布已走编译器；UI 模型选择器待补 |
+| P5 知识管理 | ⏳ 未开始 | SQLite 覆盖层、导入导出、知识版本管理 |
+
+旧 `comfyGraphSynthesizer.ts`、`pipelineSynthesizers.ts`、`graphBuilder.ts` 和代码内 `modelCatalog.ts` 已移除，运行时不再依赖模型 `if/else`。
 
 ---
 

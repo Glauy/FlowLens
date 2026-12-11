@@ -1,0 +1,387 @@
+{
+  "schemaVersion": 1,
+  "id": "qwen-image-2-1.t2i",
+  "modelId": "qwen-image-2-1",
+  "task": "t2i",
+  "displayName": "Qwen Image 2.1 文生图",
+  "nodes": [
+    {
+      "key": "n1",
+      "id": 1,
+      "type": "$model.loaders.unet.node",
+      "title": "主扩散模型加载 (UNET)",
+      "pos": [
+        60,
+        100
+      ],
+      "size": [
+        260,
+        179
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.unet.widgets.unet_name",
+        "$model.loaders.unet.widgets.weight_dtype"
+      ]
+    },
+    {
+      "key": "n2",
+      "id": 2,
+      "type": "$model.loaders.clip.node",
+      "title": "Qwen VL 文本编码器",
+      "pos": [
+        60,
+        275
+      ],
+      "size": [
+        260,
+        179
+      ],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.clip.widgets.clip_name",
+        "$model.loaders.clip.widgets.type"
+      ]
+    },
+    {
+      "key": "n3",
+      "id": 3,
+      "type": "$model.loaders.vae.node",
+      "title": "VAE 解码模型加载",
+      "pos": [
+        60,
+        455
+      ],
+      "size": [
+        260,
+        153
+      ],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE"
+        }
+      ],
+      "widgets": [
+        "$model.loaders.vae.widgets.vae_name"
+      ]
+    },
+    {
+      "key": "n4",
+      "id": 4,
+      "type": "CLIPTextEncode",
+      "title": "正向提示词编码",
+      "pos": [
+        410,
+        100
+      ],
+      "size": [
+        300,
+        168
+      ],
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING"
+        }
+      ],
+      "widgets": [
+        "$params.positivePrompt"
+      ]
+    },
+    {
+      "key": "n5",
+      "id": 5,
+      "type": "CLIPTextEncode",
+      "title": "负向提示词编码",
+      "pos": [
+        410,
+        315
+      ],
+      "size": [
+        300,
+        152
+      ],
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING"
+        }
+      ],
+      "widgets": [
+        "$params.negativePrompt"
+      ]
+    },
+    {
+      "key": "n6",
+      "id": 6,
+      "type": "EmptyLatentImage",
+      "title": "空潜空间画布尺寸",
+      "pos": [
+        410,
+        580
+      ],
+      "size": [
+        250,
+        141
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT"
+        }
+      ],
+      "widgets": [
+        "$params.width",
+        "$params.height",
+        "$params.batchSize"
+      ]
+    },
+    {
+      "key": "n7",
+      "id": 7,
+      "type": "KSampler",
+      "title": "KSampler 核心去噪采样器",
+      "pos": [
+        800,
+        175
+      ],
+      "size": [
+        270,
+        265
+      ],
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL"
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT"
+        }
+      ],
+      "widgets": [
+        "$params.seed",
+        "randomize",
+        "$model.sampling.steps",
+        "$model.sampling.cfg",
+        "$model.sampling.sampler",
+        "$model.sampling.scheduler",
+        "$model.sampling.denoise"
+      ]
+    },
+    {
+      "key": "n8",
+      "id": 8,
+      "type": "VAEDecode",
+      "title": "VAE 图像解码重建",
+      "pos": [
+        1165,
+        175
+      ],
+      "size": [
+        220,
+        108
+      ],
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT"
+        },
+        {
+          "name": "vae",
+          "type": "VAE"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE"
+        }
+      ]
+    },
+    {
+      "key": "n9",
+      "id": 9,
+      "type": "SaveImage",
+      "title": "最终成果输出保存",
+      "pos": [
+        1460,
+        175
+      ],
+      "size": [
+        230,
+        284
+      ],
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE"
+        }
+      ],
+      "widgets": [
+        "FlowLens_Output"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "n2",
+      "fromSlot": "CLIP",
+      "to": "n4",
+      "toSlot": "clip"
+    },
+    {
+      "from": "n2",
+      "fromSlot": "CLIP",
+      "to": "n5",
+      "toSlot": "clip"
+    },
+    {
+      "from": "n1",
+      "fromSlot": "MODEL",
+      "to": "n7",
+      "toSlot": "model"
+    },
+    {
+      "from": "n4",
+      "fromSlot": "CONDITIONING",
+      "to": "n7",
+      "toSlot": "positive"
+    },
+    {
+      "from": "n5",
+      "fromSlot": "CONDITIONING",
+      "to": "n7",
+      "toSlot": "negative"
+    },
+    {
+      "from": "n6",
+      "fromSlot": "LATENT",
+      "to": "n7",
+      "toSlot": "latent_image"
+    },
+    {
+      "from": "n7",
+      "fromSlot": "LATENT",
+      "to": "n8",
+      "toSlot": "samples"
+    },
+    {
+      "from": "n3",
+      "fromSlot": "VAE",
+      "to": "n8",
+      "toSlot": "vae"
+    },
+    {
+      "from": "n8",
+      "fromSlot": "IMAGE",
+      "to": "n9",
+      "toSlot": "images"
+    }
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · 模型与权重加载",
+      "bounding": [
+        34,
+        56,
+        312,
+        578
+      ],
+      "color": "#6366f1",
+      "fontSize": 14
+    },
+    {
+      "id": 2,
+      "title": "2 · 提示词与条件编码",
+      "bounding": [
+        384,
+        56,
+        352,
+        401
+      ],
+      "color": "#f59e0b",
+      "fontSize": 14
+    },
+    {
+      "id": 3,
+      "title": "3 · 潜空间与参考输入",
+      "bounding": [
+        384,
+        536,
+        302,
+        211
+      ],
+      "color": "#3b82f6",
+      "fontSize": 14
+    },
+    {
+      "id": 4,
+      "title": "4 · 核心去噪采样",
+      "bounding": [
+        774,
+        131,
+        322,
+        335
+      ],
+      "color": "#6366f1",
+      "fontSize": 14
+    },
+    {
+      "id": 5,
+      "title": "5 · 解码超分与输出",
+      "bounding": [
+        1139,
+        131,
+        577,
+        354
+      ],
+      "color": "#22c55e",
+      "fontSize": 14
+    }
+  ],
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12"
+  },
+  "notes": "由基线构图迁移的 Qwen Image 2.1 文生图 配方。"
+}

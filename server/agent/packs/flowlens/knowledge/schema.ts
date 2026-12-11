@@ -121,14 +121,78 @@ export const modelProfileSchema = z
 
 export const taskFileSchema = z.array(taskDefinitionSchema);
 
+const recipeWidgetSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null()
+]);
+
+const recipeSlotSchema = z
+  .object({
+    name: z.string().min(1),
+    type: z.string().min(1)
+  })
+  .strict();
+
+export const recipeNodeSchema = z
+  .object({
+    key: z.string().regex(/^[a-z0-9-]+$/),
+    id: z.number().int().positive(),
+    type: z.string().min(1),
+    title: z.string().min(1),
+    pos: z.tuple([z.number(), z.number()]),
+    size: z.tuple([z.number(), z.number()]),
+    inputs: z.array(recipeSlotSchema).optional(),
+    outputs: z.array(recipeSlotSchema).optional(),
+    widgets: z.array(recipeWidgetSchema).optional()
+  })
+  .strict();
+
+export const recipeLinkSchema = z
+  .object({
+    from: z.string().regex(/^[a-z0-9-]+$/),
+    fromSlot: z.string().min(1),
+    to: z.string().regex(/^[a-z0-9-]+$/),
+    toSlot: z.string().min(1)
+  })
+  .strict();
+
+export const recipeGroupSchema = z
+  .object({
+    id: z.number().int().positive(),
+    title: z.string().min(1),
+    bounding: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+    color: z.string().min(1),
+    fontSize: z.number().positive().optional()
+  })
+  .strict();
+
+export const workflowRecipeSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    id: z.string().regex(/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/),
+    modelId: z.string().min(1),
+    task: z.enum(TASK_KINDS),
+    displayName: z.string().min(1),
+    nodes: z.array(recipeNodeSchema).min(1),
+    links: z.array(recipeLinkSchema),
+    groups: z.array(recipeGroupSchema).optional(),
+    provenance: provenanceSchema,
+    notes: z.string().optional()
+  })
+  .strict();
+
 export const knowledgeCatalogManifestSchema = z
   .object({
     schemaVersion: z.literal(1),
     knowledgeVersion: z.string().min(1),
     tasksFile: z.string().min(1),
-    models: z.array(z.string().min(1)).min(1)
+    models: z.array(z.string().min(1)).min(1),
+    recipes: z.array(z.string().min(1)).min(1)
   })
   .strict();
 
 export type TaskFile = z.infer<typeof taskFileSchema>;
 export type KnowledgeCatalogManifest = z.infer<typeof knowledgeCatalogManifestSchema>;
+export type ComfyWorkflowRecipeFile = z.infer<typeof workflowRecipeSchema>;
