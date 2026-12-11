@@ -7,8 +7,8 @@ import type { ComfyWorkflowRaw } from '../../../../../../src/types/workflow.ts';
 import { classifyAndGroupWorkflow } from '../../../../../../src/lib/workflowOrganizer/index.ts';
 import {
   parseSynthesisSpecFromIntent,
-  SUPPORTED_WORKFLOW_MODELS,
-  synthesizeComfyWorkflow
+  synthesizeComfyWorkflow,
+  UnsupportedWorkflowModelError
 } from '../../../../../../src/lib/backend/comfyGraphSynthesizer.ts';
 import { planWorkflowMutationFromIntent } from '../../../../../../src/lib/backend/comfyGraphMutator.ts';
 import {
@@ -48,24 +48,22 @@ export function handleCreateWorkflow(
       : rawIntent;
 
   const spec = parseSynthesisSpecFromIntent(normalizedIntent);
-  if (spec.unsupportedModel) {
-    return [
-      {
-        event: 'error',
-        code: 'UNSUPPORTED_MODEL',
-        message: [
-          `当前规则模板暂不支持「${spec.unsupportedModel}」工作流，因此没有创建任何内容。`,
-          '',
-          `已支持：${SUPPORTED_WORKFLOW_MODELS.join('、')}。`,
-          '',
-          '请改用已支持的模型，或在配置服务端大模型后使用自由生成。'
-        ].join('\n')
-      },
-      { event: 'done', requestId: request.requestId }
-    ];
+  let synthesized: ReturnType<typeof synthesizeComfyWorkflow>;
+  try {
+    synthesized = synthesizeComfyWorkflow(spec);
+  } catch (error) {
+    if (error instanceof UnsupportedWorkflowModelError) {
+      return [
+        {
+          event: 'error',
+          code: 'UNSUPPORTED_MODEL',
+          message: error.message
+        },
+        { event: 'done', requestId: request.requestId }
+      ];
+    }
+    throw error;
   }
-
-  const synthesized = synthesizeComfyWorkflow(spec);
 
   events.push({
     event: 'plan',

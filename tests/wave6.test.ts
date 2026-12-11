@@ -420,7 +420,8 @@ test('unsupported models are rejected instead of silently falling back to Flux',
   assert.ok(error && error.event === 'error');
   assert.equal(error.code, 'UNSUPPORTED_MODEL');
   assert.match(error.message, /MiniMax H3/);
-  assert.match(error.message, /Z-Image/);
+  assert.match(error.message, /Z-Image（文生图）/);
+  assert.match(error.message, /Wan 2\.1（图生视频）/);
   assert.equal(events.some(event => event.event === 'proposal'), false);
   assert.equal(events.some(event => event.event === 'artifact'), false);
   assert.equal(events[events.length - 1]?.event, 'done');
@@ -438,6 +439,65 @@ test('generic create intent still uses the default Flux template', () => {
     false
   );
   assert.ok(events.some(event => event.event === 'proposal'));
+});
+
+test('model parsing avoids false positives and rejects unsupported task/model combinations', () => {
+  const wanVideo = parseSynthesisSpecFromIntent('创建 Wan 2.1 图生视频工作流');
+  assert.equal(wanVideo.taskKind, 'video');
+  assert.equal(wanVideo.modelFamily, 'Wan 2.1');
+  assert.equal(wanVideo.unsupportedModel, undefined);
+
+  const wanImage = parseSynthesisSpecFromIntent('创建 Wan 2.1 文生图工作流');
+  assert.equal(wanImage.taskKind, 't2i');
+  assert.match(wanImage.unsupportedModel ?? '', /Wan 2\.1 文生图/);
+
+  for (const intent of [
+    '创建适合 RTX 4090 的文生图工作流',
+    '创建 AI 文生图工作流',
+    '创建 LoRA + FP8 文生图工作流',
+    '创建 ComfyUI 工作流',
+    '创建 ComfyUI 0.3.40 工作流',
+    '创建 IPAdapter Plus 文生图工作流'
+  ]) {
+    assert.equal(
+      parseSynthesisSpecFromIntent(intent).unsupportedModel,
+      undefined,
+      intent
+    );
+  }
+
+  const wanChinese = parseSynthesisSpecFromIntent('创建 通义万相 图生视频工作流');
+  assert.equal(wanChinese.taskKind, 'video');
+  assert.equal(wanChinese.modelFamily, 'Wan 2.1');
+  assert.equal(wanChinese.unsupportedModel, undefined);
+
+  const sdxlLong = parseSynthesisSpecFromIntent('创建 Stable Diffusion XL 文生图工作流');
+  assert.equal(sdxlLong.modelFamily, 'SDXL');
+  assert.equal(sdxlLong.unsupportedModel, undefined);
+
+  const hailuo = parseSynthesisSpecFromIntent('创建海螺视频工作流');
+  assert.equal(hailuo.unsupportedModel, '海螺');
+
+  const lowerCase = parseSynthesisSpecFromIntent('创建 minimax h3 文生图工作流');
+  assert.match(lowerCase.unsupportedModel ?? '', /minimax h3/i);
+
+  const chinese = parseSynthesisSpecFromIntent('创建混元文生图工作流');
+  assert.equal(chinese.unsupportedModel, '混元');
+
+  const incompatible = parseSynthesisSpecFromIntent('创建 Qwen Image 2.1 图生视频工作流');
+  assert.equal(incompatible.taskKind, 'video');
+  assert.match(incompatible.unsupportedModel ?? '', /Qwen Image 2\.1/);
+
+  const zImageEdit = parseSynthesisSpecFromIntent('创建 Z-Image 图生图工作流');
+  assert.match(zImageEdit.unsupportedModel ?? '', /Z-Image 图生图/);
+
+  const miniMaxTts = parseSynthesisSpecFromIntent('创建 MiniMax TTS 工作流');
+  assert.equal(miniMaxTts.taskKind, 'tts');
+  assert.match(miniMaxTts.unsupportedModel ?? '', /MiniMax/i);
+
+  const fluxTts = parseSynthesisSpecFromIntent('创建 Flux TTS 工作流');
+  assert.equal(fluxTts.taskKind, 'tts');
+  assert.match(fluxTts.unsupportedModel ?? '', /Flux\.1 Dev 语音克隆/);
 });
 
 test('Agent workflow synthesis emits non-overlapping semantic ComfyGroups covering all synthesized nodes', () => {

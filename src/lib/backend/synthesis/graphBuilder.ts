@@ -5,20 +5,25 @@
 
 import type { ComfyGroup, ComfyLink, ComfyNode, ComfyWorkflowRaw } from '../../../types/workflow';
 import { clampNodeSize, getEffectiveNodeDimensions } from '../../../utils/graphGeometry';
+import {
+  detectExplicitWorkflowModel,
+  extractUnsupportedModelMention,
+  isWorkflowTaskSupported,
+  WORKFLOW_TASK_LABELS,
+  type WorkflowModelFamily,
+  type WorkflowTaskKind
+} from './modelCatalog';
 
-export const SUPPORTED_WORKFLOW_MODELS = [
-  'Flux.1 Dev',
-  'Z-Image',
-  'Qwen Image 2.1',
-  'Wan 2.1',
-  'SDXL',
-  'Index-TTS'
-] as const;
-
-export type WorkflowModelFamily = (typeof SUPPORTED_WORKFLOW_MODELS)[number];
+export {
+  SUPPORTED_WORKFLOW_MODELS,
+  SUPPORTED_WORKFLOW_TASKS,
+  WORKFLOW_TASK_LABELS,
+  type WorkflowModelFamily,
+  type WorkflowTaskKind
+} from './modelCatalog';
 
 export interface WorkflowSynthesisSpec {
-  taskKind: 't2i' | 'i2i' | 'inpaint' | 'video' | 'tts';
+  taskKind: WorkflowTaskKind;
   modelFamily: WorkflowModelFamily;
   workflowName: string;
   positivePrompt: string;
@@ -164,144 +169,11 @@ export class GraphBuilder {
   }
 }
 
-const GENERIC_LATIN_TERMS = new Set([
-  'comfyui',
-  'comfy',
-  'workflow',
-  'workflows',
-  'pipeline',
-  'prompt',
-  'image',
-  'images',
-  'video',
-  'videos',
-  'audio',
-  'tts',
-  'api',
-  'ai',
-  'ml',
-  'llm',
-  'ui',
-  'ux',
-  'gpu',
-  'cpu',
-  'vram',
-  'ram',
-  'gb',
-  'mb',
-  'tb',
-  'fp8',
-  'fp16',
-  'bf16',
-  'int8',
-  'int4',
-  'gguf',
-  'lora',
-  'locon',
-  'lycoris',
-  'controlnet',
-  'ipadapter',
-  'upscale',
-  'upscaler',
-  'sampler',
-  'ksampler',
-  'vae',
-  'clip',
-  'latent',
-  'batch',
-  'seed',
-  'steps',
-  'cfg',
-  'denoise',
-  'inpaint',
-  'inpainting',
-  'txt2img',
-  'img2img',
-  't2i',
-  'i2i',
-  't2v',
-  'i2v',
-  'v2v',
-  'json',
-  'sdk',
-  'cli',
-  'http',
-  'https',
-  'url',
-  'turbo'
-]);
-
-const HARDWARE_PATTERN = /^(rtx|gtx|rx|radeon|nvidia|amd|apple|mac|m[1-4])\b/i;
-
-const UNSUPPORTED_MODEL_ALIASES = [
-  'minimax',
-  'hailuo',
-  'h3',
-  'hunyuan',
-  'kolors',
-  'seedream',
-  'hidream',
-  'chroma',
-  'lumina',
-  'pixart',
-  'playground',
-  'cascade',
-  'sana',
-  'infinity',
-  'janus',
-  'omnigen',
-  'bagel',
-  'stable diffusion',
-  'sd3',
-  'sd 3',
-  'sd1.5',
-  'sd 1.5'
-];
-
-const UNSUPPORTED_CHINESE_MODEL_ALIASES = [
-  '混元',
-  '可图',
-  '即梦',
-  '星流',
-  '秒画',
-  '蓝心',
-  '文心一格'
-];
-
-function extractExplicitUnsupportedModel(intent: string): string | undefined {
-  for (const alias of UNSUPPORTED_CHINESE_MODEL_ALIASES) {
-    if (intent.includes(alias)) return alias;
-  }
-
-  for (const alias of UNSUPPORTED_MODEL_ALIASES) {
-    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = intent.match(
-      new RegExp(`\\b${escaped}\\b(?:\\s+[A-Za-z0-9][A-Za-z0-9._-]*)?`, 'i')
-    );
-    if (match) return match[0];
-  }
-
-  const candidates =
-    intent.match(/\b[A-Z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*(?:\s+[A-Z0-9][A-Za-z0-9._-]*){0,3}\b/g) ?? [];
-
-  for (const candidate of candidates) {
-    const normalized = candidate.trim();
-    const lowered = normalized.toLowerCase();
-    if (/flux|qwen|wan|sdxl|z[\s-]?image|index[\s-]?tts|tts/.test(lowered)) continue;
-    if (HARDWARE_PATTERN.test(lowered)) continue;
-    const tokens = lowered.split(/\s+/);
-    if (tokens.every(token => GENERIC_LATIN_TERMS.has(token))) continue;
-    return normalized;
-  }
-
-  return undefined;
-}
-
 export function parseSynthesisSpecFromIntent(intent: string): WorkflowSynthesisSpec {
   const lower = intent.toLowerCase();
 
   let taskKind: WorkflowSynthesisSpec['taskKind'] = 't2i';
-  if (/视频|video|i2v|t2v|动效|运镜|wan/.test(lower)) {
+  if (/视频|video|i2v|t2v|动效|运镜/.test(lower)) {
     taskKind = 'video';
   } else if (/重绘|inpaint|遮罩|mask|去水印|修图|擦除/.test(lower)) {
     taskKind = 'inpaint';
@@ -311,36 +183,20 @@ export function parseSynthesisSpecFromIntent(intent: string): WorkflowSynthesisS
     taskKind = 'tts';
   }
 
-  let modelFamily: WorkflowSynthesisSpec['modelFamily'] = 'Flux.1 Dev';
-  let explicitKnownModel = false;
+  const explicitModel = detectExplicitWorkflowModel(intent);
 
-  if (taskKind !== 'video' && taskKind !== 'tts' && /z[\s-]?image|zimage|智象/.test(lower)) {
-    modelFamily = 'Z-Image';
-    explicitKnownModel = true;
-  } else if (/qwen|千问/.test(lower)) {
-    modelFamily = 'Qwen Image 2.1';
-    explicitKnownModel = true;
-  } else if (/wan|万象/.test(lower)) {
-    modelFamily = 'Wan 2.1';
-    explicitKnownModel = true;
-  } else if (taskKind === 'video') {
-    modelFamily = 'Wan 2.1';
-  } else if (/sdxl|xl/.test(lower)) {
-    modelFamily = 'SDXL';
-    explicitKnownModel = true;
-  } else if (/tts|index-tts/.test(lower)) {
-    modelFamily = 'Index-TTS';
-    explicitKnownModel = true;
-  } else if (taskKind === 'tts') {
-    modelFamily = 'Index-TTS';
-  } else if (/flux/.test(lower)) {
-    modelFamily = 'Flux.1 Dev';
-    explicitKnownModel = true;
+  const defaultModel: WorkflowModelFamily =
+    taskKind === 'video' ? 'Wan 2.1' : taskKind === 'tts' ? 'Index-TTS' : 'Flux.1 Dev';
+  const modelFamily = explicitModel ?? defaultModel;
+
+  let unsupportedModel: string | undefined;
+  if (explicitModel) {
+    if (!isWorkflowTaskSupported(explicitModel, taskKind)) {
+      unsupportedModel = `${explicitModel} ${WORKFLOW_TASK_LABELS[taskKind]}`;
+    }
+  } else {
+    unsupportedModel = extractUnsupportedModelMention(intent);
   }
-
-  const unsupportedModel = explicitKnownModel
-    ? undefined
-    : extractExplicitUnsupportedModel(intent);
 
   const includeLora = /lora|风格权重|微调/.test(lower);
   const includeUpscale = /高清|放大|upscale|超分|4k|精修/.test(lower);
