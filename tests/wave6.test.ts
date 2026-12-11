@@ -378,6 +378,8 @@ test('unsupported models are rejected instead of silently falling back to Flux',
   assert.match(error.message, /MiniMax H3/);
   assert.match(error.message, /Z-Image Turbo（文生图）/);
   assert.match(error.message, /Wan 2\.1（图生视频）/);
+  assert.equal(error.task, 't2i');
+  assert.ok(error.candidates?.some(candidate => candidate.id === 'z-image-turbo'));
   assert.equal(events.some(event => event.event === 'proposal'), false);
   assert.equal(events.some(event => event.event === 'artifact'), false);
   assert.equal(events[events.length - 1]?.event, 'done');
@@ -399,6 +401,8 @@ test('generic create intent requires an explicit model', () => {
   assert.ok(error && error.event === 'error');
   assert.equal(error.code, 'MODEL_REQUIRED');
   assert.match(error.message, /请指定/);
+  assert.equal(error.task, 't2i');
+  assert.ok(error.candidates?.some(candidate => candidate.id === 'flux-1-dev'));
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 

@@ -112,7 +112,12 @@ export function applyAgentStreamEventToMessage(
       };
     }
     case 'error':
-      return { ...msg, error: ev.message };
+      return {
+        ...msg,
+        error: ev.message,
+        errorCandidates: ev.candidates,
+        errorTask: ev.task
+      };
     case 'done':
       return { ...msg, stage: 'completed', stageMessage: undefined };
     default:

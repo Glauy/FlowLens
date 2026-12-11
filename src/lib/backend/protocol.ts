@@ -399,6 +399,12 @@ export type BackendAssistStage =
   | 'validating'
   | 'completed';
 
+export interface AgentModelCandidate {
+  id: string;
+  name: string;
+  tasks: string[];
+}
+
 export type BackendStreamEvent =
   | { event: 'stage'; stage: BackendAssistStage; message?: string }
   | { event: 'plan'; steps: AgentPlanStep[] }
@@ -412,5 +418,13 @@ export type BackendStreamEvent =
   | { event: 'delta_text'; text: string }
   | { event: 'artifact'; artifact: AgentRichArtifact }
   | { event: 'proposal'; actions: WorkflowProposalAction[]; summary?: string }
-  | { event: 'error'; code: string; message: string }
+  | {
+      event: 'error';
+      code: string;
+      message: string;
+      /** Model choices the user can immediately retry with. */
+      candidates?: AgentModelCandidate[];
+      /** Requested task kind for candidate prompts. */
+      task?: string;
+    }
   | { event: 'done'; requestId: string };

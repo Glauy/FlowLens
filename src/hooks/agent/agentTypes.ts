@@ -6,6 +6,7 @@
 import { ComfyWorkflowRaw, WorkflowRecord } from '../../types/workflow';
 import {
   AgentImageAttachment,
+  AgentModelCandidate,
   AgentPlanStep,
   AgentRichArtifact,
   BackendAssistStage,
@@ -66,6 +67,8 @@ export interface AgentMessage {
   artifacts?: AgentRichArtifact[];
   proposal?: AgentProposalState;
   error?: string;
+  errorCandidates?: AgentModelCandidate[];
+  errorTask?: string;
   profileName?: string;
   createdAt: number;
 }

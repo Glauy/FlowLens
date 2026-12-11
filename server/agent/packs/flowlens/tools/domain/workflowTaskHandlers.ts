@@ -21,8 +21,17 @@ import { findMatchingAsset } from '../comfyIntentHelpers.ts';
 import { compileWorkflow, findRecipeForModelTask } from '../../knowledge/compiler.ts';
 import { buildWorkflowParamsFromIntent } from '../../knowledge/params.ts';
 import { resolveWorkflowIntent } from '../../knowledge/resolver.ts';
+import type { ComfyModelSummary } from '../../knowledge/types.ts';
 import type { FlowLensPackServices } from '../../packServices.ts';
 import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
+
+function toErrorCandidates(candidates: ComfyModelSummary[]) {
+  return candidates.map(candidate => ({
+    id: candidate.id,
+    name: candidate.displayName,
+    tasks: [...candidate.tasks]
+  }));
+}
 
 export interface ResolvedWorkflowGraphContext {
   targetWfId: string;
@@ -62,7 +71,13 @@ export function handleCreateWorkflow(
   const resolution = resolveWorkflowIntent(normalizedIntent, knowledge);
   if (resolution.status === 'needs_model') {
     return [
-      { event: 'error', code: 'MODEL_REQUIRED', message: resolution.message },
+      {
+        event: 'error',
+        code: 'MODEL_REQUIRED',
+        message: resolution.message,
+        candidates: toErrorCandidates(resolution.candidates),
+        task: resolution.task
+      },
       { event: 'done', requestId: request.requestId }
     ];
   }
@@ -74,7 +89,9 @@ export function handleCreateWorkflow(
           resolution.code === 'UNKNOWN_MODEL'
             ? 'UNSUPPORTED_MODEL'
             : resolution.code,
-        message: resolution.message
+        message: resolution.message,
+        candidates: toErrorCandidates(resolution.candidates),
+        task: resolution.task
       },
       { event: 'done', requestId: request.requestId }
     ];
@@ -378,7 +395,13 @@ export function handleModifyWorkflow(
     const resolution = resolveWorkflowIntent(intent, knowledge);
     if (resolution.status === 'needs_model') {
       return [
-        { event: 'error', code: 'MODEL_REQUIRED', message: resolution.message },
+        {
+          event: 'error',
+          code: 'MODEL_REQUIRED',
+          message: resolution.message,
+          candidates: toErrorCandidates(resolution.candidates),
+          task: resolution.task
+        },
         { event: 'done', requestId: request.requestId }
       ];
     }
@@ -390,7 +413,9 @@ export function handleModifyWorkflow(
             resolution.code === 'UNKNOWN_MODEL'
               ? 'UNSUPPORTED_MODEL'
               : resolution.code,
-          message: resolution.message
+          message: resolution.message,
+          candidates: toErrorCandidates(resolution.candidates),
+          task: resolution.task
         },
         { event: 'done', requestId: request.requestId }
       ];

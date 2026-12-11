@@ -31,6 +31,7 @@ import {
   getRegistryOverrideStoreLabel
 } from '../../packs/flowlens/registry/overrideStore.ts';
 import { createFlowLensRegistryOverrideFileStore } from './registryOverrideFileStore.ts';
+import { getDefaultComfyKnowledge } from './knowledgeLoader.ts';
 import { listSkills, resetSkill, updateSkill } from '../../packs/flowlens/registry/skillRegistry.ts';
 import { resolveAgentRuntime } from './runtimeRegistry.ts';
 import { listRegisteredToolsPublicMeta } from '../../packs/flowlens/tools/domainTools.ts';
@@ -66,6 +67,39 @@ export function createAgentRouter(): express.Router {
       skills: listSkills(),
       tools: listRegisteredToolsPublicMeta()
     });
+  });
+
+  // Read-only ComfyUI knowledge catalog (models, tasks, recipes and versions).
+  router.get('/knowledge', (_req, res) => {
+    try {
+      const catalog = getDefaultComfyKnowledge();
+      res.json({
+        schemaVersion: catalog.schemaVersion,
+        knowledgeVersion: catalog.knowledgeVersion,
+        tasks: catalog.tasks,
+        models: catalog.models.map(model => ({
+          id: model.id,
+          family: model.family,
+          displayName: model.displayName,
+          aliases: model.aliases,
+          tasks: model.tasks,
+          requirements: model.requirements,
+          provenance: model.provenance
+        })),
+        recipes: catalog.recipes.map(recipe => ({
+          id: recipe.id,
+          modelId: recipe.modelId,
+          task: recipe.task,
+          displayName: recipe.displayName,
+          nodeCount: recipe.nodes.length,
+          linkCount: recipe.links.length
+        }))
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '读取 ComfyUI 知识库失败'
+      });
+    }
   });
 
   const canMutateRegistry = (): boolean =>

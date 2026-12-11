@@ -33,6 +33,24 @@ import {
   WorkflowDiffCard
 } from '../ArtifactCards';
 import { CopilotPresetItem } from './copilotImageUtils';
+import type { AgentModelCandidate } from '../../../lib/backend';
+
+const RETRY_TASK_LABELS: Record<string, string> = {
+  t2i: '文生图',
+  i2i: '图生图',
+  inpaint: '局部重绘',
+  video: '图生视频',
+  tts: '语音克隆'
+};
+
+function buildModelCandidatePrompt(
+  candidate: AgentModelCandidate,
+  requestedTask?: string
+): string {
+  const task = requestedTask || candidate.tasks[0];
+  const label = RETRY_TASK_LABELS[task] || '新';
+  return `创建一个 ${candidate.name} ${label}工作流`;
+}
 
 interface CopilotMessageFeedProps {
   messages: AgentMessage[];
@@ -279,6 +297,28 @@ export const CopilotMessageFeed: React.FC<CopilotMessageFeedProps> = ({
                 <div className="flex items-start gap-2 px-3 py-2 rounded-md bg-status-danger-soft border border-status-danger-border text-xs text-status-danger-text">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>{msg.error}</span>
+                </div>
+              )}
+
+              {msg.errorCandidates && msg.errorCandidates.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {msg.errorCandidates.map(candidate => (
+                    <button
+                      key={candidate.id}
+                      type="button"
+                      onClick={() =>
+                        onSendMessage(
+                          buildModelCandidatePrompt(candidate, msg.errorTask),
+                          'product_command'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-primary-border text-[11px] font-medium text-text-strong transition-colors cursor-pointer"
+                      title={`使用 ${candidate.name} 重试`}
+                    >
+                      {candidate.name}
+                      <ArrowUpRight className="w-3 h-3 text-text-subtle" />
+                    </button>
+                  ))}
                 </div>
               )}
 
