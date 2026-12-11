@@ -35,6 +35,28 @@ function normalizeSeed(raw: ComfyWorkflowRaw): ComfyWorkflowRaw {
   return clone;
 }
 
+function assertLinkTopology(raw: ComfyWorkflowRaw): void {
+  const nodesById = new Map(raw.nodes.map(node => [Number(node.id), node]));
+  for (const [linkId, fromId, fromSlot, toId, toSlot, dataType] of raw.links) {
+    const origin = nodesById.get(Number(fromId));
+    const target = nodesById.get(Number(toId));
+    assert.ok(origin, `link ${linkId} has missing origin ${fromId}`);
+    assert.ok(target, `link ${linkId} has missing target ${toId}`);
+
+    const output = origin.outputs?.[fromSlot];
+    const input = target.inputs?.[toSlot];
+    assert.ok(output, `link ${linkId} references missing output ${fromId}:${fromSlot}`);
+    assert.ok(input, `link ${linkId} references missing input ${toId}:${toSlot}`);
+    assert.equal(input.link, linkId, `input ${toId}:${toSlot} does not point back to link ${linkId}`);
+    assert.ok(
+      output.links?.includes(linkId),
+      `output ${fromId}:${fromSlot} does not list link ${linkId}`
+    );
+    assert.equal(output.type, dataType, `link ${linkId} source type mismatch`);
+    assert.equal(input.type, dataType, `link ${linkId} target type mismatch`);
+  }
+}
+
 for (const model of catalog.models) {
   for (const task of model.tasks) {
     test(`recipe compiler matches baseline: ${model.id} / ${task}`, () => {
@@ -53,6 +75,7 @@ for (const model of catalog.models) {
       assert.ok(fs.existsSync(file), `Missing baseline fixture: ${file}`);
       const expected = JSON.parse(fs.readFileSync(file, 'utf8')) as ComfyWorkflowRaw;
       assert.deepEqual(normalizeSeed(compiled.raw), expected);
+      assertLinkTopology(compiled.raw);
       assert.equal(compiled.modelId, model.id);
       assert.equal(compiled.recipeId, recipe.id);
     });
@@ -80,10 +103,20 @@ test('recipe compiler applies LoRA and upscale modifiers', () => {
   assert.ok(types.includes('LoraLoaderModelOnly'));
   assert.ok(types.includes('UpscaleModelLoader'));
   assert.ok(types.includes('ImageUpscaleWithModel'));
+  assertLinkTopology(compiled.raw);
 
   const sampler = compiled.raw.nodes.find(node => node.type === 'KSampler');
   assert.ok(sampler);
   assert.equal(sampler.widgets_values?.[2], 8);
+
+  const modelInputSlot = sampler.inputs?.findIndex(slot => slot.name === 'model');
+  assert.equal(modelInputSlot, 0);
+  const modelInput = sampler.inputs?.[0];
+  assert.ok(modelInput && modelInput.link !== null);
+  const modelLink = compiled.raw.links.find(link => link[0] === modelInput.link);
+  assert.ok(modelLink);
+  assert.equal(modelLink[3], sampler.id);
+  assert.equal(modelLink[4], modelInputSlot);
 
   const save = compiled.raw.nodes.find(node => node.type === 'SaveImage');
   assert.ok(save);
@@ -93,6 +126,43 @@ test('recipe compiler applies LoRA and upscale modifiers', () => {
   assert.ok(saveLink);
   const saveSource = compiled.raw.nodes.find(node => node.id === saveLink[1]);
   assert.equal(saveSource?.type, 'ImageUpscaleWithModel');
+});
+
+test('recipe compiler does not advertise skipped modifiers for TTS and video', () => {
+  const tts = catalog.modelById.get('index-tts');
+  assert.ok(tts);
+  const ttsCompiled = compileWorkflow(
+    findRecipeForModelTask(catalog, tts.id, 'tts'),
+    tts,
+    {
+      positivePrompt: 'speech',
+      negativePrompt: '',
+      includeLora: true,
+      includeUpscale: true
+    },
+    catalog.knowledgeVersion
+  );
+  const ttsTypes = ttsCompiled.raw.nodes.map(node => node.type);
+  assert.equal(ttsTypes.includes('LoraLoaderModelOnly'), false);
+  assert.equal(ttsTypes.includes('ImageUpscaleWithModel'), false);
+  assert.doesNotMatch(ttsCompiled.workflowName, /LoRA|超分/);
+  assert.doesNotMatch(ttsCompiled.noteMarkdown, /4x-UltraSharp/);
+
+  const video = catalog.modelById.get('wan-2-1');
+  assert.ok(video);
+  const videoCompiled = compileWorkflow(
+    findRecipeForModelTask(catalog, video.id, 'video'),
+    video,
+    {
+      positivePrompt: 'motion',
+      negativePrompt: '',
+      includeUpscale: true
+    },
+    catalog.knowledgeVersion
+  );
+  const videoTypes = videoCompiled.raw.nodes.map(node => node.type);
+  assert.equal(videoTypes.includes('ImageUpscaleWithModel'), false);
+  assert.doesNotMatch(videoCompiled.workflowName, /超分/);
 });
 
 test('recipe compiler rejects a recipe/model mismatch', () => {

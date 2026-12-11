@@ -43,9 +43,27 @@ export function createComfyKnowledgeCatalog(
   const taskIds = input.tasks.map(task => task.id);
   assertUnique(taskIds, 'task id');
   const taskById = new Map(input.tasks.map(task => [task.id, task]));
+  const taskAliasOwners = new Map<string, string>();
+  for (const task of input.tasks) {
+    for (const alias of task.aliases) {
+      const key = normalizeAlias(alias);
+      if (!key) {
+        throw new Error(`Task ${task.id} contains an empty alias`);
+      }
+      const owner = taskAliasOwners.get(key);
+      if (owner && owner !== task.id) {
+        throw new Error(`Task alias "${alias}" is shared by ${owner} and ${task.id}`);
+      }
+      taskAliasOwners.set(key, task.id);
+    }
+  }
 
   const modelIds = input.models.map(model => model.id);
   assertUnique(modelIds, 'model id');
+  assertUnique(
+    input.models.map(model => normalizeAlias(model.displayName)),
+    'model display name'
+  );
 
   const modelByAlias = new Map<string, ComfyModelProfile>();
   const aliasOwners = new Map<string, string>();
@@ -73,6 +91,16 @@ export function createComfyKnowledgeCatalog(
   }
 
   const modelById = new Map(input.models.map(model => [model.id, model]));
+  for (const model of input.models) {
+    for (const identifier of [model.id, model.displayName]) {
+      const owner = aliasOwners.get(normalizeAlias(identifier));
+      if (owner && owner !== model.id) {
+        throw new Error(
+          `Model identifier "${identifier}" of ${model.id} is already an alias of ${owner}`
+        );
+      }
+    }
+  }
   const recipeIds = input.recipes.map(recipe => recipe.id);
   assertUnique(recipeIds, 'recipe id');
   const recipeById = new Map<string, ComfyWorkflowRecipe>();
@@ -122,6 +150,16 @@ export function createComfyKnowledgeCatalog(
     }
     recipeById.set(recipe.id, recipe);
     recipeByModelTask.set(key, recipe);
+  }
+
+  for (const model of input.models) {
+    for (const task of model.tasks) {
+      if (!recipeByModelTask.has(`${model.id}:${task}`)) {
+        throw new Error(
+          `Model ${model.id} declares task ${task} but has no workflow recipe`
+        );
+      }
+    }
   }
 
   return {

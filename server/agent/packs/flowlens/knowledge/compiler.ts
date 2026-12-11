@@ -63,6 +63,20 @@ const TASK_TAG_NAMES: Record<ComfyWorkflowRecipe['task'], string> = {
   tts: '语音合成 (TTS)'
 };
 
+function shouldApplyLora(
+  task: ComfyWorkflowRecipe['task'],
+  params: CompileWorkflowParams
+): boolean {
+  return Boolean(params.includeLora) && task !== 'tts';
+}
+
+function shouldApplyUpscale(
+  task: ComfyWorkflowRecipe['task'],
+  params: CompileWorkflowParams
+): boolean {
+  return Boolean(params.includeUpscale) && task !== 'video' && task !== 'tts';
+}
+
 function getPath(source: unknown, path: string): unknown {
   let current: unknown = source;
   for (const part of path.split('.')) {
@@ -189,8 +203,10 @@ function applyLora(workflow: ComfyWorkflowRaw): void {
   const ksampler = workflow.nodes.find(node => node.type === 'KSampler');
   if (!ksampler) return;
 
-  const modelInput = (ksampler.inputs ?? []).find(slot => slot.name === 'model');
-  if (!modelInput || modelInput.link === null) return;
+  const modelSlot = (ksampler.inputs ?? []).findIndex(slot => slot.name === 'model');
+  if (modelSlot < 0) return;
+  const modelInput = ksampler.inputs![modelSlot];
+  if (modelInput.link === null) return;
   const modelLink = workflow.links.find(link => link[0] === modelInput.link);
   if (!modelLink) return;
 
@@ -213,14 +229,14 @@ function applyLora(workflow: ComfyWorkflowRaw): void {
   };
   workflow.nodes.push(lora);
 
-  // Rewire the existing link's target to the LoRA input.
+  // Rewire the existing model link's target to the LoRA input.
   modelLink[3] = lora.id;
   modelLink[4] = 0;
   lora.inputs![0].link = modelLink[0];
 
   // Add LoRA -> KSampler.model.
   const newLinkId = Math.max(0, ...workflow.links.map(link => link[0])) + 1;
-  workflow.links.push([newLinkId, lora.id, 0, ksampler.id, 1, 'MODEL']);
+  workflow.links.push([newLinkId, lora.id, 0, ksampler.id, modelSlot, 'MODEL']);
   lora.outputs![0].links!.push(newLinkId);
   modelInput.link = newLinkId;
 
@@ -315,14 +331,13 @@ function buildNote(
   params: CompileWorkflowParams
 ): string {
   const groupTitles = (raw.groups || []).map(group => group.title).join(' → ');
+  const loraApplied = shouldApplyLora(recipe.task, params);
+  const upscaleApplied = shouldApplyUpscale(recipe.task, params);
   const sampling = model.sampling
-    ? `${params.includeLora ? 8 : model.sampling.steps} 步 · CFG ${model.sampling.cfg} · ${model.sampling.sampler}/${model.sampling.scheduler}`
+    ? `${loraApplied ? 8 : model.sampling.steps} 步 · CFG ${model.sampling.cfg} · ${model.sampling.sampler}/${model.sampling.scheduler}`
     : '非扩散采样任务';
   const modelFiles = model.requirements.modelFiles?.join('、') || '未声明';
-  const upscaleNote =
-    params.includeUpscale && recipe.task !== 'video' && recipe.task !== 'tts'
-      ? ' + 4x-UltraSharp 超分精修'
-      : '';
+  const upscaleNote = upscaleApplied ? ' + 4x-UltraSharp 超分精修' : '';
   return [
     `## ${recipe.displayName} 结构说明`,
     '',
@@ -397,26 +412,29 @@ export function compileWorkflow(
     version: 0.4
   };
 
-  if (params.includeLora && recipe.task !== 'tts') {
+  if (shouldApplyLora(recipe.task, params)) {
     applyLora(raw);
   }
-  if (params.includeUpscale && recipe.task !== 'video' && recipe.task !== 'tts') {
+  if (shouldApplyUpscale(recipe.task, params)) {
     applyUpscale(raw);
   }
 
-  const workflowName = `${model.family} ${TASK_WORKFLOW_NAMES[recipe.task]}${
-    params.includeLora
-      ? ` (LoRA${params.includeUpscale && recipe.task !== 'video' ? '+超分放大' : ''})`
-      : params.includeUpscale && recipe.task !== 'video'
-        ? ' (超分放大)'
-        : ''
-  }`;
+  const loraApplied = shouldApplyLora(recipe.task, params);
+  const upscaleApplied = shouldApplyUpscale(recipe.task, params);
+  const modifierSuffix = loraApplied
+    ? upscaleApplied
+      ? ' (LoRA+超分放大)'
+      : ' (LoRA)'
+    : upscaleApplied
+      ? ' (超分放大)'
+      : '';
+  const workflowName = `${model.family} ${TASK_WORKFLOW_NAMES[recipe.task]}${modifierSuffix}`;
   const tags: { category: string; name: string }[] = [
     { category: 'model', name: model.family },
     { category: 'task', name: TASK_TAG_NAMES[recipe.task] },
     { category: 'type', name: '完整工作流' }
   ];
-  if (params.includeLora && recipe.task !== 'tts') {
+  if (loraApplied) {
     tags.push({ category: 'technique', name: 'LoRA' });
   }
 

@@ -13,7 +13,7 @@ const catalog = loadComfyKnowledge();
 
 test('Comfy knowledge catalog loads and validates the builtin data', () => {
   assert.equal(catalog.schemaVersion, 1);
-  assert.equal(catalog.knowledgeVersion, '2026.12.12.2');
+  assert.equal(catalog.knowledgeVersion, '2026.12.12.3');
   assert.equal(catalog.models.length, 6);
   assert.deepEqual(
     catalog.tasks.map(task => task.id),
@@ -98,5 +98,39 @@ test('Comfy knowledge catalog rejects models referencing unknown tasks', () => {
         recipes: [...catalog.recipes]
       }),
     /unknown task/
+  );
+});
+
+test('Comfy knowledge catalog rejects task aliases shared across tasks', () => {
+  const tasks = catalog.tasks.map(task =>
+    task.id === 'i2i'
+      ? { ...task, aliases: [...task.aliases, '文生图'] }
+      : task
+  );
+
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 1,
+        knowledgeVersion: 'test',
+        tasks,
+        models: [...catalog.models],
+        recipes: [...catalog.recipes]
+      }),
+    /Task alias .* is shared/
+  );
+});
+
+test('Comfy knowledge catalog rejects a model task without a recipe', () => {
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 1,
+        knowledgeVersion: 'test',
+        tasks: [...catalog.tasks],
+        models: [...catalog.models],
+        recipes: catalog.recipes.filter(recipe => recipe.id !== 'z-image-turbo.t2i')
+      }),
+    /declares task t2i but has no workflow recipe/
   );
 });
