@@ -251,6 +251,11 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
                   <div>{error}</div>
+                  {catalog && (
+                    <div className="mt-1 text-[11px] opacity-80">
+                      当前展示的是上一次成功读取的能力目录。
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => void load()}
@@ -262,7 +267,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
               </div>
             )}
 
-            {!loading && !error && catalog && activeTab === 'models' && (
+            {catalog && activeTab === 'models' && (
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                 {filteredModels.map(model => (
                   <ModelCard key={model.id} model={model} taskLabel={taskLabel} />
@@ -275,7 +280,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
               </div>
             )}
 
-            {!loading && !error && catalog && activeTab === 'recipes' && (
+            {catalog && activeTab === 'recipes' && (
               <div className="space-y-2">
                 <div className="grid grid-cols-[1fr_160px_110px_90px] gap-3 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wide text-text-subtle">
                   <span>配方</span>

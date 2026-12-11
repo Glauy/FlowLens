@@ -34,7 +34,7 @@
 | P1 Schema/模型档案 | ✅ 完成 | JSON 目录、zod 校验、Host loader、`knowledge:validate` |
 | P2 Resolver | ✅ 完成 | 判别联合解析、未知模型守卫、创建入口接入 |
 | P3 Recipe/Compiler | ✅ 完成 | 10 份配方、声明式编译器、LoRA/超分后处理、基线等价测试 |
-| P4 Pack/UI 接入 | ✅ 完成 | 创建与空白画布走编译器；`MODEL_REQUIRED` 返回可点击模型候选 |
+| P4 Pack/UI 接入 | ✅ 完成 | 创建与空白画布走编译器；模型/任务候选可点击；未知版本与未知任务拒绝 |
 | P5 知识管理 | 🟡 部分完成 | 只读 `/api/v1/assistant/knowledge` 与「ComfyUI 能力目录」只读 UI 已提供；SQLite 覆盖层/导入导出待做 |
 
 旧 `comfyGraphSynthesizer.ts`、`pipelineSynthesizers.ts`、`graphBuilder.ts` 和代码内 `modelCatalog.ts` 已移除，运行时不再依赖模型 `if/else`。
@@ -255,10 +255,20 @@ type WorkflowResolution =
       message: string;
     }
   | {
+      status: 'needs_task';
+      requestedModel?: ModelSummary;
+      candidates: TaskSummary[];
+      message: string;
+    }
+  | {
       status: 'unsupported';
-      code: 'UNKNOWN_MODEL' | 'UNSUPPORTED_TASK' | 'AMBIGUOUS_MODEL';
+      code:
+        | 'UNKNOWN_MODEL'
+        | 'UNSUPPORTED_MODEL_VERSION'
+        | 'UNSUPPORTED_TASK'
+        | 'AMBIGUOUS_MODEL';
       requestedModel?: string;
-      task: TaskKind;
+      task?: TaskKind;
       message: string;
       candidates: ModelSummary[];
     };
@@ -266,17 +276,29 @@ type WorkflowResolution =
 
 ### 解析规则
 
-1. 先从任务词表识别 `TaskKind`。
-2. 再从模型档案的 `aliases` 做最长匹配。
-3. 命中模型：
+1. 先从任务词表识别 `TaskKind`；未提到任务时返回 `needs_task`，除非产品显式配置 `defaultTaskId`。
+2. 再从模型档案的标识（`id` / `displayName` / `aliases`）做最长匹配。
+3. 模型家族命中但版本不在档案中（如 `Wan 2.2`、`Flux.2`）→ `UNSUPPORTED_MODEL_VERSION`，不得回退到旧版本。
+4. 命中模型：
    - 模型不存在 → `UNKNOWN_MODEL`
    - 模型存在但任务不在 `tasks` → `UNSUPPORTED_TASK`
    - 匹配多个模型 → `AMBIGUOUS_MODEL`
    - 全部通过 → `ready`
-4. 未命中模型：
+5. 未命中模型：
    - **推荐**：返回 `needs_model`，由 UI 让用户选择
    - **不允许**：静默默认 Flux
-5. 所有 `unsupported` / `needs_model` 都不得产生 `proposal` / `artifact` / 数据库写入。
+6. 所有 `unsupported` / `needs_model` / `needs_task` 都不得产生 `proposal` / `artifact` / 数据库写入。
+
+### 默认任务策略
+
+推荐配置：
+
+```ts
+creation.defaultTaskId: null
+```
+
+含义：创建新工作流必须明确任务或由 UI 选择，不静默套用 `t2i`。  
+如果产品确实需要默认任务，必须显式配置 `defaultTaskId`，且仅在该模型支持该任务时生效。
 
 ### 默认模型策略
 
@@ -371,7 +393,7 @@ Host 启动加载知识库时必须再次校验：
 | :--- | :--- | :--- | :--- |
 | P0 基线冻结 | 先固定当前正确行为，避免重构期间继续漂移 | 全模型/任务组合测试、false-positive 测试、当前构图快照 | 测试覆盖所有现有模型与任务；未知模型不会创建 |
 | P1 Schema 与模型档案 | 把模型能力从代码迁到数据 | `types.ts`、`schema.ts`、`models/*.json`、`knowledge:validate` | 6 个模型档案通过校验；别名/任务与当前行为一致 |
-| P2 Resolver 替换 | 用判别联合替换 `WorkflowSynthesisSpec` | `resolver.ts`、`errors.ts`、能力目录 API | `ready/needs_model/unsupported` 全部有测试；未命中不默认 Flux |
+| P2 Resolver 替换 | 用判别联合替换 `WorkflowSynthesisSpec` | `resolver.ts`、`errors.ts`、能力目录 API | `ready/needs_model/needs_task/unsupported` 全部有测试；未命中不默认 Flux 或 t2i |
 | P3 Recipe 与 Compiler | 用声明式配方替换 `pipelineSynthesizers.ts` 的 if/else | `recipes/*.json`、`compiler.ts`、`validator.ts` | 每个配方生成图与旧输出等价；无模型 if/else |
 | P4 接入 Pack 与 UI | 创建工具与驾驶舱使用新知识库 | `handleCreateWorkflow` 接入、模型选择器、错误建议、Trace 元数据 | 用户可选择模型；不支持时展示能力表；不产生写入 |
 | P5 知识管理 | 支持后续扩展与覆盖 | 知识版本、导入/导出、可选 SQLite 覆盖层 | 新增模型只改数据与测试，不改 Core/Host 逻辑 |
@@ -492,6 +514,8 @@ Host 加载 JSON 后注入，Pack 不读文件。
 | Recipe 与 ComfyUI 版本不兼容 | requirements 记录节点/模型；本地 `/object_info` 核验 |
 | 别名冲突 | 全局唯一校验 |
 | 中文模型名识别不全 | UI 模型选择器；未识别时 `needs_model`，不默认 Flux |
+| 旧版本模型被误当新版本 | 版本声明守卫；`Wan 2.2` / `Flux.2` 等返回 `UNSUPPORTED_MODEL_VERSION` |
+| 未提到任务时生成错误任务 | `needs_task` + 可点击任务候选；不静默套用 `t2i` |
 | LLM 乱生成节点 | 只允许选择 model/recipe，拓扑由 Compiler 决定 |
 | 重构导致已有模型退化 | P0 基线快照 + P3 golden diff |
 | 知识库变成第二套代码 | 数据只描述能力与节点，不写条件逻辑 |

@@ -2,7 +2,7 @@
   "id": "sdxl",
   "family": "SDXL",
   "displayName": "SDXL",
-  "aliases": ["SDXL", "Stable Diffusion XL"],
+  "aliases": ["SDXL", "SDXL 1.0", "SDXL Base", "SDXL Base 1.0", "Stable Diffusion XL", "Stable Diffusion XL 1.0"],
   "tasks": ["t2i", "i2i", "inpaint"],
   "loaders": {
     "mode": "checkpoint",

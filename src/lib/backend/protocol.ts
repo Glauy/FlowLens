@@ -405,6 +405,11 @@ export interface AgentModelCandidate {
   tasks: string[];
 }
 
+export interface AgentTaskCandidate {
+  id: string;
+  label: string;
+}
+
 export type BackendStreamEvent =
   | { event: 'stage'; stage: BackendAssistStage; message?: string }
   | { event: 'plan'; steps: AgentPlanStep[] }
@@ -424,7 +429,11 @@ export type BackendStreamEvent =
       message: string;
       /** Model choices the user can immediately retry with. */
       candidates?: AgentModelCandidate[];
+      /** Task choices the user can immediately retry with. */
+      taskCandidates?: AgentTaskCandidate[];
       /** Requested task kind for candidate prompts. */
       task?: string;
+      /** Known model name to combine with a task choice. */
+      modelName?: string;
     }
   | { event: 'done'; requestId: string };

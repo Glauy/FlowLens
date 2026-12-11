@@ -21,7 +21,11 @@ import { findMatchingAsset } from '../comfyIntentHelpers.ts';
 import { compileWorkflow, findRecipeForModelTask } from '../../knowledge/compiler.ts';
 import { buildWorkflowParamsFromIntent } from '../../knowledge/params.ts';
 import { resolveWorkflowIntent } from '../../knowledge/resolver.ts';
-import type { ComfyModelSummary } from '../../knowledge/types.ts';
+import type {
+  ComfyModelSummary,
+  ComfyTaskSummary,
+  WorkflowResolution
+} from '../../knowledge/types.ts';
 import type { FlowLensPackServices } from '../../packServices.ts';
 import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
 
@@ -31,6 +35,58 @@ function toErrorCandidates(candidates: ComfyModelSummary[]) {
     name: candidate.displayName,
     tasks: [...candidate.tasks]
   }));
+}
+
+function toErrorTaskCandidates(candidates: ComfyTaskSummary[]) {
+  return candidates.map(candidate => ({
+    id: candidate.id,
+    label: candidate.label
+  }));
+}
+
+function toResolutionErrorEvents(
+  resolution: Exclude<WorkflowResolution, { status: 'ready' }>,
+  requestId: string
+): BackendStreamEvent[] {
+  if (resolution.status === 'needs_task') {
+    return [
+      {
+        event: 'error',
+        code: 'TASK_REQUIRED',
+        message: resolution.message,
+        taskCandidates: toErrorTaskCandidates(resolution.candidates),
+        modelName: resolution.requestedModel?.displayName
+      },
+      { event: 'done', requestId }
+    ];
+  }
+
+  if (resolution.status === 'needs_model') {
+    return [
+      {
+        event: 'error',
+        code: 'MODEL_REQUIRED',
+        message: resolution.message,
+        candidates: toErrorCandidates(resolution.candidates),
+        task: resolution.task
+      },
+      { event: 'done', requestId }
+    ];
+  }
+
+  return [
+    {
+      event: 'error',
+      code:
+        resolution.code === 'UNKNOWN_MODEL'
+          ? 'UNSUPPORTED_MODEL'
+          : resolution.code,
+      message: resolution.message,
+      candidates: toErrorCandidates(resolution.candidates),
+      task: resolution.task
+    },
+    { event: 'done', requestId }
+  ];
 }
 
 export interface ResolvedWorkflowGraphContext {
@@ -50,9 +106,11 @@ export function handleCreateWorkflow(
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog;
   const events: BackendStreamEvent[] = [];
-  const rawIntent = intent || '创建 Flux.1 Dev 文生图工作流';
+  const rawIntent = intent.trim();
   const normalizedIntent =
-    isCompound && !/(重绘|图生图|视频|i2i|inpaint|video|语音|tts)/.test(rawIntent.toLowerCase())
+    rawIntent &&
+    isCompound &&
+    !/(重绘|图生图|视频|i2i|inpaint|video|语音|tts)/.test(rawIntent.toLowerCase())
       ? `${rawIntent} 图生图参考`
       : rawIntent;
 
@@ -69,39 +127,15 @@ export function handleCreateWorkflow(
   }
 
   const resolution = resolveWorkflowIntent(normalizedIntent, knowledge);
-  if (resolution.status === 'needs_model') {
-    return [
-      {
-        event: 'error',
-        code: 'MODEL_REQUIRED',
-        message: resolution.message,
-        candidates: toErrorCandidates(resolution.candidates),
-        task: resolution.task
-      },
-      { event: 'done', requestId: request.requestId }
-    ];
-  }
-  if (resolution.status === 'unsupported') {
-    return [
-      {
-        event: 'error',
-        code:
-          resolution.code === 'UNKNOWN_MODEL'
-            ? 'UNSUPPORTED_MODEL'
-            : resolution.code,
-        message: resolution.message,
-        candidates: toErrorCandidates(resolution.candidates),
-        task: resolution.task
-      },
-      { event: 'done', requestId: request.requestId }
-    ];
+  if (resolution.status !== 'ready') {
+    return toResolutionErrorEvents(resolution, request.requestId);
   }
 
   const params = buildWorkflowParamsFromIntent(normalizedIntent, resolution.task);
-  const recipe = findRecipeForModelTask(knowledge, resolution.model.id, resolution.task);
 
   let compiled: ReturnType<typeof compileWorkflow>;
   try {
+    const recipe = findRecipeForModelTask(knowledge, resolution.model.id, resolution.task);
     compiled = compileWorkflow(
       recipe,
       resolution.model,
@@ -393,40 +427,30 @@ export function handleModifyWorkflow(
     }
 
     const resolution = resolveWorkflowIntent(intent, knowledge);
-    if (resolution.status === 'needs_model') {
-      return [
-        {
-          event: 'error',
-          code: 'MODEL_REQUIRED',
-          message: resolution.message,
-          candidates: toErrorCandidates(resolution.candidates),
-          task: resolution.task
-        },
-        { event: 'done', requestId: request.requestId }
-      ];
-    }
-    if (resolution.status === 'unsupported') {
-      return [
-        {
-          event: 'error',
-          code:
-            resolution.code === 'UNKNOWN_MODEL'
-              ? 'UNSUPPORTED_MODEL'
-              : resolution.code,
-          message: resolution.message,
-          candidates: toErrorCandidates(resolution.candidates),
-          task: resolution.task
-        },
-        { event: 'done', requestId: request.requestId }
-      ];
+    if (resolution.status !== 'ready') {
+      return toResolutionErrorEvents(resolution, request.requestId);
     }
 
-    const compiled = compileWorkflow(
-      findRecipeForModelTask(knowledge, resolution.model.id, resolution.task),
-      resolution.model,
-      buildWorkflowParamsFromIntent(intent, resolution.task),
-      knowledge.knowledgeVersion
-    );
+    let compiled: ReturnType<typeof compileWorkflow>;
+    try {
+      compiled = compileWorkflow(
+        findRecipeForModelTask(knowledge, resolution.model.id, resolution.task),
+        resolution.model,
+        buildWorkflowParamsFromIntent(intent, resolution.task),
+        knowledge.knowledgeVersion
+      );
+    } catch (error) {
+      return [
+        {
+          event: 'error',
+          code: 'WORKFLOW_COMPILE_ERROR',
+          message: `ComfyUI 配方编译失败，因此没有创建任何内容：${
+            error instanceof Error ? error.message : String(error)
+          }`
+        },
+        { event: 'done', requestId: request.requestId }
+      ];
+    }
     const chainSummary = compiled.raw.nodes
       .map(node => `#${node.id} ${node.title || node.type}`)
       .join(' → ');

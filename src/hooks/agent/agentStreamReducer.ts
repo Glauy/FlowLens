@@ -116,7 +116,9 @@ export function applyAgentStreamEventToMessage(
         ...msg,
         error: ev.message,
         errorCandidates: ev.candidates,
-        errorTask: ev.task
+        errorTaskCandidates: ev.taskCandidates,
+        errorTask: ev.task,
+        errorModelName: ev.modelName
       };
     case 'done':
       return { ...msg, stage: 'completed', stageMessage: undefined };

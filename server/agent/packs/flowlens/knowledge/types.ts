@@ -52,6 +52,11 @@ export interface ComfyModelSummary {
   tasks: readonly ComfyKnowledgeTaskKind[];
 }
 
+export interface ComfyTaskSummary {
+  id: ComfyKnowledgeTaskKind;
+  label: string;
+}
+
 export type WorkflowResolution =
   | {
       status: 'ready';
@@ -65,9 +70,19 @@ export type WorkflowResolution =
       message: string;
     }
   | {
+      status: 'needs_task';
+      requestedModel?: ComfyModelSummary;
+      candidates: ComfyTaskSummary[];
+      message: string;
+    }
+  | {
       status: 'unsupported';
-      code: 'UNKNOWN_MODEL' | 'UNSUPPORTED_TASK' | 'AMBIGUOUS_MODEL';
-      task: ComfyKnowledgeTaskKind;
+      code:
+        | 'UNKNOWN_MODEL'
+        | 'UNSUPPORTED_MODEL_VERSION'
+        | 'UNSUPPORTED_TASK'
+        | 'AMBIGUOUS_MODEL';
+      task?: ComfyKnowledgeTaskKind;
       requestedModel?: string;
       candidates: ComfyModelSummary[];
       message: string;

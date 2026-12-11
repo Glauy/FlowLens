@@ -406,6 +406,45 @@ test('generic create intent requires an explicit model', () => {
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
+test('create handler requires an explicit task when the intent omits one', () => {
+  const intent = '创建一个 Z-Image 工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_task_required',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false,
+    { knowledge: knowledgeCatalog }
+  );
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'TASK_REQUIRED');
+  assert.equal(error.modelName, 'Z-Image Turbo');
+  assert.deepEqual(error.taskCandidates?.map(task => task.id), ['t2i']);
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('create handler rejects unsupported model versions', () => {
+  const intent = '创建一个 Wan 2.2 图生视频工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_bad_version',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false,
+    { knowledge: knowledgeCatalog }
+  );
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'UNSUPPORTED_MODEL_VERSION');
+  assert.match(error.message, /Wan 2\.2/);
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
 test('create handler uses the catalog for a ready model and task', () => {
   const intent = '创建一个 Z-Image 文生图工作流';
   const events = handleCreateWorkflow(

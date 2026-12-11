@@ -52,6 +52,12 @@ function buildModelCandidatePrompt(
   return `创建一个 ${candidate.name} ${label}工作流`;
 }
 
+function buildTaskCandidatePrompt(label: string, modelName?: string): string {
+  return modelName
+    ? `创建一个 ${modelName} ${label}工作流`
+    : `创建一个 ${label}工作流`;
+}
+
 interface CopilotMessageFeedProps {
   messages: AgentMessage[];
   presets: CopilotPresetItem[];
@@ -316,6 +322,28 @@ export const CopilotMessageFeed: React.FC<CopilotMessageFeedProps> = ({
                       title={`使用 ${candidate.name} 重试`}
                     >
                       {candidate.name}
+                      <ArrowUpRight className="w-3 h-3 text-text-subtle" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {msg.errorTaskCandidates && msg.errorTaskCandidates.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {msg.errorTaskCandidates.map(candidate => (
+                    <button
+                      key={candidate.id}
+                      type="button"
+                      onClick={() =>
+                        onSendMessage(
+                          buildTaskCandidatePrompt(candidate.label, msg.errorModelName),
+                          'product_command'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-primary-border text-[11px] font-medium text-text-strong transition-colors cursor-pointer"
+                      title={`选择任务：${candidate.label}`}
+                    >
+                      {candidate.label}
                       <ArrowUpRight className="w-3 h-3 text-text-subtle" />
                     </button>
                   ))}

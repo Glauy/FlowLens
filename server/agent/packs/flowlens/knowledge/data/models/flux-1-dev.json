@@ -2,7 +2,7 @@
   "id": "flux-1-dev",
   "family": "Flux.1 Dev",
   "displayName": "Flux.1 Dev",
-  "aliases": ["Flux.1 Dev", "Flux.1", "Flux"],
+  "aliases": ["Flux.1 Dev", "Flux.1", "Flux 1.0", "Flux 1", "Flux"],
   "tasks": ["t2i", "i2i", "inpaint"],
   "loaders": {
     "mode": "split",

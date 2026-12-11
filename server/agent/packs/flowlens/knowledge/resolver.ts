@@ -6,13 +6,18 @@
  * ComfyUI knowledge catalog. No synthesis or graph knowledge here.
  */
 
-import { extractUnknownModelMention } from './intentGuard.ts';
+import {
+  extractUnknownModelMention,
+  extractUnsupportedModelVersionMention
+} from './intentGuard.ts';
 import { listModelsForTask } from './registry.ts';
 import type {
   ComfyKnowledgeCatalog,
   ComfyKnowledgeTaskKind,
   ComfyModelProfile,
   ComfyModelSummary,
+  ComfyTaskDefinition,
+  ComfyTaskSummary,
   WorkflowResolution
 } from './types.ts';
 
@@ -22,11 +27,22 @@ export interface ResolveWorkflowOptions {
    * selection instead of silently falling back to Flux.
    */
   defaultModelId?: string | null;
+  /**
+   * Explicit product policy for intents that do not mention a task.
+   * Default is null: the resolver asks for a task instead of assuming t2i.
+   */
+  defaultTaskId?: ComfyKnowledgeTaskKind | null;
 }
 
 interface Match<T> {
   value: T;
-  aliasLength: number;
+  matchLength: number;
+}
+
+interface TaskDetection {
+  match?: ComfyKnowledgeTaskKind;
+  ambiguous: boolean;
+  matches: ComfyKnowledgeTaskKind[];
 }
 
 function normalize(value: string): string {
@@ -55,18 +71,30 @@ function matchesAlias(intent: string, alias: string): boolean {
 function detectTask(
   intent: string,
   catalog: ComfyKnowledgeCatalog
-): ComfyKnowledgeTaskKind {
-  let best: Match<ComfyKnowledgeTaskKind> | undefined;
+): TaskDetection {
+  let bestLength = 0;
+  const matched = new Set<ComfyKnowledgeTaskKind>();
+
   for (const task of catalog.tasks) {
-    for (const alias of task.aliases) {
-      if (!matchesAlias(intent, alias)) continue;
-      const length = normalize(alias).length;
-      if (!best || length > best.aliasLength) {
-        best = { value: task.id, aliasLength: length };
+    for (const identifier of [task.id, task.label, ...task.aliases]) {
+      if (!matchesAlias(intent, identifier)) continue;
+      const length = normalize(identifier).length;
+      if (length > bestLength) {
+        bestLength = length;
+        matched.clear();
+        matched.add(task.id);
+      } else if (length === bestLength) {
+        matched.add(task.id);
       }
     }
   }
-  return best?.value ?? 't2i';
+
+  const matches = [...matched];
+  return {
+    match: matches.length === 1 ? matches[0] : undefined,
+    ambiguous: matches.length > 1,
+    matches
+  };
 }
 
 interface ModelDetection {
@@ -82,13 +110,13 @@ function detectModel(
   let ambiguous = false;
 
   for (const model of catalog.models) {
-    for (const alias of model.aliases) {
-      if (!matchesAlias(intent, alias)) continue;
-      const length = normalize(alias).length;
-      if (!best || length > best.aliasLength) {
-        best = { value: model, aliasLength: length };
+    for (const identifier of [model.id, model.displayName, ...model.aliases]) {
+      if (!matchesAlias(intent, identifier)) continue;
+      const length = normalize(identifier).length;
+      if (!best || length > best.matchLength) {
+        best = { value: model, matchLength: length };
         ambiguous = false;
-      } else if (length === best.aliasLength && best.value.id !== model.id) {
+      } else if (length === best.matchLength && best.value.id !== model.id) {
         ambiguous = true;
       }
     }
@@ -104,6 +132,10 @@ function summarize(model: ComfyModelProfile): ComfyModelSummary {
     displayName: model.displayName,
     tasks: model.tasks
   };
+}
+
+function summarizeTask(task: ComfyTaskDefinition): ComfyTaskSummary {
+  return { id: task.id, label: task.label };
 }
 
 function taskLabel(catalog: ComfyKnowledgeCatalog, task: ComfyKnowledgeTaskKind): string {
@@ -126,25 +158,100 @@ function allCapabilities(catalog: ComfyKnowledgeCatalog): string {
     .join('、');
 }
 
+function buildNeedsTask(
+  model: ComfyModelProfile | undefined,
+  tasks: ComfyTaskDefinition[],
+  reason: 'unspecified' | 'ambiguous'
+): WorkflowResolution {
+  const candidates = tasks.map(summarizeTask);
+  const labels = candidates.map(task => task.label).join('/') || '暂无';
+  const target = model ? `「${model.displayName}」` : '';
+  const subject = model ? `要使用${target}执行的受支持任务` : '受支持的任务';
+  const intro =
+    reason === 'ambiguous'
+      ? `当前请求同时匹配了多个任务，无法确定${subject}，因此没有创建任何内容。`
+      : `请指定${subject}，因此没有创建任何内容。`;
+
+  return {
+    status: 'needs_task',
+    requestedModel: model ? summarize(model) : undefined,
+    candidates,
+    message: [
+      intro,
+      '',
+      model
+        ? `该模型支持：${labels}。`
+        : `当前支持：${labels}。`,
+      '',
+      '系统不会自动套用默认任务。'
+    ].join('\n')
+  };
+}
+
+function candidatesForTask(
+  catalog: ComfyKnowledgeCatalog,
+  task: ComfyKnowledgeTaskKind | undefined
+): ComfyModelSummary[] {
+  return (task ? listModelsForTask(catalog, task) : [...catalog.models]).map(summarize);
+}
+
 export function resolveWorkflowIntent(
   intent: string,
   catalog: ComfyKnowledgeCatalog,
   options: ResolveWorkflowOptions = {}
 ): WorkflowResolution {
-  const task = detectTask(intent, catalog);
-  const detection = detectModel(intent, catalog);
-  const taskName = taskLabel(catalog, task);
+  const text = intent.trim();
+  const taskDetection = detectTask(text, catalog);
+  const detection = detectModel(text, catalog);
+  const versionMismatch = extractUnsupportedModelVersionMention(text, catalog);
+
+  if (versionMismatch) {
+    const task = taskDetection.match;
+    const taskName = task ? taskLabel(catalog, task) : '';
+    return {
+      status: 'unsupported',
+      code: 'UNSUPPORTED_MODEL_VERSION',
+      task,
+      requestedModel: versionMismatch.mention,
+      candidates: candidatesForTask(catalog, task),
+      message: [
+        `当前知识库仅支持「${versionMismatch.model.displayName}」，未收录「${versionMismatch.mention}」，因此没有创建任何内容。`,
+        '',
+        `已支持：${allCapabilities(catalog)}。`,
+        '',
+        taskName
+          ? `如需「${taskName}」，请改用已支持的模型版本后重试。`
+          : '请改用已支持的模型版本后重试。'
+      ].join('\n')
+    };
+  }
+
+  if (taskDetection.ambiguous) {
+    const model = detection.match?.value;
+    const matchedTasks = taskDetection.matches
+      .map(id => catalog.taskById.get(id))
+      .filter((task): task is ComfyTaskDefinition => Boolean(task));
+    const allowed = model
+      ? matchedTasks.filter(task => model.tasks.includes(task.id))
+      : matchedTasks;
+    return buildNeedsTask(
+      model,
+      allowed.length > 0 ? allowed : matchedTasks,
+      'ambiguous'
+    );
+  }
 
   if (detection.ambiguous) {
+    const task = taskDetection.match;
     return {
       status: 'unsupported',
       code: 'AMBIGUOUS_MODEL',
       task,
-      candidates: listModelsForTask(catalog, task).map(summarize),
+      candidates: candidatesForTask(catalog, task),
       message: [
         `当前请求同时匹配了多个模型，无法确定要创建哪一个，因此没有创建任何内容。`,
         '',
-        `可用模型：${listModelsForTask(catalog, task)
+        `可用模型：${candidatesForTask(catalog, task)
           .map(model => model.displayName)
           .join('、') || '暂无'}。`,
         '',
@@ -152,6 +259,24 @@ export function resolveWorkflowIntent(
       ].join('\n')
     };
   }
+
+  let task = taskDetection.match;
+  if (!task && options.defaultTaskId && catalog.taskById.has(options.defaultTaskId)) {
+    const candidate = options.defaultTaskId;
+    if (!detection.match || detection.match.value.tasks.includes(candidate)) {
+      task = candidate;
+    }
+  }
+
+  if (!task) {
+    const model = detection.match?.value;
+    const tasks = model
+      ? catalog.tasks.filter(item => model.tasks.includes(item.id))
+      : [...catalog.tasks];
+    return buildNeedsTask(model, tasks, 'unspecified');
+  }
+
+  const taskName = taskLabel(catalog, task);
 
   if (detection.match) {
     const model = detection.match.value;
@@ -177,14 +302,14 @@ export function resolveWorkflowIntent(
     return { status: 'ready', model, task };
   }
 
-  const unknownModel = extractUnknownModelMention(intent, catalog);
+  const unknownModel = extractUnknownModelMention(text, catalog);
   if (unknownModel) {
     return {
       status: 'unsupported',
       code: 'UNKNOWN_MODEL',
       task,
       requestedModel: unknownModel,
-      candidates: listModelsForTask(catalog, task).map(summarize),
+      candidates: candidatesForTask(catalog, task),
       message: [
         `当前规则模板暂不支持「${unknownModel}」工作流，因此没有创建任何内容。`,
         '',

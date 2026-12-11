@@ -42,34 +42,8 @@ export function createAgentRouter(): express.Router {
 
   const router = express.Router();
 
-  // When AGENT_RUNTIME=python-proxy is active, forward ALL assistant routes (profiles, registry,
-  // prompts, skills, traces, evals, tasks) transparently to Python FastAPI with zero split-brain.
-  router.use(createPythonProxyMiddleware('/api/v1/assistant'));
-
-  router.get('/profiles', async (_req, res) => {
-    try {
-      const runtime = resolveAgentRuntime();
-      const profiles = await runtime.listProfiles();
-      res.json(profiles);
-    } catch (err: unknown) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : '读取 Agent 配置失败'
-      });
-    }
-  });
-
-  // Canonical Prompt, Skill & Atomic Tool Registry API
-  router.get('/registry', (_req, res) => {
-    res.json({
-      runtimeEnv: getRuntimeMode(),
-      overrideStoreLabel: getRegistryOverrideStoreLabel(),
-      prompts: listPromptTemplates(),
-      skills: listSkills(),
-      tools: listRegisteredToolsPublicMeta()
-    });
-  });
-
-  // Read-only ComfyUI knowledge catalog (models, tasks, recipes and versions).
+  // Host-owned read-only catalog. Register before the Python proxy so the
+  // catalog stays available regardless of the active agent runtime.
   router.get('/knowledge', (_req, res) => {
     try {
       const catalog = getDefaultComfyKnowledge();
@@ -95,11 +69,37 @@ export function createAgentRouter(): express.Router {
           linkCount: recipe.links.length
         }))
       });
+    } catch (error: unknown) {
+      console.error('[comfy-knowledge] failed to serve catalog:', error);
+      res.status(500).json({ error: '读取 ComfyUI 知识库失败' });
+    }
+  });
+
+  // When AGENT_RUNTIME=python-proxy is active, forward ALL assistant routes (profiles, registry,
+  // prompts, skills, traces, evals, tasks) transparently to Python FastAPI with zero split-brain.
+  router.use(createPythonProxyMiddleware('/api/v1/assistant'));
+
+  router.get('/profiles', async (_req, res) => {
+    try {
+      const runtime = resolveAgentRuntime();
+      const profiles = await runtime.listProfiles();
+      res.json(profiles);
     } catch (err: unknown) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : '读取 ComfyUI 知识库失败'
+      res.status(502).json({
+        error: err instanceof Error ? err.message : '读取 Agent 配置失败'
       });
     }
+  });
+
+  // Canonical Prompt, Skill & Atomic Tool Registry API
+  router.get('/registry', (_req, res) => {
+    res.json({
+      runtimeEnv: getRuntimeMode(),
+      overrideStoreLabel: getRegistryOverrideStoreLabel(),
+      prompts: listPromptTemplates(),
+      skills: listSkills(),
+      tools: listRegisteredToolsPublicMeta()
+    });
   });
 
   const canMutateRegistry = (): boolean =>

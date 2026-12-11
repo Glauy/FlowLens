@@ -71,6 +71,88 @@ test('resolver requires an explicit model instead of silently defaulting to Flux
   }
 });
 
+test('resolver requires an explicit task instead of silently defaulting to t2i', () => {
+  const unspecified = resolveWorkflowIntent('创建一个 Z-Image 工作流', catalog);
+  assert.equal(unspecified.status, 'needs_task');
+  if (unspecified.status === 'needs_task') {
+    assert.equal(unspecified.requestedModel?.id, 'z-image-turbo');
+    assert.deepEqual(
+      unspecified.candidates.map(task => task.id),
+      ['t2i']
+    );
+    assert.match(unspecified.message, /请指定/);
+  }
+
+  const unsupportedTask = resolveWorkflowIntent('用 SDXL 做一个换脸工作流', catalog);
+  assert.equal(unsupportedTask.status, 'needs_task');
+  if (unsupportedTask.status === 'needs_task') {
+    assert.equal(unsupportedTask.requestedModel?.id, 'sdxl');
+    assert.deepEqual(
+      unsupportedTask.candidates.map(task => task.id),
+      ['t2i', 'i2i', 'inpaint']
+    );
+    assert.match(unsupportedTask.message, /系统不会自动套用默认任务/);
+  }
+
+  const ambiguous = resolveWorkflowIntent('创建一个文生图 图生图工作流', catalog);
+  assert.equal(ambiguous.status, 'needs_task');
+  if (ambiguous.status === 'needs_task') {
+    assert.deepEqual(
+      ambiguous.candidates.map(task => task.id).sort(),
+      ['i2i', 't2i']
+    );
+    assert.match(ambiguous.message, /同时匹配了多个任务/);
+  }
+});
+
+test('resolver uses an explicit task policy only when configured', () => {
+  const implicit = resolveWorkflowIntent('创建一个 Z-Image 工作流', catalog);
+  assert.equal(implicit.status, 'needs_task');
+
+  const configured = resolveWorkflowIntent('创建一个 Z-Image 工作流', catalog, {
+    defaultTaskId: 't2i'
+  });
+  assert.equal(configured.status, 'ready');
+  if (configured.status === 'ready') {
+    assert.equal(configured.task, 't2i');
+    assert.equal(configured.model.id, 'z-image-turbo');
+  }
+
+  const incompatible = resolveWorkflowIntent('创建一个 Wan 工作流', catalog, {
+    defaultTaskId: 't2i'
+  });
+  assert.equal(incompatible.status, 'needs_task');
+});
+
+test('resolver rejects unsupported model versions instead of reusing a supported one', () => {
+  const cases = [
+    ['创建一个 Wan 2.2 图生视频工作流', 'Wan 2.2'],
+    ['创建一个 Flux.2 文生图工作流', 'Flux.2'],
+    ['创建一个 Qwen Image 3 文生图工作流', 'Qwen Image 3']
+  ] as const;
+
+  for (const [intent, mention] of cases) {
+    const result = resolveWorkflowIntent(intent, catalog);
+    assert.equal(result.status, 'unsupported', intent);
+    if (result.status === 'unsupported') {
+      assert.equal(result.code, 'UNSUPPORTED_MODEL_VERSION', intent);
+      assert.equal(result.requestedModel, mention);
+      assert.match(result.message, new RegExp(mention.replace('.', '\\.')));
+    }
+  }
+
+  for (const intent of [
+    '创建一个 Wan 2.1 图生视频工作流',
+    '创建一个 Flux.1 Dev 文生图工作流',
+    '创建一个 Flux 1.0 文生图工作流',
+    '创建一个 SDXL 1.0 文生图工作流',
+    '创建一个 Flux.1 Dev 8 steps 文生图工作流',
+    '创建一个 Flux.1 Dev 8-step 文生图工作流'
+  ]) {
+    assert.equal(resolveWorkflowIntent(intent, catalog).status, 'ready', intent);
+  }
+});
+
 test('resolver can use an explicit product default model policy', () => {
   const result = resolveWorkflowIntent('创建一个文生图工作流', catalog, {
     defaultModelId: 'flux-1-dev'

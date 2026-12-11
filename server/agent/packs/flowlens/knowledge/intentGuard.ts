@@ -9,7 +9,7 @@
  * something that looks like a model we do not know?".
  */
 
-import type { ComfyKnowledgeCatalog } from './types.ts';
+import type { ComfyKnowledgeCatalog, ComfyModelProfile } from './types.ts';
 
 const GENERIC_LATIN_TERMS = new Set([
   'comfyui',
@@ -171,6 +171,15 @@ function isGenericLatinToken(token: string): boolean {
 function isCatalogModelMention(candidate: string, catalog: ComfyKnowledgeCatalog): boolean {
   const normalized = normalize(candidate);
   if (catalog.modelByAlias.has(normalized)) return true;
+  if (
+    catalog.models.some(
+      model =>
+        normalize(model.id) === normalized ||
+        normalize(model.displayName) === normalized
+    )
+  ) {
+    return true;
+  }
 
   for (const alias of catalog.modelByAlias.keys()) {
     if (!/^[a-z0-9 ._-]+$/.test(alias)) continue;
@@ -181,6 +190,62 @@ function isCatalogModelMention(candidate: string, catalog: ComfyKnowledgeCatalog
     if (pattern.test(normalized)) return true;
   }
   return false;
+}
+
+const VERSION_SUFFIX = String.raw`[ .-]?v?\d{1,2}(?:\.\d{1,2}){0,2}`;
+const VERSION_UNIT_AFTER =
+  /^\s*[-–—]?\s*(?:steps?|步|cfg|seed|batch|张|帧|秒|s\b|fps|k\b|p\b|bit|%|px|分辨率)/i;
+
+export interface UnsupportedModelVersionMention {
+  mention: string;
+  model: ComfyModelProfile;
+}
+
+function escapeIdentifierForPattern(identifier: string): string {
+  return identifier.split(' ').map(escapeRegExp).join('\\s+');
+}
+
+/**
+ * Detect a version claim attached to a known model family that the catalog
+ * does not contain, e.g. "Wan 2.2" while only Wan 2.1 is supported.
+ *
+ * Longest catalog identifiers are matched first by exact mention, so
+ * "Flux.1 Dev 8 steps" is accepted while "Flux.2" is rejected.
+ */
+export function extractUnsupportedModelVersionMention(
+  intent: string,
+  catalog: ComfyKnowledgeCatalog
+): UnsupportedModelVersionMention | undefined {
+  let best: UnsupportedModelVersionMention | undefined;
+
+  for (const model of catalog.models) {
+    const identifiers = new Set(
+      [model.id, model.displayName, ...model.aliases].map(normalize)
+    );
+
+    for (const identifier of identifiers) {
+      if (!identifier || !/^[a-z0-9 ._-]+$/.test(identifier)) continue;
+      const pattern = new RegExp(
+        `(^|[^a-z0-9])(${escapeIdentifierForPattern(identifier)})(${VERSION_SUFFIX})(?=$|[^a-z0-9])`,
+        'gi'
+      );
+
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(intent))) {
+        const mention = `${match[2]}${match[3]}`;
+        if (identifiers.has(normalize(mention))) continue;
+
+        const after = intent.slice(match.index + match[0].length);
+        if (VERSION_UNIT_AFTER.test(after)) continue;
+
+        if (!best || mention.length > best.mention.length) {
+          best = { mention, model };
+        }
+      }
+    }
+  }
+
+  return best;
 }
 
 /**

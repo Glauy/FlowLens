@@ -9,6 +9,7 @@ import {
   AgentModelCandidate,
   AgentPlanStep,
   AgentRichArtifact,
+  AgentTaskCandidate,
   BackendAssistStage,
   WorkflowProposalAction
 } from '../../lib/backend';
@@ -68,7 +69,9 @@ export interface AgentMessage {
   proposal?: AgentProposalState;
   error?: string;
   errorCandidates?: AgentModelCandidate[];
+  errorTaskCandidates?: AgentTaskCandidate[];
   errorTask?: string;
+  errorModelName?: string;
   profileName?: string;
   createdAt: number;
 }
