@@ -66,6 +66,10 @@ const LazyAgentRegistryModal = React.lazy(() =>
   import('../AgentCopilot/AgentRegistryModal').then(m => ({ default: m.AgentRegistryModal }))
 );
 
+const LazyComfyKnowledgeModal = React.lazy(() =>
+  import('../AgentCopilot/ComfyKnowledgeModal').then(m => ({ default: m.ComfyKnowledgeModal }))
+);
+
 interface SettingsModalProps {
   isOpen: boolean;
   initialTab?: SettingsTabId;
@@ -108,6 +112,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [storageModeInfo, setStorageModeInfo] = useState<ActiveStorageModeInfo | null>(null);
   const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
+  const [isKnowledgeOpen, setIsKnowledgeOpen] = useState(false);
   const [comfyUrlDraft, setComfyUrlDraft] = useState<string>(() => preferences.comfyUiUrl || '');
   const [comfyProbeLoading, setComfyProbeLoading] = useState(false);
   const [comfyProbeResult, setComfyProbeResult] = useState<ComfyUiStatusPayload | null>(null);
@@ -134,7 +139,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [isOpen, initialTab]);
 
   useEffect(() => {
-    if (!isOpen || isRegistryOpen) return;
+    if (!isOpen || isRegistryOpen || isKnowledgeOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -144,7 +149,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, isRegistryOpen, onClose]);
+  }, [isOpen, isRegistryOpen, isKnowledgeOpen, onClose]);
 
   useEffect(() => {
     const handleCanvasSync = (e: Event) => {
@@ -390,6 +395,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onSelectProvider={handleSelectProvider}
                 onSelectModel={handleSelectModel}
                 onOpenRegistry={() => setIsRegistryOpen(true)}
+                onOpenKnowledge={() => setIsKnowledgeOpen(true)}
                 comfyUrlDraft={comfyUrlDraft}
                 onChangeComfyUrlDraft={setComfyUrlDraft}
                 comfyProbeLoading={comfyProbeLoading}
@@ -418,6 +424,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <LazyAgentRegistryModal
             isOpen={isRegistryOpen}
             onClose={() => setIsRegistryOpen(false)}
+          />
+        </React.Suspense>
+      )}
+
+      {isKnowledgeOpen && (
+        <React.Suspense fallback={null}>
+          <LazyComfyKnowledgeModal
+            isOpen={isKnowledgeOpen}
+            onClose={() => setIsKnowledgeOpen(false)}
           />
         </React.Suspense>
       )}

@@ -6,6 +6,7 @@
 import React from 'react';
 import {
   AlertCircle,
+  Boxes,
   Check,
   Cpu,
   Download,
@@ -39,6 +40,7 @@ interface AssistantSettingsTabProps {
   onSelectProvider: (provider: LlmProviderPublicInfo) => void;
   onSelectModel: (modelId: string) => void;
   onOpenRegistry: () => void;
+  onOpenKnowledge: () => void;
   comfyUrlDraft: string;
   onChangeComfyUrlDraft: (val: string) => void;
   comfyProbeLoading: boolean;
@@ -60,6 +62,7 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
   onSelectProvider,
   onSelectModel,
   onOpenRegistry,
+  onOpenKnowledge,
   comfyUrlDraft,
   onChangeComfyUrlDraft,
   comfyProbeLoading,
@@ -206,6 +209,25 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
             className="h-8 px-3 rounded-md border border-border-base bg-surface-canvas hover:bg-state-hover hover:border-border-strong text-xs font-medium text-text-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             打开治理中心
+          </button>
+        </div>
+
+        <div className="p-3 rounded-lg border border-border-base bg-surface-card flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-text-strong flex items-center gap-1.5">
+              <Boxes className="w-3.5 h-3.5 text-primary-text shrink-0" />
+              <span>ComfyUI 能力目录</span>
+            </div>
+            <div className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
+              查看当前支持的模型、任务矩阵、必需模型文件与 Custom Nodes，以及每份工作流配方的节点与连线规模。
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenKnowledge}
+            className="h-8 px-3 rounded-md border border-border-base bg-surface-canvas hover:bg-state-hover hover:border-border-strong text-xs font-medium text-text-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            查看能力目录
           </button>
         </div>
       </section>

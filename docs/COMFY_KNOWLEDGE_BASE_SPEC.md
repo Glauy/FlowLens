@@ -35,7 +35,7 @@
 | P2 Resolver | ✅ 完成 | 判别联合解析、未知模型守卫、创建入口接入 |
 | P3 Recipe/Compiler | ✅ 完成 | 10 份配方、声明式编译器、LoRA/超分后处理、基线等价测试 |
 | P4 Pack/UI 接入 | ✅ 完成 | 创建与空白画布走编译器；`MODEL_REQUIRED` 返回可点击模型候选 |
-| P5 知识管理 | 🟡 部分完成 | 只读 `/api/v1/assistant/knowledge` 已提供；SQLite 覆盖层/导入导出待做 |
+| P5 知识管理 | 🟡 部分完成 | 只读 `/api/v1/assistant/knowledge` 与「ComfyUI 能力目录」只读 UI 已提供；SQLite 覆盖层/导入导出待做 |
 
 旧 `comfyGraphSynthesizer.ts`、`pipelineSynthesizers.ts`、`graphBuilder.ts` 和代码内 `modelCatalog.ts` 已移除，运行时不再依赖模型 `if/else`。
 
