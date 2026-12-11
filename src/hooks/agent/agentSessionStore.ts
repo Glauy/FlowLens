@@ -132,24 +132,20 @@ export function persistScopeMessages(scopeKey: string, list: AgentMessage[]): vo
   }
 }
 
-let workspaceSyncAvailable: boolean | null = null;
-
 /**
- * Loads persisted Agent conversation messages from the local SQLite workspace
- * when server workspace storage is enabled. Silently returns null in IndexedDB mode.
+ * Loads persisted Agent conversation messages from the server SQLite workspace.
+ * Returns null when the workspace is unavailable; localStorage remains the cache.
  */
 export async function hydrateScopeMessagesFromWorkspace(
   scopeKey: string
 ): Promise<AgentMessage[] | null> {
-  if (workspaceSyncAvailable === false) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_000);
   try {
-    const res = await apiFetch(`/api/v1/storage/agent-sessions/${encodeURIComponent(scopeKey)}`);
-    if (res.status === 503 || res.status === 404) {
-      workspaceSyncAvailable = false;
-      return null;
-    }
+    const res = await apiFetch(`/api/v1/storage/agent-sessions/${encodeURIComponent(scopeKey)}`, {
+      signal: controller.signal
+    });
     if (!res.ok) return null;
-    workspaceSyncAvailable = true;
     const data = (await res.json()) as { messages?: AgentMessage[] };
     if (!Array.isArray(data.messages) || data.messages.length === 0) return null;
     return data.messages.map(m => ({
@@ -159,32 +155,33 @@ export async function hydrateScopeMessagesFromWorkspace(
     }));
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
- * Mirrors sanitized conversation updates into the local SQLite workspace database
- * when available, keeping browser localStorage as instant local cache.
+ * Mirrors sanitized conversation updates into the server SQLite workspace,
+ * keeping browser localStorage as the instant local cache.
  */
 export async function syncScopeMessagesToWorkspace(
   scopeKey: string,
   list: AgentMessage[]
 ): Promise<void> {
-  if (workspaceSyncAvailable === false) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
     const sanitized = list.slice(-MAX_MESSAGES_PER_SCOPE).map(sanitizeMessageForStorage);
-    const res = await apiFetch(`/api/v1/storage/agent-sessions/${encodeURIComponent(scopeKey)}`, {
+    await apiFetch(`/api/v1/storage/agent-sessions/${encodeURIComponent(scopeKey)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: sanitized })
+      body: JSON.stringify({ messages: sanitized }),
+      signal: controller.signal
     });
-    if (res.status === 503 || res.status === 404) {
-      workspaceSyncAvailable = false;
-    } else if (res.ok) {
-      workspaceSyncAvailable = true;
-    }
   } catch {
-    // Non-fatal fallback; localStorage remains intact
+    // Non-fatal; localStorage remains intact and the next sync retries.
+  } finally {
+    clearTimeout(timer);
   }
 }
 

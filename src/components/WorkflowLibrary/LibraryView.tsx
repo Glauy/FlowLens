@@ -116,6 +116,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       <LibraryContentArea
         isLoading={lib.isLoading}
+        loadError={lib.loadError}
+        onRetry={lib.reloadLibrary}
         viewMode={lib.viewMode}
         filteredWorkflows={lib.filteredWorkflows}
         hasActiveFilters={lib.hasActiveFilters}
@@ -162,7 +164,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <LazyImportModal
             existingWorkflows={lib.workflows}
             onImportSuccess={importedId => {
-              lib.loadLibraryData();
+              void lib.loadLibraryData();
+              onDataChange?.();
               if (importedId) {
                 onOpenWorkflow(importedId);
               }
@@ -179,7 +182,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             selectedWorkflowIds={Array.from(lib.selectedWorkflowIds)}
             categories={lib.categories}
             allTags={lib.allTags}
-            onSuccess={lib.loadLibraryData}
+            onSuccess={() => {
+              void lib.loadLibraryData();
+              onDataChange?.();
+            }}
             onClose={() => lib.setIsBatchTagModalOpen(false)}
           />
         </Suspense>

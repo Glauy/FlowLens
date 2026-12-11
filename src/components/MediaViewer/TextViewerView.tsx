@@ -18,6 +18,7 @@ export const TextViewerView: React.FC<TextViewerViewProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [isWrap, setIsWrap] = useState(true);
+  const [remoteText, setRemoteText] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -26,7 +27,30 @@ export const TextViewerView: React.FC<TextViewerViewProps> = ({
     };
   }, []);
 
-  const decodedText = useMemo(() => decodeTextAssetContent(content), [content]);
+  useEffect(() => {
+    let cancelled = false;
+    const isRemote = /^(\/|https?:\/\/)/i.test(content.trim()) && !content.startsWith('data:');
+    if (!isRemote) {
+      setRemoteText(null);
+      return;
+    }
+    void fetch(content)
+      .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(text => {
+        if (!cancelled) setRemoteText(text);
+      })
+      .catch(() => {
+        if (!cancelled) setRemoteText(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [content]);
+
+  const decodedText = useMemo(
+    () => remoteText ?? decodeTextAssetContent(content),
+    [remoteText, content]
+  );
   const lines = useMemo(() => decodedText.split(/\r?\n/), [decodedText]);
   const charCount = decodedText.length;
   const wordCount = useMemo(

@@ -31,6 +31,8 @@ export interface ComfyNode {
   outputs?: ComfyNodeOutput[];
   properties?: Record<string, unknown>;
   widgets_values?: (string | number | boolean | Record<string, unknown> | null)[];
+  /** Exact API-prompt input names aligned with widgets_values (set for API-format imports). */
+  api_widget_names?: string[];
   title?: string;
   color?: string;
   bgcolor?: string;
@@ -149,7 +151,8 @@ export type TagDimension =
   | 'task' // 任务 / 功能
   | 'scenario' // 应用场景
   | 'technique' // 技术 / 方法
-  | 'custom'; // 自定义标签
+  | 'custom' // 自定义标签（旧数据兼容）
+  | `custom_${string}`; // 每个自定义标签维度唯一 key（SQLite UNIQUE 约束）
 
 export interface TagCategory {
   id: string;

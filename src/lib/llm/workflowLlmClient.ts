@@ -88,7 +88,13 @@ function hydrateSelectionFromServer(data: LlmProvidersResponse): void {
   const existing = data.providers.find(p => p.id === sessionLlmSelection.providerId);
   const serverDefault =
     data.providers.find(p => p.id === data.defaultProviderId) || data.providers[0];
-  const target = existing || serverDefault;
+  // Prefer an explicitly selected provider only when it is actually configured;
+  // otherwise fall back to any configured provider before showing an unusable default.
+  const target =
+    (existing?.configured ? existing : null) ||
+    data.providers.find(p => p.configured) ||
+    existing ||
+    serverDefault;
   if (!target) return;
 
   const validModel =

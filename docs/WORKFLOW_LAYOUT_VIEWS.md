@@ -45,7 +45,7 @@
 
 ## 3. 数据契约设计 (`WorkflowLayoutRecord`)
 
-为保持 SQLite、IndexedDB、全量备份及 `.flowlens.json` 便携包零破坏升级，`WorkflowLayoutRecord` 保留所有既有顶层字段（与当前激活视图保持同步），并新增多视图槽位字典 `views`：
+为保持服务端 SQLite、全量备份及 `.flowlens.json` 便携包零破坏升级，`WorkflowLayoutRecord` 保留所有既有顶层字段（与当前激活视图保持同步），并新增多视图槽位字典 `views`（浏览器 IndexedDB 已停用，仅作为历史数据来源说明）：
 
 ```typescript
 export type LayoutViewId = 'original' | 'smart' | 'semantic' | 'functional' | 'functional_ai';

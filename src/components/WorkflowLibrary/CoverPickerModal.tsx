@@ -33,6 +33,9 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'cover' | 'reference' | 'input'>('all');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
   const [selectedCoverId, setSelectedCoverId] = useState<string | null>(workflow.coverAssetId || null);
   const [selectedPreviewMode, setSelectedPreviewMode] = useState<WorkflowPreviewMode>(
     workflow.previewMode || 'inherit'
@@ -62,35 +65,54 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
   }, [onClose]);
 
   useEffect(() => {
+    let cancelled = false;
     const loadData = async () => {
       setIsLoading(true);
-      const [allAssets, usagesMap] = await Promise.all([
-        StorageService.getAllAssets(),
-        StorageService.getAssetUsagesMap()
-      ]);
+      setLoadError(null);
+      try {
+        await StorageService.initialize();
+        const [allAssets, usagesMap] = await Promise.all([
+          StorageService.getAllAssets(),
+          StorageService.getAssetUsagesMap()
+        ]);
+        if (cancelled) return;
 
-      const imageAssets = allAssets.filter(
-        a =>
-          a.mimeType.startsWith('image/') ||
-          ['cover', 'showcase', 'input', 'reference', 'output', 'comparison'].includes(a.type)
-      );
+        const imageAssets = allAssets.filter(
+          a =>
+            a.mimeType.startsWith('image/') ||
+            ['cover', 'showcase', 'input', 'reference', 'output', 'comparison'].includes(a.type)
+        );
 
-      const counts = new Map<string, number>();
-      usagesMap.forEach((list, id) => {
-        counts.set(id, list.length);
-      });
+        const counts = new Map<string, number>();
+        usagesMap.forEach((list, id) => {
+          counts.set(id, list.length);
+        });
 
-      setAssets(imageAssets.sort((a, b) => b.createdAt - a.createdAt));
-      setAssetUsages(counts);
-      setIsLoading(false);
+        setAssets(imageAssets.sort((a, b) => b.createdAt - a.createdAt));
+        setAssetUsages(counts);
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : '素材库读取失败，请重试。');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
     };
     void loadData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadKey]);
 
   const handleChangePreviewMode = async (mode: WorkflowPreviewMode) => {
+    setActionError(null);
     setSelectedPreviewMode(mode);
     if (onUpdatePreviewMode) {
-      await onUpdatePreviewMode(mode);
+      try {
+        await onUpdatePreviewMode(mode);
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : '更新封面展示模式失败，请重试。');
+      }
     }
   };
 
@@ -114,8 +136,8 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
       }
       await onSelectCover(assetId, nextMode);
       onClose();
-    } catch (err) {
-      console.error('Failed to update workflow cover:', err);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '设置封面失败，请检查服务端存储后重试。');
     } finally {
       setIsSettingCover(false);
     }
@@ -136,6 +158,7 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
 
   const handleSaveUploadedCover = async () => {
     if (!uploadedFile || !previewUrl) return;
+    setActionError(null);
     setIsUploading(true);
     try {
       const assetId =
@@ -160,6 +183,8 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
       }
       await onSelectCover(assetId, nextMode);
       onClose();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '上传封面失败，请检查服务端存储后重试。');
     } finally {
       setIsUploading(false);
     }
@@ -292,6 +317,25 @@ export const CoverPickerModal: React.FC<CoverPickerModalProps> = ({
             </button>
           )}
         </div>
+
+        {actionError && (
+          <div className="mx-4 mt-3 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text break-words">
+            {actionError}
+          </div>
+        )}
+
+        {loadError && (
+          <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text">
+            <span className="break-words flex-1">{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setLoadKey(k => k + 1)}
+              className="shrink-0 h-7 px-2.5 rounded-md bg-surface-card border border-border-base text-text-base text-[11px] font-medium hover:bg-state-hover cursor-pointer"
+            >
+              重新加载
+            </button>
+          </div>
+        )}
 
         {activeTab === 'library' ? (
           <CoverAssetLibraryTab

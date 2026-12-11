@@ -8,7 +8,13 @@ import { clampNodeSize, getEffectiveNodeDimensions } from '../../../utils/graphG
 
 export interface WorkflowSynthesisSpec {
   taskKind: 't2i' | 'i2i' | 'inpaint' | 'video' | 'tts';
-  modelFamily: 'Flux.1 Dev' | 'Qwen Image 2.1' | 'Wan 2.1' | 'SDXL' | 'Index-TTS';
+  modelFamily:
+    | 'Flux.1 Dev'
+    | 'Qwen Image 2.1'
+    | 'Wan 2.1'
+    | 'SDXL'
+    | 'Z-Image'
+    | 'Index-TTS';
   workflowName: string;
   positivePrompt: string;
   negativePrompt: string;
@@ -163,7 +169,9 @@ export function parseSynthesisSpecFromIntent(intent: string): WorkflowSynthesisS
   }
 
   let modelFamily: WorkflowSynthesisSpec['modelFamily'] = 'Flux.1 Dev';
-  if (/qwen|千问/.test(lower)) {
+  if (taskKind !== 'video' && taskKind !== 'tts' && /z[\s-]?image|zimage|智象/.test(lower)) {
+    modelFamily = 'Z-Image';
+  } else if (/qwen|千问/.test(lower)) {
     modelFamily = 'Qwen Image 2.1';
   } else if (/wan|万象/.test(lower) || taskKind === 'video') {
     modelFamily = 'Wan 2.1';

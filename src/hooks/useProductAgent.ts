@@ -58,6 +58,7 @@ export function useProductAgent({
   onOpenWorkflow,
   onDataMutated,
   onApplyCanvasGroups,
+  onDeferCanvasGroups,
   onUndoCanvasGroups,
   onFocusCanvasNodes,
   onPatchWorkflowRaw,
@@ -73,6 +74,7 @@ export function useProductAgent({
   );
   const [messages, setMessages] = useState<AgentMessage[]>(() => loadScopeMessages(scopeKey));
   const [isStreaming, setIsStreaming] = useState(false);
+  const [hydratedScopeKey, setHydratedScopeKey] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const scopeKeyRef = useRef<string>(scopeKey);
@@ -94,20 +96,28 @@ export function useProductAgent({
     }
 
     let cancelled = false;
-    void hydrateScopeMessagesFromWorkspace(scopeKey).then(remoteMessages => {
-      if (cancelled || scopeKeyRef.current !== scopeKey || !remoteMessages) return;
-      setMessages(prev => (prev.length === 0 ? remoteMessages : prev));
-    });
+    setHydratedScopeKey(null);
+    void hydrateScopeMessagesFromWorkspace(scopeKey)
+      .then(remoteMessages => {
+        if (cancelled || scopeKeyRef.current !== scopeKey || !remoteMessages) return;
+        setMessages(prev => (prev.length === 0 ? remoteMessages : prev));
+      })
+      .finally(() => {
+        if (cancelled || scopeKeyRef.current !== scopeKey) return;
+        // Only after the remote probe finishes may local state be mirrored back,
+        // otherwise an empty local cache would erase server-stored history.
+        setHydratedScopeKey(scopeKey);
+      });
     return () => {
       cancelled = true;
     };
   }, [scopeKey]);
 
   useEffect(() => {
-    if (isStreaming) return;
+    if (isStreaming || hydratedScopeKey !== scopeKey) return;
     persistScopeMessages(scopeKey, messages);
     void syncScopeMessagesToWorkspace(scopeKey, messages);
-  }, [scopeKey, messages, isStreaming]);
+  }, [scopeKey, messages, isStreaming, hydratedScopeKey]);
 
   useEffect(() => {
     const syncPrefs = (e: Event) => {
@@ -231,6 +241,7 @@ export function useProductAgent({
             onOpenWorkflow,
             onDataMutated,
             onApplyCanvasGroups,
+            onDeferCanvasGroups,
             onUndoCanvasGroups,
             onFocusCanvasNodes,
             onPatchWorkflowRaw,
@@ -288,6 +299,7 @@ export function useProductAgent({
     [
       activeWorkflow?.id,
       onApplyCanvasGroups,
+      onDeferCanvasGroups,
       onDataMutated,
       onFocusCanvasNodes,
       onOpenWorkflow,
@@ -319,22 +331,42 @@ export function useProductAgent({
       const snap = targetMsg?.proposal?.undoSnapshots[actionIndex];
       if (!snap) return;
 
-      const undoNote = await undoProposalSnapshot(snap, {
-        activeWorkflowId: activeWorkflow?.id,
-        onDataMutated,
-        onPatchWorkflowRaw,
-        onRefreshActiveWorkflow,
-        onUndoCanvasGroups
-      });
+      let undoNote: string;
+      try {
+        undoNote = await undoProposalSnapshot(snap, {
+          activeWorkflowId: activeWorkflow?.id,
+          onDataMutated,
+          onPatchWorkflowRaw,
+          onRefreshActiveWorkflow,
+          onUndoCanvasGroups
+        });
+      } catch (err: unknown) {
+        const errText = err instanceof Error ? err.message : '撤销失败，请重试';
+        setMessages(prev =>
+          prev.map(m => {
+            if (m.id !== messageId || !m.proposal) return m;
+            const results = [...m.proposal.results];
+            results[actionIndex] = `撤销失败：${errText}`;
+            return { ...m, proposal: { ...m.proposal, results } };
+          })
+        );
+        return;
+      }
 
       setMessages(prev =>
         prev.map(m => {
           if (m.id !== messageId || !m.proposal) return m;
           const statuses = [...m.proposal.statuses];
           const results = [...m.proposal.results];
+          const createdWorkflowIds = [...m.proposal.createdWorkflowIds];
           statuses[actionIndex] = 'undone';
           results[actionIndex] = undoNote;
-          return { ...m, proposal: { ...m.proposal, statuses, results } };
+          if (snap.type === 'DELETE_WORKFLOW') {
+            // The workflow no longer exists; never let downstream $LAST_CREATED_WORKFLOW
+            // chains resolve to this deleted ID.
+            createdWorkflowIds[actionIndex] = undefined;
+          }
+          return { ...m, proposal: { ...m.proposal, statuses, results, createdWorkflowIds } };
         })
       );
     },

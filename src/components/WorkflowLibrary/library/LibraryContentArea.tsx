@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Compass, Trash2 } from 'lucide-react';
+import { AlertTriangle, Compass, RefreshCw, Trash2 } from 'lucide-react';
 import type {
   AssetRecord,
   Tag,
@@ -17,6 +17,8 @@ import { WorkflowListItem } from '../WorkflowListItem';
 
 interface LibraryContentAreaProps {
   isLoading: boolean;
+  loadError?: string | null;
+  onRetry?: () => void;
   viewMode: 'grid' | 'list';
   filteredWorkflows: WorkflowSummaryRecord[];
   hasActiveFilters: boolean;
@@ -36,6 +38,8 @@ interface LibraryContentAreaProps {
 
 export const LibraryContentArea: React.FC<LibraryContentAreaProps> = ({
   isLoading,
+  loadError,
+  onRetry,
   viewMode,
   filteredWorkflows,
   hasActiveFilters,
@@ -86,6 +90,24 @@ export const LibraryContentArea: React.FC<LibraryContentAreaProps> = ({
               ))}
             </div>
           )
+        ) : loadError ? (
+          <div className="h-80 flex flex-col items-center justify-center text-center p-8 border border-status-danger-border rounded-lg max-w-md mx-auto my-12 bg-status-danger-soft/40">
+            <AlertTriangle className="w-8 h-8 text-status-danger-text mb-3" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-text-strong">工作流库读取失败</h3>
+            <p className="text-xs text-text-muted mt-1.5 max-w-xs leading-relaxed break-words">
+              {loadError}
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-5 h-8 px-3.5 bg-primary-base hover:bg-primary-hover text-xs text-text-on-primary rounded-md transition-colors cursor-pointer font-medium inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                重新加载
+              </button>
+            )}
+          </div>
         ) : filteredWorkflows.length === 0 ? (
           <div className="h-80 flex flex-col items-center justify-center text-center p-8 border border-dashed border-border-base rounded-lg max-w-md mx-auto my-12 bg-surface-sunken/40">
             <Compass className="w-8 h-8 text-text-subtle mb-3" aria-hidden="true" />

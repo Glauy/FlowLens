@@ -89,6 +89,7 @@ export interface UseProductAgentOptions {
   onOpenWorkflow: (workflowId: string, focusNodeIds?: string[]) => void;
   onDataMutated?: () => void;
   onApplyCanvasGroups?: (assignments: SemanticGroupAssignment[]) => void;
+  onDeferCanvasGroups?: (workflowId: string, assignments: SemanticGroupAssignment[]) => void;
   onUndoCanvasGroups?: () => void;
   onFocusCanvasNodes?: (nodeIds: string[], options?: FocusNodesOptions) => void;
   onPatchWorkflowRaw?: (patchedRaw: ComfyWorkflowRaw, highlightNodeIds?: string[]) => void;

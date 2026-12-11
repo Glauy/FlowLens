@@ -16,6 +16,7 @@ export { resolveModelArchitecture } from './parser/architectureResolver';
 export { extractMetadata } from './parser/metadataExtractor';
 export {
   parseComfyUIWorkflow,
+  normalizeComfyWorkflowRawJson,
   convertComfyWorkflowToApiPrompt,
   type ComfyApiPromptNode
 } from './parser/workflowParserAndExporter';

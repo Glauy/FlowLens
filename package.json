@@ -4,27 +4,39 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
-    "build": "vite build",
-    "start": "NODE_ENV=production node server.ts",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
-    "test": "tsx --test tests/core.test.ts tests/integration.test.ts tests/wave6.test.ts tests/http_api.test.ts"
+    "dev": "node scripts/run-with-local-temp.mjs tsx server.ts",
+    "build": "node scripts/run-with-local-temp.mjs vite build",
+    "build:core": "pnpm --filter @agent-core/core build",
+    "start": "cross-env NODE_ENV=production node scripts/run-with-local-temp.mjs tsx server.ts",
+    "preview": "node scripts/run-with-local-temp.mjs vite preview",
+    "clean": "node -e \"const fs=require('node:fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true})\"",
+    "lint": "node scripts/run-with-local-temp.mjs tsc --noEmit && node scripts/check-agent-core-boundary.mjs",
+    "lint:core": "node scripts/check-agent-core-boundary.mjs",
+    "test": "node scripts/run-with-local-temp.mjs tsx --test tests/core.test.ts tests/integration.test.ts tests/wave6.test.ts tests/http_api.test.ts tests/flow_closure.test.ts tests/agent_streaming.test.ts tests/eval_comparison.test.ts tests/agent_core.test.ts tests/agent_core_opencode.test.ts tests/agent_core_pi.test.ts tests/agent_pi_adapter.test.ts tests/agent_pack_visuna.test.ts tests/flowlens_host.test.ts tests/agent_core_model_client.test.ts tests/agent_core_package.test.ts tests/agent_core_registries.test.ts",
+    "test:python": "cd python && python -m pytest -q",
+    "eval:runtimes": "node scripts/run-with-local-temp.mjs tsx scripts/eval-agent-runtimes.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   },
   "dependencies": {
+    "@agent-core/core": "workspace:*",
     "@google/genai": "^3.7.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/dagre": "^0.7.54",
     "@vitejs/plugin-react": "^6.1.1",
+    "cross-env": "^10.0.0",
     "dagre": "^0.8.5",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "tsx": "^4.21.0",
     "vite": "^8.3.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
@@ -35,7 +47,6 @@
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
     "typescript": "^7.0.2"
   },
   "overrides": {

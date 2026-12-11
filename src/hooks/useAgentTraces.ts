@@ -88,58 +88,85 @@ export function useAgentTraces() {
   }, []);
 
   useEffect(() => {
-    if (!IS_CLIENT_DEV || typeof EventSource === 'undefined') return;
+    if (!IS_CLIENT_DEV) return;
 
     let closed = false;
-    let es: EventSource | null = null;
+    let controller: AbortController | null = null;
     let retryTimer: number | undefined;
 
-    const connect = () => {
+    const applyEvent = (event: TraceStreamEvent) => {
+      if (event.type === 'snapshot') {
+        setServerEnabled(true);
+        setTraces(event.traces);
+      } else if (event.type === 'upsert') {
+        setServerEnabled(true);
+        setTraces(prev => mergeUpsertTrace(prev, event.trace));
+      } else if (event.type === 'clear') {
+        setTraces([]);
+      }
+    };
+
+    const connect = async () => {
       if (closed) return;
-      es = new EventSource(`${API_BASE}/assistant/traces/stream`);
+      controller = new AbortController();
+      try {
+        // fetch-based SSE: unlike EventSource it can carry the access token header.
+        const res = await apiFetch(`${API_BASE}/assistant/traces/stream`, {
+          headers: { Accept: 'text/event-stream' },
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        if (!res.ok || !res.body) throw new Error(`Trace stream unavailable (${res.status})`);
+        setIsStreamConnected(true);
 
-      es.onopen = () => {
-        if (!closed) setIsStreamConnected(true);
-      };
-
-      es.onmessage = event => {
-        if (closed || !event.data) return;
-        try {
-          const parsed = JSON.parse(event.data) as TraceStreamEvent;
-          if (parsed.type === 'snapshot') {
-            setServerEnabled(true);
-            setTraces(parsed.traces);
-          } else if (parsed.type === 'upsert') {
-            setServerEnabled(true);
-            setTraces(prev => mergeUpsertTrace(prev, parsed.trace));
-          } else if (parsed.type === 'clear') {
-            setTraces([]);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!closed) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.search(/\r?\n\r?\n/);
+          while (boundary >= 0) {
+            const frame = buffer.slice(0, boundary);
+            const separator = /\r?\n\r?\n/.exec(buffer.slice(boundary))?.[0] || '\n\n';
+            buffer = buffer.slice(boundary + separator.length);
+            const payload = frame
+              .split(/\r?\n/)
+              .filter(line => line.startsWith('data:'))
+              .map(line => line.slice(5).trimStart())
+              .join('\n');
+            if (payload) {
+              try {
+                applyEvent(JSON.parse(payload) as TraceStreamEvent);
+              } catch {
+                // Ignore malformed SSE frames
+              }
+            }
+            boundary = buffer.search(/\r?\n\r?\n/);
           }
-        } catch {
-          // Ignore malformed SSE frames
         }
-      };
-
-      es.onerror = () => {
-        if (closed) return;
-        setIsStreamConnected(false);
-        es?.close();
-        es = null;
-        retryTimer = window.setTimeout(() => {
-          void refreshTraces();
-          connect();
-        }, 3000);
-      };
+      } catch {
+        // Handled by the reconnect path below.
+      } finally {
+        if (!closed) {
+          setIsStreamConnected(false);
+          retryTimer = window.setTimeout(() => {
+            void refreshTraces();
+            void connect();
+          }, 3000);
+        }
+      }
     };
 
     void refreshTraces();
-    connect();
+    void connect();
 
     return () => {
       closed = true;
+      controller?.abort();
       setIsStreamConnected(false);
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
-      es?.close();
     };
   }, [refreshTraces]);
 

@@ -7,9 +7,9 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { createAgentRouter } from './server/agent/agentRouter.ts';
-import { createPythonProxyMiddleware } from './server/agent/pythonProxyGateway.ts';
-import { getActiveAgentRuntimeId } from './server/agent/runtimeRegistry.ts';
+import { createAgentRouter } from './server/agent/hosts/flowlens/agentRouter.ts';
+import { createPythonProxyMiddleware } from './server/agent/hosts/flowlens/pythonProxyGateway.ts';
+import { getActiveAgentRuntimeId } from './server/agent/hosts/flowlens/runtimeRegistry.ts';
 import { createAccessTokenGuard } from './server/config/accessAuth.ts';
 import { getRuntimeMode, isProductionEnv } from './server/config/runtimeEnv.ts';
 import {
@@ -32,13 +32,18 @@ async function bootstrapServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeadersMiddleware);
-  app.use(express.json({ limit: '16mb' }));
 
   const requireStorageAuth = createAccessTokenGuard({
     allowPublicReads: true,
     protectedReadPrefixes: ['/backup', '/agent-sessions']
   });
   const requireProtectedApiAuth = createAccessTokenGuard();
+
+  // Full backups inline every asset as base64, so storage payloads legitimately
+  // exceed the general API limit. Parse them first; the global parser then skips
+  // already-consumed bodies.
+  app.use('/api/v1/storage', requireStorageAuth, express.json({ limit: '128mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   // System health, capabilities & token probe
   app.use('/api', createSystemRouter());
@@ -56,11 +61,17 @@ async function bootstrapServer() {
   app.use('/api/llm', requireProtectedApiAuth, createPythonProxyMiddleware('/api/llm'));
   app.use('/api/llm', requireProtectedApiAuth, createLlmRouter());
 
+  // Unknown API routes must not fall through to the SPA index.html in production.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ code: 'NOT_FOUND', error: 'API 路由不存在' });
+  });
+
   // Structured JSON error handler for all /api/* routes (prevents raw HTML error leaks)
   app.use('/api', apiJsonErrorMiddleware);
 
   if (IS_PRODUCTION) {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    // Resolve next to server.ts so launching from another cwd still finds the build.
+    const distDir = path.resolve(import.meta.dirname || process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
@@ -77,7 +88,7 @@ async function bootstrapServer() {
     const wsCfg = getWorkspaceRuntimeConfig();
     console.log(
       `[FlowLens Server] http://0.0.0.0:${PORT} (${getRuntimeMode()}) | Storage=${
-        wsCfg.configured ? `SQLite(${wsCfg.workspaceDir})` : 'IndexedDB(default)'
+        wsCfg.configured ? `SQLite(${wsCfg.workspaceDir})` : 'SQLite(unavailable)'
       } | AgentRuntime=${getActiveAgentRuntimeId()}`
     );
   });

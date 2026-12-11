@@ -93,14 +93,17 @@ export function synthesizeDiffusionWorkflow(
   const isFlux = spec.modelFamily.startsWith('Flux');
   const isQwen = spec.modelFamily.startsWith('Qwen');
   const isWan = spec.modelFamily.startsWith('Wan') || spec.taskKind === 'video';
+  const isZImage = spec.modelFamily.startsWith('Z-Image') && spec.taskKind !== 'video';
 
   const modelFile = isFlux
     ? 'flux1-dev-fp8.safetensors'
-    : isQwen
-      ? 'qwen_image_2.1_bf16.safetensors'
-      : isWan
-        ? 'wan2.1_i2v_14B_fp8.safetensors'
-        : 'sd_xl_base_1.0.safetensors';
+    : isZImage
+      ? 'z_image_turbo_bf16.safetensors'
+      : isQwen
+        ? 'qwen_image_2.1_bf16.safetensors'
+        : isWan
+          ? 'wan2.1_i2v_14B_fp8.safetensors'
+          : 'sd_xl_base_1.0.safetensors';
 
   const stage1Nodes: ComfyNode[] = [];
   const stage2Nodes: ComfyNode[] = [];
@@ -109,19 +112,27 @@ export function synthesizeDiffusionWorkflow(
   const stage5Nodes: ComfyNode[] = [];
 
   const unetLoader = gb.addNode({
-    type: isFlux || isQwen || isWan ? 'UNETLoader' : 'CheckpointLoaderSimple',
-    title: isFlux || isQwen || isWan ? '主扩散模型加载 (UNET)' : 'SDXL 主模型加载',
+    type: isFlux || isQwen || isWan || isZImage ? 'UNETLoader' : 'CheckpointLoaderSimple',
+    title:
+      isZImage
+        ? 'Z-Image Turbo 扩散模型加载 (UNET)'
+        : isFlux || isQwen || isWan
+          ? '主扩散模型加载 (UNET)'
+          : 'SDXL 主模型加载',
     pos: [60, 100],
     size: [260, 124],
     outputs:
-      isFlux || isQwen || isWan
+      isFlux || isQwen || isWan || isZImage
         ? [{ name: 'MODEL', type: 'MODEL' }]
         : [
             { name: 'MODEL', type: 'MODEL' },
             { name: 'CLIP', type: 'CLIP' },
             { name: 'VAE', type: 'VAE' }
           ],
-    widgets_values: isFlux || isQwen || isWan ? [modelFile, 'fp8_e4m3fn'] : [modelFile]
+    widgets_values:
+      isFlux || isQwen || isWan || isZImage
+        ? [modelFile, isZImage ? 'default' : 'fp8_e4m3fn']
+        : [modelFile]
   });
   stage1Nodes.push(unetLoader);
 
@@ -129,18 +140,27 @@ export function synthesizeDiffusionWorkflow(
   let clipNode: ComfyNode = unetLoader;
   let vaeNode: ComfyNode = unetLoader;
 
-  if (isFlux || isQwen || isWan) {
+  if (isFlux || isQwen || isWan || isZImage) {
     clipNode = gb.addNode({
       type: isFlux ? 'DualCLIPLoader' : 'CLIPLoader',
-      title: isQwen ? 'Qwen VL 文本编码器' : isWan ? 'UMT5 文本编码器' : 'DualCLIP 编码器',
+      title:
+        isZImage
+          ? 'Qwen3-4B 文本编码器'
+          : isQwen
+            ? 'Qwen VL 文本编码器'
+            : isWan
+              ? 'UMT5 文本编码器'
+              : 'DualCLIP 编码器',
       pos: [60, 275],
       size: [260, 134],
       outputs: [{ name: 'CLIP', type: 'CLIP' }],
       widgets_values: isFlux
         ? ['clip_l.safetensors', 't5xxl_fp8_e4m3fn.safetensors', 'flux']
-        : isQwen
-          ? ['qwen_2.5_vl_7b_fp8.safetensors', 'qwen_image']
-          : ['umt5_xxl_fp8_e4m3fn.safetensors', 'wan']
+        : isZImage
+          ? ['qwen_3_4b.safetensors', 'lumina2', 'default']
+          : isQwen
+            ? ['qwen_2.5_vl_7b_fp8.safetensors', 'qwen_image']
+            : ['umt5_xxl_fp8_e4m3fn.safetensors', 'wan']
     });
     stage1Nodes.push(clipNode);
 
@@ -151,7 +171,11 @@ export function synthesizeDiffusionWorkflow(
       size: [260, 108],
       outputs: [{ name: 'VAE', type: 'VAE' }],
       widgets_values: [
-        isWan ? 'wan_2.1_vae.safetensors' : isQwen ? 'qwen_image_vae.safetensors' : 'ae.safetensors'
+        isWan
+          ? 'wan_2.1_vae.safetensors'
+          : isQwen
+            ? 'qwen_image_vae.safetensors'
+            : 'ae.safetensors'
       ]
     });
     stage1Nodes.push(vaeNode);
@@ -172,7 +196,22 @@ export function synthesizeDiffusionWorkflow(
     stage1Nodes.push(loraNode);
   }
 
-  const stage2X = spec.includeLora ? 720 : 410;
+  if (isZImage) {
+    const modelSampling = gb.addNode({
+      type: 'ModelSamplingAuraFlow',
+      title: 'Z-Image AuraFlow 采样偏移',
+      pos: [370, 250],
+      size: [240, 108],
+      inputs: [{ name: 'model', type: 'MODEL' }],
+      outputs: [{ name: 'MODEL', type: 'MODEL' }],
+      widgets_values: [3, 'flow']
+    });
+    gb.connect(modelOutNode, 'MODEL', modelSampling, 'model');
+    modelOutNode = modelSampling;
+    stage1Nodes.push(modelSampling);
+  }
+
+  const stage2X = spec.includeLora ? 720 : isZImage ? 680 : 410;
 
   const posCond = gb.addNode({
     type: 'CLIPTextEncode',
@@ -186,16 +225,29 @@ export function synthesizeDiffusionWorkflow(
   gb.connect(clipNode, 'CLIP', posCond, 'clip');
   stage2Nodes.push(posCond);
 
-  const negCond = gb.addNode({
-    type: 'CLIPTextEncode',
-    title: '负向提示词编码',
-    pos: [stage2X, 315],
-    size: [300, 152],
-    inputs: [{ name: 'clip', type: 'CLIP' }],
-    outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING' }],
-    widgets_values: [spec.negativePrompt]
-  });
-  gb.connect(clipNode, 'CLIP', negCond, 'clip');
+  let negCond: ComfyNode;
+  if (isZImage) {
+    negCond = gb.addNode({
+      type: 'ConditioningZeroOut',
+      title: '负向条件归零 (Z-Image)',
+      pos: [stage2X, 315],
+      size: [300, 108],
+      inputs: [{ name: 'conditioning', type: 'CONDITIONING' }],
+      outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING' }]
+    });
+    gb.connect(posCond, 'CONDITIONING', negCond, 'conditioning');
+  } else {
+    negCond = gb.addNode({
+      type: 'CLIPTextEncode',
+      title: '负向提示词编码',
+      pos: [stage2X, 315],
+      size: [300, 152],
+      inputs: [{ name: 'clip', type: 'CLIP' }],
+      outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING' }],
+      widgets_values: [spec.negativePrompt]
+    });
+    gb.connect(clipNode, 'CLIP', negCond, 'clip');
+  }
   stage2Nodes.push(negCond);
 
   let latentSourceNode: ComfyNode;
@@ -289,8 +341,8 @@ export function synthesizeDiffusionWorkflow(
     }
   } else {
     latentSourceNode = gb.addNode({
-      type: 'EmptyLatentImage',
-      title: '空潜空间画布尺寸',
+      type: isZImage ? 'EmptySD3LatentImage' : 'EmptyLatentImage',
+      title: isZImage ? 'SD3 空潜空间画布尺寸' : '空潜空间画布尺寸',
       pos: [stage2X, stage3Y],
       size: [250, 128],
       outputs: [{ name: 'LATENT', type: 'LATENT' }],
@@ -316,10 +368,10 @@ export function synthesizeDiffusionWorkflow(
     widgets_values: [
       Math.floor(Math.random() * 900000000) + 100000,
       'randomize',
-      spec.includeLora ? 8 : 20,
-      isFlux ? 1.0 : isWan ? 6.0 : 4.5,
-      isFlux ? 'euler' : 'uni_pc',
-      isFlux || isWan ? 'simple' : 'normal',
+      spec.includeLora || isZImage ? 8 : 20,
+      isFlux || isZImage ? 1.0 : isWan ? 6.0 : 4.5,
+      isFlux ? 'euler' : isZImage ? 'res_multistep' : 'uni_pc',
+      isFlux || isWan || isZImage ? 'simple' : 'normal',
       spec.taskKind === 'i2i' ? 0.65 : 1.0
     ]
   });
@@ -453,13 +505,19 @@ export function synthesizeDiffusionWorkflow(
     ? `\n- **输入挂载位**：节点 \`#${loadImageNode.id} (${loadImageNode.title})\` 已预留输入端口，可直接通过「绑定素材」或助手指令挂载素材。`
     : '';
 
+  const samplingNote = isZImage
+    ? '8 步 Turbo 去噪（res_multistep / simple · CFG 1.0）'
+    : spec.includeLora
+      ? '8 步加速调度'
+      : '20 步标准去噪';
+
   const noteMarkdown = [
     `## ${spec.workflowName} 结构说明`,
     '',
-    `- **模型架构**：${spec.modelFamily}（${modelFile}）`,
+    `- **模型架构**：${spec.modelFamily}（\`${modelFile}\`）`,
     `- **节点规模**：${raw.nodes.length} 个核心节点 · ${raw.links.length} 条信号连线 · ${builtGroups.length} 个语义分组`,
     `- **分组阶段**：${builtGroups.map(g => g.title).join(' → ')}`,
-    `- **采样配置**：${spec.includeLora ? '8 步加速调度' : '20 步标准去噪'}${spec.includeUpscale ? ' + 4x-UltraSharp 超分精修' : ''}${inputHint}`,
+    `- **采样配置**：${samplingNote}${spec.includeUpscale ? ' + 4x-UltraSharp 超分精修' : ''}${inputHint}`,
     '',
     '> 由智能助手按语义分组拓扑自动构建，可在画布中拖拽调整分组或编辑备忘。'
   ].join('\n');

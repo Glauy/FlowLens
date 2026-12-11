@@ -10,11 +10,14 @@ import {
   WorkflowRecord,
   WorkflowVersionSource
 } from '../types/workflow';
-import { parseComfyUIWorkflow } from './parser';
+import { normalizeComfyWorkflowRawJson, parseComfyUIWorkflow } from './parser';
 import { StorageService } from './storage';
 
 export const FLOWLENS_BUNDLE_FORMAT = 'flowlens-workflow-bundle' as const;
 export const FLOWLENS_BUNDLE_VERSION = 1 as const;
+export const FLOWLENS_BATCH_BUNDLE_FORMAT = 'flowlens-workflow-batch' as const;
+export const FLOWLENS_BATCH_BUNDLE_VERSION = 1 as const;
+export const MAX_BATCH_BUNDLE_WORKFLOWS = 50;
 export const MAX_BUNDLE_ASSETS = 24;
 export const MAX_BUNDLE_VERSIONS = 12;
 export const MAX_BUNDLE_ASSET_DATA_CHARS = 16 * 1024 * 1024; // ~12MB binary encoded as base64
@@ -71,6 +74,13 @@ export interface FlowLensPortableBundle {
   versions: PortableBundleVersion[];
 }
 
+export interface FlowLensBatchBundle {
+  format: typeof FLOWLENS_BATCH_BUNDLE_FORMAT;
+  batchVersion: typeof FLOWLENS_BATCH_BUNDLE_VERSION;
+  exportedAt: number;
+  bundles: FlowLensPortableBundle[];
+}
+
 const ALLOWED_DATA_URL_PREFIXES = [
   'data:image/png',
   'data:image/jpeg',
@@ -106,6 +116,69 @@ export function isFlowLensPortableBundle(data: unknown): boolean {
       typeof data === 'object' &&
       (data as Record<string, unknown>).format === FLOWLENS_BUNDLE_FORMAT
   );
+}
+
+export function isFlowLensBatchBundle(data: unknown): boolean {
+  return Boolean(
+    data &&
+      typeof data === 'object' &&
+      (data as Record<string, unknown>).format === FLOWLENS_BATCH_BUNDLE_FORMAT
+  );
+}
+
+/**
+ * Builds the multi-workflow archive used by the library's batch export.
+ * Each entry is a complete portable bundle so notes, tags, assets and version
+ * snapshots round-trip exactly like a single-workflow `.flowlens.json` file.
+ */
+export function buildFlowLensBatchBundle(bundles: FlowLensPortableBundle[]): FlowLensBatchBundle {
+  return {
+    format: FLOWLENS_BATCH_BUNDLE_FORMAT,
+    batchVersion: FLOWLENS_BATCH_BUNDLE_VERSION,
+    exportedAt: Date.now(),
+    bundles
+  };
+}
+
+export function validateFlowLensBatchBundle(
+  data: unknown
+): { valid: true; bundle: FlowLensBatchBundle } | { valid: false; error: string } {
+  if (!isFlowLensBatchBundle(data)) {
+    return { valid: false, error: '不是有效的 FlowLens 批量归档包。' };
+  }
+  const obj = data as Record<string, unknown>;
+  if (obj.batchVersion !== FLOWLENS_BATCH_BUNDLE_VERSION) {
+    return {
+      valid: false,
+      error: `不支持的批量归档版本 (${String(obj.batchVersion)})，请升级应用后重试。`
+    };
+  }
+  if (!Array.isArray(obj.bundles) || obj.bundles.length === 0) {
+    return { valid: false, error: '批量归档包中没有可恢复的工作流。' };
+  }
+  if (obj.bundles.length > MAX_BATCH_BUNDLE_WORKFLOWS) {
+    return {
+      valid: false,
+      error: `批量归档包含 ${obj.bundles.length} 个工作流，超出上限 (${MAX_BATCH_BUNDLE_WORKFLOWS})。`
+    };
+  }
+  const bundles: FlowLensPortableBundle[] = [];
+  for (let i = 0; i < obj.bundles.length; i++) {
+    const result = validatePortableBundle(obj.bundles[i]);
+    if (!result.valid) {
+      return { valid: false, error: `第 ${i + 1} 个工作流归档无效：${result.error}` };
+    }
+    bundles.push(result.bundle);
+  }
+  return {
+    valid: true,
+    bundle: {
+      format: FLOWLENS_BATCH_BUNDLE_FORMAT,
+      batchVersion: FLOWLENS_BATCH_BUNDLE_VERSION,
+      exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+      bundles
+    }
+  };
 }
 
 export function validatePortableBundle(
@@ -346,26 +419,13 @@ export async function exportWorkflowPortableBundle(workflowId: string): Promise<
   };
 }
 
-export async function importWorkflowPortableBundle(jsonText: string): Promise<{
+async function importValidatedPortableBundle(bundle: FlowLensPortableBundle): Promise<{
   id: string;
   name: string;
   restoredAssetCount: number;
   restoredVersionCount: number;
   restoredTagCount: number;
 }> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(jsonText);
-  } catch {
-    throw new Error('归档文件不是有效的 JSON');
-  }
-
-  const validation = validatePortableBundle(parsed);
-  if (!validation.valid) {
-    throw new Error(validation.error);
-  }
-
-  const { bundle } = validation;
   const { record } = parseComfyUIWorkflow(bundle.workflow.rawJson, bundle.workflow.name);
   const now = Date.now();
   const newWorkflowId = `wf_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -474,12 +534,22 @@ export async function importWorkflowPortableBundle(jsonText: string): Promise<{
   // 6. Restore historical snapshots
   let restoredVersionCount = 0;
   for (const ver of bundle.versions) {
+    let versionRawJson = ver.rawJson;
+    try {
+      const parsedVersion = JSON.parse(ver.rawJson);
+      if (!Array.isArray(parsedVersion?.nodes)) {
+        versionRawJson = normalizeComfyWorkflowRawJson(ver.rawJson).rawJson;
+      }
+    } catch {
+      // Keep the original snapshot string when it cannot be parsed; validation already
+      // guaranteed it is valid JSON, so this only guards unexpected legacy shapes.
+    }
     await StorageService.saveWorkflowVersion({
       id: `ver_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
       workflowId: newWorkflowId,
       label: ver.label || '归档快照',
       source: ver.source || 'import',
-      rawJson: ver.rawJson,
+      rawJson: versionRawJson,
       nodeCount: ver.nodeCount || 0,
       linkCount: ver.linkCount || 0,
       createdAt: ver.createdAt || now
@@ -493,5 +563,76 @@ export async function importWorkflowPortableBundle(jsonText: string): Promise<{
     restoredAssetCount: assetIdMap.size,
     restoredVersionCount,
     restoredTagCount: tagLinks.length
+  };
+}
+
+export async function importWorkflowPortableBundle(jsonText: string): Promise<{
+  id: string;
+  name: string;
+  restoredAssetCount: number;
+  restoredVersionCount: number;
+  restoredTagCount: number;
+}> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('归档文件不是有效的 JSON');
+  }
+
+  const validation = validatePortableBundle(parsed);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+  return importValidatedPortableBundle(validation.bundle);
+}
+
+export async function importFlowLensBatchBundle(jsonText: string): Promise<{
+  workflows: Array<{ id: string; name: string }>;
+  restoredAssetCount: number;
+  restoredVersionCount: number;
+}> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('批量归档文件不是有效的 JSON');
+  }
+  const validation = validateFlowLensBatchBundle(parsed);
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const workflows: Array<{ id: string; name: string }> = [];
+  let restoredAssetCount = 0;
+  let restoredVersionCount = 0;
+  for (const bundle of validation.bundle.bundles) {
+    const result = await importValidatedPortableBundle(bundle);
+    workflows.push({ id: result.id, name: result.name });
+    restoredAssetCount += result.restoredAssetCount;
+    restoredVersionCount += result.restoredVersionCount;
+  }
+  return { workflows, restoredAssetCount, restoredVersionCount };
+}
+
+export async function exportWorkflowBatchBundle(workflowIds: string[]): Promise<{
+  filename: string;
+  jsonText: string;
+  workflowCount: number;
+}> {
+  const ids = workflowIds.slice(0, MAX_BATCH_BUNDLE_WORKFLOWS);
+  const bundles: FlowLensPortableBundle[] = [];
+  for (const id of ids) {
+    const exported = await exportWorkflowPortableBundle(id);
+    const parsed = JSON.parse(exported.jsonText) as FlowLensPortableBundle;
+    if (isFlowLensPortableBundle(parsed)) bundles.push(parsed);
+  }
+  if (bundles.length === 0) {
+    throw new Error('没有可导出的工作流');
+  }
+  return {
+    filename: `FlowLens_Batch_${bundles.length}_Workflows.flowlens.json`,
+    jsonText: JSON.stringify(buildFlowLensBatchBundle(bundles), null, 2),
+    workflowCount: bundles.length
   };
 }

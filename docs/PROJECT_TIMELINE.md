@@ -239,3 +239,56 @@
      - **真实拖放上传与内存防泄漏**：为上传弹窗补齐完整的 `onDragOver/onDragLeave/onDrop` 拖拽接收与高亮反馈；关闭/上传完成/卸载时统一 `URL.revokeObjectURL` 并清空残留表单；支持删除后重选同名文件与内联报错提示；
      - **素材中心删除同步与停播**：删除播放中音频立即停播，删除/编辑后同步调用 `onDataChange` 刷新侧边栏计数，弹窗支持 `Esc` 与点击遮罩关闭；
      - **节点绑定防误覆写参数 & 命令面板循环滚动**：绑定素材仅更新经 `isWidgetBindable` 校验的媒体文件名参数（防止误覆盖提示词）；修复命令面板首尾循环跳转时滚动索引滞后一拍的问题。
+
+---
+
+### [Round 39] 全链路审查与闭环加固：导入可打开 · 深链有出口 · 执行用原图 · 导出可回流
+
+- **用户需求背景**：“全方位审查当前项目，找出影响流程的严重问题。理清楚目标 需要形成闭环。”
+- **目标重述**：以五条主链路作为验收口径——收录闭环、理解闭环、执行闭环、复用闭环、副驾闭环；每条链路必须同时具备“入口 → 可见结果 → 失败出口 → 持久化 → 可撤销/可回导”。完整报告见 `docs/FLOW_REVIEW_AND_CLOSED_LOOP.md`。
+- **本轮根治的 P0/P1 问题**：
+  1. **API Prompt 导入不可打开**：入库时持久化规范化 UI 图，新增旧记录自愈；API 输入名写入 `api_widget_names`，修复参数错位与二次导出错位；
+  2. **子图折叠污染执行图**：运行与 API 导出改用原始 `raw`，投影图仅用于渲染；
+  3. **深链接永久加载**：启动预热存储、阅读器初始化、缺失/损坏工作流提供重试与返回；库/素材中心读取失败退出骨架屏；
+  4. **批量导出不可再导入**：新增 `flowlens-workflow-batch` 协议，批量导出包含笔记/标签/素材/版本，导入端逐包还原；
+  5. **SQLite 分类 key 唯一冲突**：自定义分类使用唯一 key，服务端对历史 `custom` 冲突自动消解；
+  6. **备份 16MB 上限**：存储路由使用 128MB 解析器；全量备份可恢复；
+  7. **IDB 删除遗留版本快照**：删除事务同步清理 `workflow_versions`，避免迁移外键失败；
+  8. **陈旧 workflow 覆盖 rawJson**：阅读器所有部分保存先读取最新记录；参数编辑/回滚/AI 改图后重算指纹；
+  9. **素材引用不刷新 / 搜索与上传失效 / 文本 URL 预览**：素材池引用即时刷新，素材中心接入真实搜索与上传 CTA，文本卡片/查看器支持服务端内容；
+  10. **Agent 闭环断点**：会话 hydration gate 防止空缓存覆盖服务端历史；库内分组改为“跳转后自动应用”；撤销失败回显；撤销创建后清理下游引用；
+  11. **Windows 生产启动**：`cross-env` + 跨平台 clean + `tsx` 运行时依赖 + `engines.node >=22.18`；
+  12. **未知 API 返回 HTML**：production 下 `/api/*` 未命中统一返回 JSON 404；
+  13. **存储架构最终收敛为服务端唯一**：正式停用浏览器 IndexedDB（历史产物），删除 `IndexedDbStorageRepository`、`src/lib/storage/idb/*` 与前端 `VITE_STORAGE_DRIVER`；服务端 SQLite 成为唯一业务数据源，空 `FLOWLENS_WORKSPACE_DIR` 时默认 `.flowlens-dev/workspace`；侧边栏常驻显示服务端存储状态，设置页展示工作区路径、数据归属与不可用警告；旧 IDB 数据不读取、不合并、不自动迁移。详见 `docs/ADR_001_SERVER_ONLY_STORAGE.md`。
+- **验证**：`npm run lint`、`npm test`（39 项）、`npm run build`、Windows `npm start` 全通过；Playwright 实测 API Prompt 导入→打开、无效深链出口、网格批量选择、名称排序、素材引用刷新、素材搜索、模拟运行归档、控制台 0 error；服务端 SQLite 实测 capabilities、分类冲突、版本级联删除与浏览器导入打开；侧边栏与设置页实测显示“服务端 SQLite”，空 env 自动使用 `.flowlens-dev/workspace`。
+
+---
+
+### [Round 40] 服务端唯一存储后的流程再审查：超时出口 · 精确撤销 · 备份完整性
+
+- **用户需求背景**：“继续审查评估还有哪些流程上面有问题，考虑清楚了。”
+- **本轮识别并落地的 P1/P2 流程加固**：
+  1. **服务端无兜底后的等待问题**：能力探测增加 5s 超时；Storage API 按操作分级超时（默认 30s、素材 120s、全量备份 300s）；素材选择、节点绑定、封面选择、素材关联工作流、版本面板全部补齐读取/操作错误态与重试按钮，不再无限转圈或只写 console。
+  2. **Agent 分组撤销精确化**：`useWorkflowOrganizer` 新增 `captureLayoutSnapshot / restoreLayoutSnapshot`；应用分组前捕获布局，撤销时只恢复该次分组前状态，不再误撤后续拖拽/参数操作。
+  3. **Trace 鉴权闭环**：开发期 Trace 实时流从 `EventSource` 改为 `apiFetch` + ReadableStream，可携带 `FLOWLENS_ACCESS_TOKEN`；Trace 固化用例也统一走 `apiFetch`，不再 401 静默失败。
+  4. **全量备份完整性**：导入前校验备份字段（拒绝无关 JSON）；备份新增并恢复 `agent_sessions`；导入时自动归一化旧版 API-format 工作流与版本快照，避免旧坏数据进入新库。
+  5. **服务端并发健壮性**：SQLite `ensureDb` / `initialize` 增加 in-flight Promise 复用；所有 `/api/v1/storage/*` 路由执行前幂等初始化，避免首次并发重复开连接/重复播种。
+  6. **大库对比召回**：对比改为服务端按 workflowId 直读 SQLite 补全缺失图，不再依赖前端上传的 12 条 peer 预算；用户明确点名的两个工作流优先于当前画布工作流。
+- **验证**：`npm run lint`、`npm test`（39 项）、`npm run build` 通过；新增备份恢复 Agent 会话、非法备份拒绝、显式对比目标、OpenCode 快路径/自由问答/Provider 映射测试；生产启动与静态资源/API 同源验证通过；实测导入工作流后重启服务端，数据仍从 SQLite 正确读取。
+
+---
+
+### [Round 41] Agent 体系专项审查：Pi / OpenCode 运行时契约对齐与切换规范
+
+- **用户需求背景**：“深入排查一下整个agent体系是否规范合理，当前好像用了pi，后面可以切换opencode。”
+- **审查结论**：分层与共享资产（Prompt / Skill / Tool / Trace / Eval）方向正确；Pi 是完整默认运行时；OpenCode 已从单次问答补齐为“确定性工作流快路径 + 自由问答”，但并非 Pi 的 100% 等价（无 FlowLens 工具循环、无 token 级流式）。完整矩阵与切换步骤见 `docs/AGENT_RUNTIME_ARCHITECTURE_AND_SWITCH.md`。
+- **本轮落地**：
+  1. **OpenCode 运行时能力对齐**：调用模型前先执行与 Pi 共用的 `executeServerComfyDomainTask`，体检/对比/导览/控制面/创建/改写/分组/绑定等结构化任务不再退化成文本；提案统一走 `buildPiProposalActions`。
+  2. **Provider 映射规范化**：优先使用显式 `providerId`（gemini→google、glm→zhipuai、deepseek→deepseek、openai_compatible→openai），支持 `OPENCODE_PROVIDER_ID` 覆盖；不再仅凭模型名前缀猜测。
+  3. **Profile 语义修复**：`opencode-product-copilot` 不再被偏好读取逻辑强制改回 Pi；Pi 的 `fast-structured-agent` 真正变为“单次调用、禁用工具循环”的快档位。
+  4. **默认 Provider 选择修复**：前端 hydration 优先选择 `configured=true` 的 Provider，避免默认 Gemini 未配置而 DeepSeek 可用时仍发 Gemini。
+  5. **流式/中止修复**：任务流与 Trace 流同时支持 LF/CRLF SSE 与最后一帧；客户端中止时 Trace 不再误记 completed。
+  6. **运行时状态清晰化**：设置页展示 activeRuntime / 可用运行时；OpenCode 未配置时显示“OpenCode 未就绪（图谱工具链可用）”。
+- **验证**：`npm run lint`、`npm test`（39 项）、`npm run build` 通过；新增 OpenCode 无服务器 URL 时仍走确定性快路径、OpenCode mock 服务自由问答、Provider 映射单测。
+- **下一波**：OpenCode Tool Bridge（call_tool → FlowLens 工具 → observation 回传）、per-scope 会话串行队列、OpenCode token 级 SSE。
+- **下一波 P1**：精确分组撤销、全量备份“替换/合并”语义、大库对比召回与 Trace Replay 保真。

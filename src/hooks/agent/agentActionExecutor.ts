@@ -6,7 +6,7 @@
 import { ComfyWorkflowRaw } from '../../types/workflow';
 import { WorkflowProposalAction } from '../../lib/backend';
 import { StorageService } from '../../lib/storage';
-import { extractMetadata, parseComfyUIWorkflow } from '../../lib/parser';
+import { computeFingerprint, extractMetadata, parseComfyUIWorkflow } from '../../lib/parser';
 import { computeSmartLayout, computeTopologySignature, resolveLayoutViewId } from '../../lib/layout';
 import { SemanticGroupAssignment } from '../../lib/workflowOrganizer';
 import {
@@ -23,6 +23,7 @@ export interface AgentActionCallbacks {
   onOpenWorkflow: (workflowId: string, focusNodeIds?: string[]) => void;
   onDataMutated?: () => void;
   onApplyCanvasGroups?: (assignments: SemanticGroupAssignment[]) => void;
+  onDeferCanvasGroups?: (workflowId: string, assignments: SemanticGroupAssignment[]) => void;
   onUndoCanvasGroups?: () => void;
   onFocusCanvasNodes?: (nodeIds: string[], options?: FocusNodesOptions) => void;
   onPatchWorkflowRaw?: (patchedRaw: ComfyWorkflowRaw, highlightNodeIds?: string[]) => void;
@@ -44,6 +45,7 @@ export async function executeSingleProposalAction(
     onOpenWorkflow,
     onDataMutated,
     onApplyCanvasGroups,
+    onDeferCanvasGroups,
     onUndoCanvasGroups,
     onFocusCanvasNodes,
     onPatchWorkflowRaw,
@@ -272,6 +274,13 @@ export async function executeSingleProposalAction(
 
     case 'ASSIGN_GROUPS': {
       if (!onApplyCanvasGroups) {
+        if (action.workflowId && onDeferCanvasGroups) {
+          onDeferCanvasGroups(action.workflowId, action.assignments);
+          onOpenWorkflow(action.workflowId);
+          return {
+            summaryText: '已跳转至工作流画布，分组将在画布加载后自动应用'
+          };
+        }
         if (action.workflowId) {
           onOpenWorkflow(action.workflowId);
           return { summaryText: '已跳转至工作流画布，请在画布中应用分组' };
@@ -320,6 +329,7 @@ export async function executeSingleProposalAction(
       await StorageService.saveWorkflow({
         ...existingWf,
         rawJson: nextRawJson,
+        fingerprint: computeFingerprint(action.patchedRaw),
         nodeCount: action.patchedRaw.nodes?.length || 0,
         linkCount: action.patchedRaw.links?.length || 0,
         modelInfo: detectedModel !== 'Universal' ? detectedModel : existingWf.modelInfo,
@@ -436,6 +446,7 @@ export async function undoProposalSnapshot(
         await StorageService.saveWorkflow({
           ...wf,
           rawJson: snap.previousRawJson,
+          fingerprint: computeFingerprint(parsedPrev),
           nodeCount: snap.previousNodeCount,
           linkCount: snap.previousLinkCount,
           modelInfo: snap.previousModelInfo,

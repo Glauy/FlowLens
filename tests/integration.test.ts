@@ -9,10 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SqliteWorkspaceRepository } from '../server/storage/sqliteWorkspaceRepository.ts';
-import {
-  applyValidatedParamPatches,
-  compactObservationForPrompt
-} from '../server/agent/adapters/piEmbeddedAdapter.ts';
+import { applyValidatedParamPatches } from '../server/agent/packs/flowlens/paramPatchApplier.ts';
+import { compactObservationForPrompt } from '@agent-core/core';
 import { validateComfyUiBaseUrl } from '../server/services/comfyUiConnector.ts';
 import {
   convertComfyWorkflowToApiPrompt,
@@ -192,13 +190,22 @@ test('SqliteWorkspaceRepository supports atomic persistence, agent sessions, bac
     const backup = await repo.exportFullBackup();
     assert.ok(Array.isArray(backup.workflows));
     assert.equal((backup.workflows as unknown[]).length, 1);
+    assert.ok(Array.isArray(backup.agent_sessions));
 
     await repo.deleteWorkflow('wf_int_1');
     assert.equal(await repo.getWorkflowById('wf_int_1'), null);
+    await repo.saveAgentSession('canvas:wf_int_1', []);
 
     const restored = await repo.importFullBackup(backup);
     assert.equal(restored.importedCount, 1);
     assert.ok(await repo.getWorkflowById('wf_int_1'));
+    const restoredSession = await repo.getAgentSession('canvas:wf_int_1');
+    assert.equal(restoredSession?.messages.length, 2);
+
+    await assert.rejects(
+      () => repo.importFullBackup({ hello: 'not-a-flowlens-backup' }),
+      /备份文件格式无效/
+    );
   } finally {
     repo.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

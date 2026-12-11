@@ -13,11 +13,47 @@ import type {
   WorkflowRecord,
   WorkflowVersionRecord
 } from '../../../src/types/workflow.ts';
+import {
+  computeFingerprint,
+  normalizeComfyWorkflowRawJson
+} from '../../../src/lib/parser.ts';
 import { mapAssetRow, type SqliteAssetStore } from './assetStore.ts';
 import { resolveConfinedPath } from './fileStore.ts';
 import type { SqliteDatabaseLike } from './schema.ts';
 import type { SqliteTaxonomyStore } from './taxonomyStore.ts';
 import type { SqliteWorkflowStore } from './workflowStore.ts';
+
+/** Heals backups produced by older builds that stored API-prompt JSON as rawJson. */
+function normalizeImportedWorkflow(wf: WorkflowRecord): WorkflowRecord {
+  try {
+    const normalized = normalizeComfyWorkflowRawJson(wf.rawJson);
+    if (!normalized.repaired) return wf;
+    return {
+      ...wf,
+      rawJson: normalized.rawJson,
+      fingerprint: computeFingerprint(normalized.raw),
+      nodeCount: normalized.raw.nodes.length,
+      linkCount: normalized.raw.links.length
+    };
+  } catch {
+    return wf;
+  }
+}
+
+function normalizeImportedVersion(version: WorkflowVersionRecord): WorkflowVersionRecord {
+  try {
+    const normalized = normalizeComfyWorkflowRawJson(version.rawJson);
+    if (!normalized.repaired) return version;
+    return {
+      ...version,
+      rawJson: normalized.rawJson,
+      nodeCount: normalized.raw.nodes.length,
+      linkCount: normalized.raw.links.length
+    };
+  } catch {
+    return version;
+  }
+}
 
 export class SqliteBackupAndSessionStore {
   private readonly workspaceDir: string;
@@ -114,6 +150,9 @@ export class SqliteBackupAndSessionStore {
         'SELECT id, workflow_id, label, source, node_count, link_count, raw_json, created_at FROM workflow_versions ORDER BY created_at DESC'
       )
       .all();
+    const agentSessionsRaw = db
+      .prepare('SELECT scope_key, messages_json, updated_at FROM agent_sessions')
+      .all();
 
     return {
       version: 1,
@@ -143,11 +182,29 @@ export class SqliteBackupAndSessionStore {
         linkCount: Number(r.link_count || 0),
         rawJson: String(r.raw_json || '{}'),
         createdAt: Number(r.created_at || Date.now())
+      })),
+      agent_sessions: agentSessionsRaw.map(r => ({
+        scopeKey: String(r.scope_key),
+        messagesJson: String(r.messages_json || '[]'),
+        updatedAt: Number(r.updated_at || Date.now())
       }))
     };
   }
 
   async importFullBackup(data: Record<string, unknown>): Promise<{ importedCount: number }> {
+    const hasBackupContent = [
+      'workflows',
+      'categories',
+      'tags',
+      'assets',
+      'workflow_assets',
+      'workflow_notes',
+      'workflow_layouts'
+    ].some(key => Array.isArray(data[key]));
+    if (!hasBackupContent) {
+      throw new Error('备份文件格式无效：缺少 workflows / categories / tags / assets 等备份字段');
+    }
+
     await this.initializeRepo();
     const db = await this.ensureDb();
     const categories = Array.isArray(data.categories) ? (data.categories as TagCategory[]) : [];
@@ -169,13 +226,16 @@ export class SqliteBackupAndSessionStore {
     const versions = Array.isArray(data.workflow_versions)
       ? (data.workflow_versions as WorkflowVersionRecord[])
       : [];
+    const agentSessions = Array.isArray(data.agent_sessions)
+      ? (data.agent_sessions as { scopeKey: string; messagesJson: string }[])
+      : [];
 
     db.exec('BEGIN');
     try {
       for (const c of categories) await this.taxonomyStore.saveCategory(c);
       for (const t of tags) await this.taxonomyStore.saveTag(t);
       for (const a of assets) await this.assetStore.saveAsset(a);
-      for (const w of workflows) await this.workflowStore.saveWorkflow(w);
+      for (const w of workflows) await this.workflowStore.saveWorkflow(normalizeImportedWorkflow(w));
 
       const groupedTags = new Map<string, { tagId: string; isAutoDetected?: boolean }[]>();
       for (const wt of wfTags) {
@@ -192,7 +252,18 @@ export class SqliteBackupAndSessionStore {
       for (const wa of wfAssets) await this.assetStore.linkAssetToWorkflow(wa);
       for (const n of notes) await this.workflowStore.saveWorkflowNote(n.workflowId, n.markdown);
       for (const l of layouts) await this.workflowStore.saveWorkflowLayout(l);
-      for (const v of versions) await this.workflowStore.saveWorkflowVersion(v);
+      for (const v of versions) await this.workflowStore.saveWorkflowVersion(normalizeImportedVersion(v));
+      for (const session of agentSessions) {
+        if (!session || typeof session.scopeKey !== 'string') continue;
+        try {
+          const parsed = JSON.parse(session.messagesJson);
+          if (Array.isArray(parsed)) {
+            await this.saveAgentSession(session.scopeKey, parsed);
+          }
+        } catch {
+          // Skip malformed session history rather than aborting the whole restore.
+        }
+      }
 
       db.exec('COMMIT');
       return { importedCount: workflows.length };

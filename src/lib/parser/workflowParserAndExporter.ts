@@ -31,8 +31,9 @@ export function parseComfyUIWorkflow(
   }
 
   let raw: ComfyWorkflowRaw;
+  const isUiFormat = Boolean(parsed && Array.isArray(parsed.nodes));
 
-  if (parsed && Array.isArray(parsed.nodes)) {
+  if (isUiFormat) {
     raw = {
       last_node_id: parsed.last_node_id || parsed.nodes.length,
       last_link_id: parsed.last_link_id || (parsed.links ? parsed.links.length : 0),
@@ -75,6 +76,7 @@ export function parseComfyUIWorkflow(
       const inputsObj = nodeData.inputs || {};
       const nodeInputs: any[] = [];
       const widgetsValues: any[] = [];
+      const widgetNames: string[] = [];
 
       Object.entries(inputsObj).forEach(([inputName, val]: [string, any]) => {
         if (Array.isArray(val) && val.length === 2) {
@@ -90,6 +92,7 @@ export function parseComfyUIWorkflow(
           });
         } else {
           widgetsValues.push(val);
+          widgetNames.push(String(inputName));
           nodeInputs.push({
             name: inputName,
             type: typeof val === 'number' ? 'FLOAT' : 'STRING',
@@ -107,6 +110,7 @@ export function parseComfyUIWorkflow(
         inputs: nodeInputs,
         outputs: [{ name: 'OUTPUT', type: 'ANY', links: [], slot_index: 0 }],
         widgets_values: widgetsValues,
+        api_widget_names: widgetNames,
         title: classType
       });
     });
@@ -140,10 +144,36 @@ export function parseComfyUIWorkflow(
     linkCount: raw.links.length,
     modelInfo,
     extractedMeta: meta,
-    rawJson: jsonStr
+    // API-format prompts must be persisted as the normalized UI graph. Keeping the
+    // original API object here makes the imported record unreadable in the canvas
+    // (raw.nodes is undefined) and poisons backups / portable bundles.
+    rawJson: isUiFormat ? jsonStr : JSON.stringify(raw, null, 2)
   };
 
   return { raw, record, suggestedTags };
+}
+
+/**
+ * Repairs legacy records that stored a ComfyUI API-format prompt as `rawJson`.
+ * Returns the parsed UI graph plus a JSON string that is safe to persist/reopen.
+ */
+export function normalizeComfyWorkflowRawJson(jsonStr: string): {
+  raw: ComfyWorkflowRaw;
+  rawJson: string;
+  repaired: boolean;
+} {
+  const parsed = JSON.parse(jsonStr);
+  if (parsed && Array.isArray(parsed.nodes)) {
+    // Return the stored UI graph untouched: re-running the UI-format normalizer would
+    // drop extended fields such as definitions.subgraphs and api_widget_names.
+    return {
+      raw: parsed as ComfyWorkflowRaw,
+      rawJson: jsonStr,
+      repaired: false
+    };
+  }
+  const { raw } = parseComfyUIWorkflow(jsonStr);
+  return { raw, rawJson: JSON.stringify(raw, null, 2), repaired: true };
 }
 
 export interface ComfyApiPromptNode {
@@ -259,18 +289,20 @@ export function convertComfyWorkflowToApiPrompt(
     }
 
     const knownNames = KNOWN_WIDGET_NAMES_BY_TYPE[node.type] || [];
+    const apiWidgetNames = Array.isArray(node.api_widget_names) ? node.api_widget_names : [];
     const widgetVals = Array.isArray(node.widgets_values) ? node.widgets_values : [];
     let unlinkedCursor = 0;
 
     for (let idx = 0; idx < widgetVals.length; idx++) {
       const val = widgetVals[idx];
       if (val === undefined) continue;
+      const apiWidgetName = apiWidgetNames[idx];
       const knownName = knownNames[idx];
-      if (knownName === 'control_after_generate' || knownName === 'upload') {
+      if (!apiWidgetName && (knownName === 'control_after_generate' || knownName === 'upload')) {
         continue;
       }
 
-      let fieldName = knownName;
+      let fieldName = apiWidgetName || knownName;
       if (!fieldName) {
         while (
           unlinkedCursor < unlinkedWidgetInputNames.length &&

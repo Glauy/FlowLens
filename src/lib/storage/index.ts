@@ -3,17 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { IndexedDbStorageRepository } from './indexedDbRepository';
 import { RemoteSqliteStorageRepository } from './remoteSqliteRepository';
 import type {
+  ActiveStorageModeInfo,
   IWorkspaceStorageRepository,
-  StorageDriverMode,
+  ResolvedStorageMode,
+  StorageModeSource,
   SystemCapabilitiesResponse
 } from './types';
 
 export type {
+  ActiveStorageModeInfo,
   IWorkspaceStorageRepository,
-  StorageDriverMode,
+  StorageModeSource,
   ResolvedStorageMode,
   SystemCapabilitiesResponse,
   SystemStorageCapability,
@@ -30,74 +32,112 @@ function sanitizeApiBase(raw?: string): string {
   if (/^https?:\/\/[^/\s]+/i.test(trimmed)) return trimmed;
   return '/api/v1';
 }
-function sanitizeStorageDriver(raw?: string): StorageDriverMode {
-  const normalized = (raw || '').trim().toLowerCase();
-  if (normalized === 'indexeddb' || normalized === 'remote' || normalized === 'auto') {
-    return normalized;
-  }
-  return 'auto';
-}
 const API_BASE = sanitizeApiBase(ENV.VITE_PYTHON_API_BASE);
-const CONFIGURED_DRIVER = sanitizeStorageDriver(ENV.VITE_STORAGE_DRIVER);
-
-const indexedDbRepo = new IndexedDbStorageRepository();
 const remoteSqliteRepo = new RemoteSqliteStorageRepository(API_BASE);
 
 let activeRepoPromise: Promise<IWorkspaceStorageRepository> | null = null;
 let cachedCapabilities: SystemCapabilitiesResponse | null = null;
+let activeStorageModeInfo: ActiveStorageModeInfo | null = null;
+let hasLoggedActiveMode = false;
 
-export async function fetchSystemCapabilities(): Promise<SystemCapabilitiesResponse | null> {
-  if (cachedCapabilities) return cachedCapabilities;
+export async function fetchSystemCapabilities(
+  forceRefresh: boolean = false
+): Promise<SystemCapabilitiesResponse | null> {
+  if (cachedCapabilities && !forceRefresh) return cachedCapabilities;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
     const res = await fetch(`${API_BASE}/system/capabilities`, {
       method: 'GET',
-      headers: { Accept: 'application/json' }
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
     });
     if (!res.ok) return null;
     cachedCapabilities = (await res.json()) as SystemCapabilitiesResponse;
     return cachedCapabilities;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** Re-probes the server without changing the already-active repository. */
+export async function refreshSystemCapabilities(): Promise<SystemCapabilitiesResponse | null> {
+  return fetchSystemCapabilities(true);
+}
+
+/**
+ * Pure server-storage health rule (also unit-tested). There is no browser
+ * fallback: capabilities only tell us whether the one server backend is usable.
+ */
+export function resolveServerStorageModeInfo(
+  capabilities: SystemCapabilitiesResponse | null
+): { source: StorageModeSource; warning?: string } {
+  if (!capabilities) {
+    return {
+      source: 'server-unreachable',
+      warning:
+        '无法连接服务端存储能力探测，当前无法读写工作流。请确认服务端已启动后刷新页面。'
+    };
+  }
+  if (!capabilities.storage?.configured) {
+    return {
+      source: 'server-unconfigured',
+      warning:
+        '服务端没有可用的工作区（FLOWLENS_WORKSPACE_DIR 配置无效）。请修正服务端配置并重启；本应用不再回退到浏览器存储。'
+    };
+  }
+  return { source: 'server-workspace' };
 }
 
 export async function resolveStorageRepository(): Promise<IWorkspaceStorageRepository> {
   if (activeRepoPromise) return activeRepoPromise;
 
   activeRepoPromise = (async () => {
-    if (CONFIGURED_DRIVER === 'indexeddb') {
-      return indexedDbRepo;
-    }
-    if (CONFIGURED_DRIVER === 'remote') {
-      return remoteSqliteRepo;
-    }
-
-    // 'auto' mode: stay on zero-config IndexedDB unless server explicitly configures a Workspace + SQLite directory
     const caps = await fetchSystemCapabilities();
-    if (caps?.storage?.mode === 'sqlite-workspace' && caps.storage.configured) {
-      return remoteSqliteRepo;
-    }
-    return indexedDbRepo;
+    const decision = resolveServerStorageModeInfo(caps);
+    activeStorageModeInfo = {
+      driverId: 'sqlite-workspace',
+      source: decision.source,
+      serverCapabilities: caps,
+      warning: decision.warning
+    };
+    return remoteSqliteRepo;
   })();
 
-  return activeRepoPromise;
+  const resolved = await activeRepoPromise;
+  if (!hasLoggedActiveMode && activeStorageModeInfo) {
+    hasLoggedActiveMode = true;
+    const info = activeStorageModeInfo;
+    console.info(
+      `[FlowLens] Active storage: server-sqlite (${info.source})` +
+        (info.serverCapabilities?.storage.workspaceDir
+          ? ` · workspace=${info.serverCapabilities.storage.workspaceDir}`
+          : '')
+    );
+  }
+  return resolved;
 }
 
-export function getConfiguredStorageDriverMode(): StorageDriverMode {
-  return CONFIGURED_DRIVER;
+export async function getActiveStorageModeInfo(): Promise<ActiveStorageModeInfo> {
+  if (!activeStorageModeInfo) {
+    await resolveStorageRepository();
+  }
+  return activeStorageModeInfo!;
+}
+
+export function getResolvedStorageDriverId(): ResolvedStorageMode {
+  return 'sqlite-workspace';
 }
 
 /**
- * Stable Facade keeping existing callers untouched while dynamically delegating
- * to IndexedDbStorageRepository (default) or RemoteSqliteStorageRepository (configured).
+ * Stable Facade keeping UI callers untouched. The browser is stateless: every
+ * read/write delegates to the server SQLite workspace repository.
  */
 export const StorageService: IWorkspaceStorageRepository = {
   get driverId() {
-    return cachedCapabilities?.storage?.mode === 'sqlite-workspace' &&
-      cachedCapabilities.storage.configured &&
-      CONFIGURED_DRIVER !== 'indexeddb'
-      ? 'sqlite-workspace'
-      : 'indexeddb';
+    return getResolvedStorageDriverId();
   },
 
   async initialize() {

@@ -22,7 +22,7 @@ import {
   createWorkspaceStorageRouter,
   getWorkspaceRuntimeConfig
 } from '../server/storage/workspaceRouter.ts';
-import { createAgentRouter } from '../server/agent/agentRouter.ts';
+import { createAgentRouter } from '../server/agent/hosts/flowlens/agentRouter.ts';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   attachComfyWsServer,
@@ -232,10 +232,11 @@ function buildTestApp(): express.Express {
         allowCustomComfyUrl: isCustomComfyUrlAllowed()
       },
       storage: {
-        mode: ws.configured ? 'sqlite-workspace' : 'indexeddb',
+        mode: 'sqlite-workspace',
         configured: ws.configured,
         workspaceDir: ws.workspaceDir || undefined,
-        sqlitePath: ws.sqlitePath || undefined
+        sqlitePath: ws.sqlitePath || undefined,
+        workspaceSource: ws.usingDefaultDir ? 'default' : 'env'
       }
     });
   });

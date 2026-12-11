@@ -31,6 +31,19 @@ export class SqliteTaxonomyStore {
 
   async saveCategory(cat: TagCategory): Promise<void> {
     const db = await this.ensureDb();
+    // `categories.key` is UNIQUE for stable taxonomy lookups, while older IDB data
+    // may contain multiple custom dimensions all keyed "custom". Resolve collisions
+    // deterministically instead of aborting a whole backup restore.
+    let resolvedKey = String(cat.key);
+    let suffix = 0;
+    while (
+      db
+        .prepare('SELECT id FROM categories WHERE key = ? AND id != ?')
+        .get(resolvedKey, cat.id)
+    ) {
+      suffix += 1;
+      resolvedKey = `${cat.key}_${cat.id}${suffix > 1 ? `_${suffix}` : ''}`;
+    }
     db.prepare(
       `INSERT INTO categories (id, key, name, description, color, icon, is_system, sort_order)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -44,7 +57,7 @@ export class SqliteTaxonomyStore {
          sort_order = excluded.sort_order`
     ).run(
       cat.id,
-      cat.key,
+      resolvedKey,
       cat.name,
       cat.description || '',
       cat.color || '#6b7280',

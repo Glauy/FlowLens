@@ -11,7 +11,9 @@ import {
 } from '../../../lib/parser';
 import { extractComfyWorkflowFromImage } from '../../../lib/parser/comfyImageExtractor';
 import {
+  importFlowLensBatchBundle,
   importWorkflowPortableBundle,
+  isFlowLensBatchBundle,
   isFlowLensPortableBundle
 } from '../../../lib/workflowBundle';
 import { StorageService } from '../../../lib/storage';
@@ -258,14 +260,29 @@ export async function importPastedWorkflowText(
   existingWorkflows: (WorkflowRecord | WorkflowSummaryRecord)[],
   existingByFingerprint: Map<string, WorkflowRecord | WorkflowSummaryRecord>
 ): Promise<{ summary: ImportedWorkflowSummary; banner: ImportResultBanner }> {
-  let maybeBundle = false;
+  let parsedJson: unknown = null;
   try {
-    maybeBundle = isFlowLensPortableBundle(JSON.parse(jsonText));
+    parsedJson = JSON.parse(jsonText);
   } catch {
-    maybeBundle = false;
+    parsedJson = null;
   }
 
-  if (maybeBundle) {
+  if (isFlowLensBatchBundle(parsedJson)) {
+    const restored = await importFlowLensBatchBundle(jsonText);
+    return {
+      summary: {
+        id: restored.workflows[0]?.id || '',
+        name: restored.workflows[0]?.name || '批量归档',
+        similarMatches: []
+      },
+      banner: {
+        type: 'success',
+        text: `已还原批量归档：${restored.workflows.length} 个工作流（含 ${restored.restoredAssetCount} 个素材、${restored.restoredVersionCount} 份历史快照）`
+      }
+    };
+  }
+
+  if (isFlowLensPortableBundle(parsedJson)) {
     const restored = await importWorkflowPortableBundle(jsonText);
     return {
       summary: { id: restored.id, name: restored.name, similarMatches: [] },
@@ -305,6 +322,7 @@ export async function processImportFilesBatch(
   let bundleRestoredCount = 0;
   let bundleRestoredAssets = 0;
   let bundleRestoredVersions = 0;
+  let batchRestoredWorkflowCount = 0;
   const errors: string[] = [];
   let lastImportedInfo: ImportedWorkflowSummary | null = null;
 
@@ -343,14 +361,26 @@ export async function processImportFilesBatch(
         else createdIds.push(res.id);
       } else {
         const text = await file.text();
-        let maybeBundle = false;
+        let parsedJson: unknown = null;
         try {
-          maybeBundle = isFlowLensPortableBundle(JSON.parse(text));
+          parsedJson = JSON.parse(text);
         } catch {
-          maybeBundle = false;
+          parsedJson = null;
         }
 
-        if (maybeBundle) {
+        if (isFlowLensBatchBundle(parsedJson)) {
+          const restored = await importFlowLensBatchBundle(text);
+          const first = restored.workflows[0];
+          lastImportedInfo = {
+            id: first?.id || '',
+            name: first?.name || '批量归档',
+            similarMatches: []
+          };
+          restored.workflows.forEach(item => createdIds.push(item.id));
+          batchRestoredWorkflowCount += restored.workflows.length;
+          bundleRestoredAssets += restored.restoredAssetCount;
+          bundleRestoredVersions += restored.restoredVersionCount;
+        } else if (isFlowLensPortableBundle(parsedJson)) {
           const restored = await importWorkflowPortableBundle(text);
           lastImportedInfo = { id: restored.id, name: restored.name, similarMatches: [] };
           createdIds.push(restored.id);
@@ -386,13 +416,20 @@ export async function processImportFilesBatch(
         `还原 ${bundleRestoredCount} 份归档包（含 ${bundleRestoredAssets} 个素材与 ${bundleRestoredVersions} 份快照）`
       );
     }
+    if (batchRestoredWorkflowCount > 0) {
+      suffixParts.push(
+        `还原 ${batchRestoredWorkflowCount} 个批量归档工作流（含 ${bundleRestoredAssets} 个素材与 ${bundleRestoredVersions} 份快照）`
+      );
+    }
     const suffix = suffixParts.length > 0 ? `（${suffixParts.join('；')}）` : '';
     const hasSimilar = Boolean(lastImportedInfo && lastImportedInfo.similarMatches.length > 0);
     const banner: ImportResultBanner = {
       type: (updatedCount > 0 && createdIds.length === 0) || hasSimilar ? 'warning' : 'success',
       text:
         fileArr.length === 1
-          ? updatedCount > 0
+          ? batchRestoredWorkflowCount > 0
+            ? `已还原批量归档：${batchRestoredWorkflowCount} 个工作流${suffix}`
+            : updatedCount > 0
             ? `检测到结构相同的工作流，已保留原有笔记并完成更新${suffix}`
             : `已成功收录 1 份工作流「${lastImportedInfo?.name || ''}」${suffix}`
           : `批量处理完成：新增 ${createdIds.length} 份，更新 ${updatedCount} 份${suffix}`

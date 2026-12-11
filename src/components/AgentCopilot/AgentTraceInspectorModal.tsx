@@ -19,6 +19,7 @@ import {
   FlaskConical,
   BookmarkPlus
 } from 'lucide-react';
+import { apiFetch } from '../../lib/accessToken';
 import type { AgentTraceRecord, AgentTraceSpan } from '../../lib/backend/traceProtocol';
 import { TraceEvalPanel } from './TraceEvalPanel';
 import { TraceRunsSidebar, TraceFilterStatus } from './trace/TraceRunsSidebar';
@@ -222,7 +223,7 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
                   if (!activeTrace || pinState === 'pinning') return;
                   setPinState('pinning');
                   try {
-                    const res = await fetch(
+                    const res = await apiFetch(
                       `${EVAL_API_BASE}/assistant/evals/from-trace/${encodeURIComponent(activeTrace.traceId)}`,
                       {
                         method: 'POST',

@@ -41,25 +41,48 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [uploadType, setUploadType] = useState<AssetType>('showcase');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const runAssetAction = async (action: () => Promise<void>) => {
+    setActionError(null);
+    try {
+      await action();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '素材操作失败，请检查服务端存储后重试。');
+    }
+  };
 
   const loadAssets = async () => {
     setIsLoading(true);
-    const list = await StorageService.getAllAssets();
-    setAllAssets(list.sort((a, b) => b.createdAt - a.createdAt));
-    setIsLoading(false);
+    setLoadError(null);
+    try {
+      await StorageService.initialize();
+      const list = await StorageService.getAllAssets();
+      setAllAssets(list.sort((a, b) => b.createdAt - a.createdAt));
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : '素材库读取失败，请重试。');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
-    loadAssets();
+    void loadAssets();
   }, []);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
-    await onUploadNew(file, uploadType, file.name);
-    await loadAssets();
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    try {
+      await onUploadNew(file, uploadType, file.name);
+      await loadAssets();
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : '素材上传失败，请重试。');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
   const filteredAssets = allAssets.filter(a =>
@@ -128,11 +151,28 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
           </div>
         </div>
 
+        {actionError && (
+          <div className="mx-4 mt-3 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text break-words">
+            {actionError}
+          </div>
+        )}
+
         {/* Assets Grid */}
         <div className="flex-1 overflow-y-auto p-4">
           {isLoading ? (
             <div className="h-48 flex items-center justify-center text-xs text-text-muted font-mono">
               加载素材库中...
+            </div>
+          ) : loadError ? (
+            <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-status-danger-text gap-3 px-6">
+              <span className="break-words">{loadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadAssets()}
+                className="h-8 px-3.5 rounded-md bg-primary-base hover:bg-primary-hover text-text-on-primary text-xs font-medium cursor-pointer"
+              >
+                重新加载
+              </button>
             </div>
           ) : filteredAssets.length === 0 ? (
             <div className="h-48 flex flex-col items-center justify-center text-center text-xs text-text-muted">
@@ -200,7 +240,7 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                       <div className="pt-1 flex items-center gap-1 border-t border-border-subtle">
                         {/* Set as Cover button */}
                         <button
-                          onClick={() => onSelectAsCover(asset.id)}
+                          onClick={() => void runAssetAction(() => onSelectAsCover(asset.id))}
                           className={`flex-1 py-1 rounded-sm text-[10px] font-medium transition-colors cursor-pointer flex items-center justify-center gap-1 ${
                             isCover
                               ? 'bg-status-warning-base text-status-warning-on'
@@ -215,7 +255,11 @@ export const AssetPickerModal: React.FC<AssetPickerModalProps> = ({
                         {/* Link / Unlink button */}
                         {!isLinked && (
                           <button
-                            onClick={() => onLinkAsset(asset.id, asset.type || 'showcase')}
+                            onClick={() =>
+                              void runAssetAction(() =>
+                                onLinkAsset(asset.id, asset.type || 'showcase')
+                              )
+                            }
                             className="px-2.5 py-1 bg-primary-soft hover:bg-primary-base text-primary-text hover:text-text-on-primary border border-primary-border rounded-sm text-[10px] font-medium transition-colors cursor-pointer"
                             title="关联引用到当前工作流"
                           >

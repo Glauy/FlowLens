@@ -25,6 +25,7 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
 }) => {
   const [tagsToAdd, setTagsToAdd] = useState<Set<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const toggleTag = (tagId: string) => {
     const next = new Set(tagsToAdd);
@@ -39,20 +40,26 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
       return;
     }
     setIsSubmitting(true);
-    for (const wfId of selectedWorkflowIds) {
-      const existing = await StorageService.getWorkflowTags(wfId);
-      const existingIds = new Set(existing.map(e => e.tag.id));
-      const combined = [
-        ...existing.map(e => ({ tagId: e.tag.id, isAutoDetected: e.isAutoDetected })),
-        ...Array.from(tagsToAdd)
-          .filter(tId => !existingIds.has(tId))
-          .map(tId => ({ tagId: tId, isAutoDetected: false }))
-      ];
-      await StorageService.setWorkflowTags(wfId, combined);
+    setError(null);
+    try {
+      for (const wfId of selectedWorkflowIds) {
+        const existing = await StorageService.getWorkflowTags(wfId);
+        const existingIds = new Set(existing.map(e => e.tag.id));
+        const combined = [
+          ...existing.map(e => ({ tagId: e.tag.id, isAutoDetected: e.isAutoDetected })),
+          ...Array.from(tagsToAdd)
+            .filter(tId => !existingIds.has(tId))
+            .map(tId => ({ tagId: tId, isAutoDetected: false }))
+        ];
+        await StorageService.setWorkflowTags(wfId, combined);
+      }
+      onSuccess();
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '批量应用标签失败，请重试。');
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsSubmitting(false);
-    onSuccess();
-    onClose();
   };
 
   return (
@@ -117,7 +124,13 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
           })}
         </div>
 
-        <div className="p-4 border-t border-border-subtle flex justify-end gap-2 bg-surface-sidebar">
+        <div className="p-4 border-t border-border-subtle bg-surface-sidebar">
+          {error && (
+            <p className="mb-2 text-[11px] text-status-danger-text break-words" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
           <button
             onClick={onClose}
             className="px-4 py-1.5 rounded-md text-xs text-text-muted hover:text-text-strong bg-surface-card hover:bg-surface-popover border border-border-base cursor-pointer"
@@ -131,6 +144,7 @@ export const BatchTagModal: React.FC<BatchTagModalProps> = ({
           >
             {isSubmitting ? '正在应用...' : `确认赋予 (${tagsToAdd.size})`}
           </button>
+          </div>
         </div>
       </div>
     </div>

@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Star,
   Compass,
+  Database,
   PanelLeft,
   PanelLeftClose,
   Search,
@@ -16,7 +17,11 @@ import {
   Settings
 } from 'lucide-react';
 import { WorkflowSummaryRecord, AssetRecord, AssetSummaryRecord } from '../../types/workflow';
-import { StorageService } from '../../lib/storage';
+import {
+  getActiveStorageModeInfo,
+  StorageService,
+  type ActiveStorageModeInfo
+} from '../../lib/storage';
 import { AppearancePopover } from './AppearancePopover';
 
 export type AppNav = 'workflows' | 'assets' | 'starred';
@@ -32,6 +37,7 @@ interface AppSidebarProps {
   onOpenSearch?: () => void;
   onQuickCreate?: () => void;
   onOpenSettings?: () => void;
+  onOpenStorageSettings?: () => void;
 }
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -43,10 +49,28 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   refreshTrigger = 0,
   onOpenSearch,
   onQuickCreate,
-  onOpenSettings
+  onOpenSettings,
+  onOpenStorageSettings
 }) => {
   const [workflows, setWorkflows] = useState<WorkflowSummaryRecord[]>([]);
   const [assets, setAssets] = useState<AssetSummaryRecord[]>([]);
+  const [storageMode, setStorageMode] = useState<ActiveStorageModeInfo | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getActiveStorageModeInfo()
+      .then(info => {
+        if (!cancelled) setStorageMode(info);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isStorageReady = storageMode?.source === 'server-workspace';
+  const storageLabel = isStorageReady ? '服务端' : '服务端存储异常';
+  const storageShortLabel = isStorageReady ? 'SQLite' : '未连接';
 
   const loadSidebarData = useCallback(async () => {
     try {
@@ -166,6 +190,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </div>
 
           <div className="w-full flex flex-col items-center gap-1 pt-2 border-t border-border-subtle">
+            {onOpenStorageSettings && (
+              <button
+                type="button"
+                onClick={onOpenStorageSettings}
+                className="w-8 h-8 rounded-md flex items-center justify-center text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+                title={`数据存储：${storageLabel}（${storageShortLabel}）· 点击查看数据归属与切换规则`}
+                aria-label={`数据存储：${storageLabel}`}
+              >
+                <Database className="w-4 h-4" />
+              </button>
+            )}
             <AppearancePopover placement="sidebar-collapsed" />
             {onOpenSettings && (
               <button
@@ -269,6 +304,22 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
           {/* Bottom-Left Footer: Theme / Light-Dark Switcher + Settings Entry */}
           <div className="px-2.5 py-2 border-t border-border-subtle space-y-1 shrink-0 bg-surface-sidebar">
+            {onOpenStorageSettings && (
+              <button
+                type="button"
+                onClick={onOpenStorageSettings}
+                className="w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-xs text-text-muted hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer"
+                title="查看服务端 SQLite 工作区状态、数据归属与备份规则"
+              >
+                <Database className="w-3.5 h-3.5 text-text-subtle shrink-0" aria-hidden="true" />
+                <span className="truncate flex-1 text-left">
+                  数据：{storageMode ? storageLabel : '正在解析...'}
+                </span>
+                <span className="text-[10px] font-mono text-text-subtle shrink-0">
+                  {storageMode ? storageShortLabel : '—'}
+                </span>
+              </button>
+            )}
             {onOpenSettings && (
               <button
                 type="button"

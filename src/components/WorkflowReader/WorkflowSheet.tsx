@@ -54,6 +54,7 @@ interface WorkflowSheetProps {
   assets: { link: WorkflowAssetRecord; asset: AssetRecord }[];
   onAddAsset: (file: File, type: AssetType, caption?: string, targetNodeId?: string) => Promise<void>;
   onUnlinkAsset: (assetId: string) => Promise<void>;
+  onRefreshAssets?: () => Promise<void> | void;
   onBindAssetToNode?: (assetId: string, nodeId?: string | null) => Promise<void>;
   initialTab?: SheetTab;
   onOpenBindModal?: (nodeId?: string) => void;
@@ -92,6 +93,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
   assets,
   onAddAsset,
   onUnlinkAsset,
+  onRefreshAssets,
   onBindAssetToNode,
   initialTab = 'notes',
   onOpenBindModal,
@@ -120,6 +122,7 @@ export const WorkflowSheet: React.FC<WorkflowSheetProps> = ({
     workflowTags,
     onAddAsset,
     onBindAssetToNode,
+    onRefreshAssets,
     initialTab
   });
 

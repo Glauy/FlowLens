@@ -99,7 +99,11 @@ export const NodePortsAndWidgets: React.FC<NodePortsAndWidgetsProps> = ({
     const prompts: Array<{ idx: number; val: string }> = [];
     const files: Array<{ idx: number; val: string }> = [];
     const scalars: Array<{ idx: number; label: string; val: string }> = [];
-    const knownLabels = NODE_WIDGET_LABEL_MAP[node.type] || [];
+    // API-format imports carry the exact input names; prefer them over type heuristics.
+    const knownLabels =
+      node.api_widget_names && node.api_widget_names.length > 0
+        ? node.api_widget_names
+        : NODE_WIDGET_LABEL_MAP[node.type] || [];
 
     widgets.forEach((val, idx) => {
       if (val === null || val === undefined) return;
@@ -116,7 +120,7 @@ export const NodePortsAndWidgets: React.FC<NodePortsAndWidgetsProps> = ({
     });
 
     return { promptEntries: prompts, fileEntries: files, scalarEntries: scalars };
-  }, [widgets, node.type]);
+  }, [widgets, node.type, node.api_widget_names]);
 
   return (
     <>

@@ -20,6 +20,8 @@ export interface WorkspaceRuntimeConfig {
   configured: boolean;
   workspaceDir: string;
   sqlitePath: string;
+  /** true when FLOWLENS_WORKSPACE_DIR is empty and the dev default is used. */
+  usingDefaultDir?: boolean;
 }
 
 export interface ServerWorkflowTagRow {

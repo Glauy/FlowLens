@@ -28,6 +28,39 @@ import {
   formatCompactDate
 } from './assetMediaUtils';
 
+const TextAssetThumbnail: React.FC<{ source: string }> = ({ source }) => {
+  const [text, setText] = React.useState(() =>
+    source.startsWith('data:') ? decodeTextAssetContent(source) : ''
+  );
+
+  React.useEffect(() => {
+    if (source.startsWith('data:')) {
+      setText(decodeTextAssetContent(source));
+      return;
+    }
+    let cancelled = false;
+    void fetch(source)
+      .then(res => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then(value => {
+        if (!cancelled) setText(value);
+      })
+      .catch(() => {
+        if (!cancelled) setText('文本内容读取失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [source]);
+
+  return (
+    <div className="w-full h-full p-3 bg-surface-sunken text-[11px] text-text-muted font-mono overflow-hidden leading-relaxed">
+      <div className="text-text-base line-clamp-5 break-words whitespace-pre-wrap">
+        {text ? text.slice(0, 220) : '正在读取文本...'}
+      </div>
+    </div>
+  );
+};
+
 interface AssetHubContentProps {
   isLoading: boolean;
   viewMode: AssetViewMode;
@@ -191,11 +224,7 @@ export const AssetHubContent: React.FC<AssetHubContentProps> = ({
                     </span>
                   </div>
                 ) : kind === 'text' ? (
-                  <div className="w-full h-full p-3 bg-surface-sunken text-[11px] text-text-muted font-mono overflow-hidden leading-relaxed">
-                    <div className="text-text-base line-clamp-5 break-words whitespace-pre-wrap">
-                      {decodeTextAssetContent(asset.dataUrl).slice(0, 220)}
-                    </div>
-                  </div>
+                  <TextAssetThumbnail source={asset.dataUrl} />
                 ) : imgFailed ? (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-text-subtle p-3">
                     <ImageIcon className="w-6 h-6 opacity-50" />

@@ -40,6 +40,9 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
 }) => {
   const [hubAssets, setHubAssets] = useState<AssetRecord[]>([]);
   const [isLoadingAssets, setIsLoadingAssets] = useState(true);
+  const [assetsLoadError, setAssetsLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [assetsReloadKey, setAssetsReloadKey] = useState(0);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string>(() => {
     if (initialNodeId) return initialNodeId;
@@ -70,17 +73,26 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
     let isMounted = true;
     const load = async () => {
       setIsLoadingAssets(true);
-      const list = await StorageService.getAllAssets();
-      if (isMounted) {
-        setHubAssets(list.sort((a, b) => b.createdAt - a.createdAt));
-        setIsLoadingAssets(false);
+      setAssetsLoadError(null);
+      try {
+        await StorageService.initialize();
+        const list = await StorageService.getAllAssets();
+        if (isMounted) {
+          setHubAssets(list.sort((a, b) => b.createdAt - a.createdAt));
+        }
+      } catch (err: unknown) {
+        if (isMounted) {
+          setAssetsLoadError(err instanceof Error ? err.message : '素材库读取失败，请重试。');
+        }
+      } finally {
+        if (isMounted) setIsLoadingAssets(false);
       }
     };
-    load();
+    void load();
     return () => {
       isMounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, assetsReloadKey]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -223,6 +235,7 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
 
   const handleConfirmBind = async () => {
     if (!selectedNodeId || !selectedAssetId) return;
+    setActionError(null);
     setIsSubmitting(true);
     try {
       const paramToStore =
@@ -259,6 +272,8 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
 
       await onBindingComplete();
       onClose();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '绑定失败，请检查服务端存储后重试。');
     } finally {
       setIsSubmitting(false);
     }
@@ -266,11 +281,14 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
 
   const handleUnbindCurrentNode = async () => {
     if (!selectedNodeId) return;
+    setActionError(null);
     setIsSubmitting(true);
     try {
       await StorageService.unbindNodeAsset(workflowId, selectedNodeId);
       setSelectedAssetId(null);
       await onBindingComplete();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '解绑失败，请检查服务端存储后重试。');
     } finally {
       setIsSubmitting(false);
     }
@@ -280,6 +298,7 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
     e.target.value = '';
+    setActionError(null);
     setIsSubmitting(true);
 
     const reader = new FileReader();
@@ -314,9 +333,15 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
         setSelectedAssetId(newAssetId);
         await onBindingComplete();
         onClose();
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : '上传并绑定失败，请检查服务端存储后重试。');
       } finally {
         setIsSubmitting(false);
       }
+    };
+    reader.onerror = () => {
+      setActionError('读取本地文件失败');
+      setIsSubmitting(false);
     };
     reader.readAsDataURL(file);
   };
@@ -397,6 +422,19 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
           onUnbindCurrentNode={handleUnbindCurrentNode}
         />
 
+        {assetsLoadError && (
+          <div className="mx-3.5 mt-3 flex items-center justify-between gap-3 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text">
+            <span className="break-words flex-1">{assetsLoadError}</span>
+            <button
+              type="button"
+              onClick={() => setAssetsReloadKey(k => k + 1)}
+              className="shrink-0 h-7 px-2.5 rounded-md bg-surface-card border border-border-base text-text-base text-[11px] font-medium hover:bg-state-hover cursor-pointer"
+            >
+              重新加载
+            </button>
+          </div>
+        )}
+
         <BindAssetGallery
           assetTypeFilter={assetTypeFilter}
           onChangeTypeFilter={setAssetTypeFilter}
@@ -411,6 +449,12 @@ export const BindAssetModal: React.FC<BindAssetModalProps> = ({
           currentlyBoundToThisNode={currentlyBoundToThisNode}
           workflowAssetLinks={workflowAssetLinks}
         />
+
+        {actionError && (
+          <div className="mx-3.5 mt-2 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text break-words">
+            {actionError}
+          </div>
+        )}
 
         <div className="p-3.5 border-t border-border-base bg-surface-sidebar flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
           <div className="text-xs text-text-muted flex items-center gap-2 truncate max-w-xl">

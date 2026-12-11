@@ -15,6 +15,7 @@ const LazyAgentCopilotDrawer = lazy(() =>
   import('../AgentCopilot/AgentCopilotDrawer').then(m => ({ default: m.AgentCopilotDrawer }))
 );
 import { useProductAgent } from '../../hooks/useProductAgent';
+import { queuePendingCanvasGroups } from '../../hooks/agent/pendingCanvasGroups';
 import { AssetRecord } from '../../types/workflow';
 import { openWorkspaceSettings, updateStoredPreferences, usePreferences } from '../../lib/preferences';
 import { Search, Plus, Upload, X } from 'lucide-react';
@@ -100,7 +101,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
   const agent = useProductAgent({
     activeView: activeNav === 'assets' ? 'assets' : activeNav === 'starred' ? 'starred' : 'library',
     onOpenWorkflow,
-    onDataMutated: handleDataChange
+    onDataMutated: handleDataChange,
+    onDeferCanvasGroups: queuePendingCanvasGroups
   });
 
   const viewTitle =
@@ -133,6 +135,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
           }
         }}
         onOpenSettings={() => openWorkspaceSettings('appearance')}
+        onOpenStorageSettings={() => openWorkspaceSettings('data')}
       />
 
       {/* 2. Right Column: Top Header + Dynamic Content Area + Docked Agent Drawer */}
@@ -158,7 +161,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setIsCommandPaletteOpen(true)}
+              onClick={() => {
+                if (activeNav === 'assets') {
+                  const el = document.querySelector<HTMLInputElement>(
+                    'input[aria-label="搜索素材名称"]'
+                  );
+                  el?.focus();
+                  el?.select();
+                  return;
+                }
+                setIsCommandPaletteOpen(true);
+              }}
               className="h-8 w-52 sm:w-64 flex items-center justify-between bg-surface-card hover:bg-state-hover border border-border-base hover:border-border-strong rounded-md pl-2.5 pr-2 shadow-card transition-colors cursor-pointer group text-left"
             >
               <span className="flex items-center gap-2 flex-1 min-w-0">
@@ -238,7 +251,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
                   onOpenWorkflow={onOpenWorkflow}
                   onNavigateToWorkflows={() => handleSelectNav('workflows')}
                   externalSearchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
                   isUploadModalOpen={isUploadModalOpen}
+                  onRequestUpload={() => setIsUploadModalOpen(true)}
                   onCloseUploadModal={() => setIsUploadModalOpen(false)}
                   onDataChange={handleDataChange}
                   previewAssetExternal={previewAsset}

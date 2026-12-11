@@ -16,21 +16,41 @@ import {
   WorkflowVersionRecord
 } from '../../types/workflow';
 
-export type StorageDriverMode = 'auto' | 'indexeddb' | 'remote';
+/** Server SQLite is the only supported workspace backend. */
+export type ResolvedStorageMode = 'sqlite-workspace';
 
-export type ResolvedStorageMode = 'indexeddb' | 'sqlite-workspace';
+/**
+ * Why the server storage is or is not currently usable. Surfaced in Settings and
+ * the global banner so a missing/invalid server workspace never silently degrades
+ * into a second browser-local database.
+ */
+export type StorageModeSource =
+  | 'server-workspace' // FLOWLENS_WORKSPACE_DIR configured (or default dev workspace)
+  | 'server-unconfigured' // explicit invalid/empty configuration
+  | 'server-unreachable'; // capabilities probe failed
+
+export interface ActiveStorageModeInfo {
+  driverId: ResolvedStorageMode;
+  source: StorageModeSource;
+  serverCapabilities: SystemCapabilitiesResponse | null;
+  warning?: string;
+}
 
 export interface SystemStorageCapability {
   mode: ResolvedStorageMode;
   configured: boolean;
   workspaceDir?: string;
   sqlitePath?: string;
+  /** 'default' means FLOWLENS_WORKSPACE_DIR was empty and the dev workspace is used. */
+  workspaceSource?: 'env' | 'default';
 }
 
 export interface SystemAgentCapability {
   activeRuntime: string;
   availableRuntimes: string[];
   llmReady: boolean;
+  /** Present when the active runtime can explain why it is not ready. */
+  llmReadyReason?: string;
   defaultLlmProvider: string;
 }
 
@@ -57,8 +77,8 @@ export interface WorkflowLinkedAsset {
 
 /**
  * Canonical Workspace Storage Repository Contract.
- * Both browser IndexedDB (zero-config default) and Server SQLite+Workspace
- * (Node transition or future Python FastAPI) strictly implement this interface.
+ * The browser is a stateless client; the server SQLite + workspace repository
+ * (Node transition or future Python FastAPI) is the only implementation.
  */
 export interface IWorkspaceStorageRepository {
   readonly driverId: ResolvedStorageMode;

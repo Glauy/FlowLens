@@ -130,18 +130,26 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     setResultMessage(null);
     setLastImported(null);
 
-    const outcome = await processImportFilesBatch(files, existingWorkflows, existingByFingerprint);
-    setResultMessage(outcome.banner);
-    if (outcome.shouldRefreshList) {
-      onImportSuccess();
+    try {
+      const outcome = await processImportFilesBatch(files, existingWorkflows, existingByFingerprint);
+      setResultMessage(outcome.banner);
+      if (outcome.shouldRefreshList) {
+        onImportSuccess();
+      }
+      if (outcome.singleImported) {
+        setLastImported(outcome.singleImported);
+      }
+      if (outcome.shouldScheduleClose) {
+        scheduleClose(undefined, 750);
+      }
+    } catch (err: unknown) {
+      setResultMessage({
+        type: 'error',
+        text: `导入失败：${err instanceof Error ? err.message : '服务端存储不可用，请重试。'}`
+      });
+    } finally {
+      setIsProcessing(false);
     }
-    if (outcome.singleImported) {
-      setLastImported(outcome.singleImported);
-    }
-    if (outcome.shouldScheduleClose) {
-      scheduleClose(undefined, 750);
-    }
-    setIsProcessing(false);
   };
 
   const handleFullBackupExport = async () => {

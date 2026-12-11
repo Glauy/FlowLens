@@ -75,8 +75,14 @@ export const WorkflowVersionsPanel: React.FC<WorkflowVersionsPanelProps> = ({
   const loadVersions = useCallback(async () => {
     setIsLoading(true);
     try {
+      await StorageService.initialize();
       const list = await StorageService.getWorkflowVersions(workflowId);
       setVersions(list);
+    } catch (err: unknown) {
+      setStatusNotice({
+        type: 'error',
+        text: `读取版本历史失败：${err instanceof Error ? err.message : '服务端不可用'}`
+      });
     } finally {
       setIsLoading(false);
     }
@@ -139,10 +145,18 @@ export const WorkflowVersionsPanel: React.FC<WorkflowVersionsPanelProps> = ({
   };
 
   const handleDeleteVersion = async (versionId: string) => {
-    await StorageService.deleteWorkflowVersion(workflowId, versionId);
-    if (expandedId === versionId) setExpandedId(null);
-    if (confirmRollbackId === versionId) setConfirmRollbackId(null);
-    await loadVersions();
+    setStatusNotice(null);
+    try {
+      await StorageService.deleteWorkflowVersion(workflowId, versionId);
+      if (expandedId === versionId) setExpandedId(null);
+      if (confirmRollbackId === versionId) setConfirmRollbackId(null);
+      await loadVersions();
+    } catch (err: unknown) {
+      setStatusNotice({
+        type: 'error',
+        text: `删除版本失败：${err instanceof Error ? err.message : '服务端不可用'}`
+      });
+    }
   };
 
   return (

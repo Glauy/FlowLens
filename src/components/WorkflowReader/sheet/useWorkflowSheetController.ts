@@ -30,6 +30,7 @@ interface UseWorkflowSheetControllerOptions {
   workflowTags: { tag: Tag; category: TagCategory; isAutoDetected: boolean }[];
   onAddAsset: (file: File, type: AssetType, caption?: string, targetNodeId?: string) => Promise<void>;
   onBindAssetToNode?: (assetId: string, nodeId?: string | null) => Promise<void>;
+  onRefreshAssets?: () => Promise<void> | void;
   initialTab: SheetTab;
 }
 
@@ -43,6 +44,7 @@ export function useWorkflowSheetController({
   workflowTags,
   onAddAsset,
   onBindAssetToNode,
+  onRefreshAssets,
   initialTab
 }: UseWorkflowSheetControllerOptions) {
   const { preferences } = usePreferences();
@@ -282,8 +284,9 @@ export function useWorkflowSheetController({
       caption: '',
       order: assets.length + 1
     });
-    await StorageService.getWorkflowAssets(workflow.id);
-    onUpdateWorkflow({ updatedAt: Date.now() });
+    // Refresh the Reader's asset state so the newly linked asset (and its count)
+    // appears immediately instead of requiring a workflow re-open.
+    await onRefreshAssets?.();
   };
 
   return {

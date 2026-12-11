@@ -360,6 +360,38 @@ test('materializeEffectiveGroups and getMemberNodeIdsInsideGroup track dynamic g
   assert.deepEqual(dissolved, []);
 });
 
+test('Z-Image intent synthesizes the official Turbo text-to-image pipeline', () => {
+  const spec = parseSynthesisSpecFromIntent('创建一个 Z-Image 文生图工作流');
+  assert.equal(spec.modelFamily, 'Z-Image');
+  assert.equal(spec.workflowName, 'Z-Image 文生图');
+
+  const result = synthesizeComfyWorkflow(spec);
+  const byType = (type: string) => result.raw.nodes.find(node => node.type === type);
+
+  const unet = byType('UNETLoader');
+  assert.ok(unet);
+  assert.deepEqual(unet.widgets_values, ['z_image_turbo_bf16.safetensors', 'default']);
+
+  const clip = byType('CLIPLoader');
+  assert.ok(clip);
+  assert.deepEqual(clip.widgets_values, ['qwen_3_4b.safetensors', 'lumina2', 'default']);
+
+  assert.ok(byType('ModelSamplingAuraFlow'));
+  assert.ok(byType('ConditioningZeroOut'));
+  assert.ok(byType('EmptySD3LatentImage'));
+
+  const sampler = byType('KSampler');
+  assert.ok(sampler);
+  assert.equal(sampler.widgets_values?.[2], 8);
+  assert.equal(sampler.widgets_values?.[3], 1);
+  assert.equal(sampler.widgets_values?.[4], 'res_multistep');
+  assert.equal(sampler.widgets_values?.[5], 'simple');
+
+  const positive = byType('CLIPTextEncode');
+  assert.ok(positive);
+  assert.match(String(positive.widgets_values?.[0]), /masterpiece/);
+});
+
 test('Agent workflow synthesis emits non-overlapping semantic ComfyGroups covering all synthesized nodes', () => {
   const intents = [
     '搭建 Flux.1 Dev 文生图并开启 LoRA 和高清放大',

@@ -254,8 +254,11 @@ export function useLocalComfyRunner({
 
   const handleArchiveCapturedOutputs = useCallback(async () => {
     if (capturedOutputs.length === 0 || !onOutputsCaptured) return;
-    await onOutputsCaptured(capturedOutputs);
-    setRunStatusText(`已将 ${capturedOutputs.length} 张成果归档到「素材关联」`);
+    const toArchive = capturedOutputs;
+    // Clear first so a rapid double-click cannot archive the same images twice.
+    setCapturedOutputs([]);
+    await onOutputsCaptured(toArchive);
+    setRunStatusText(`已将 ${toArchive.length} 张成果归档到「素材关联」`);
   }, [capturedOutputs, onOutputsCaptured]);
 
   const handleQueueRun = useCallback(

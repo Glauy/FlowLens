@@ -23,17 +23,50 @@ import {
 
 import { apiFetch } from '../accessToken';
 
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await apiFetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...(init?.headers || {})
+async function apiJson<T>(
+  url: string,
+  init?: RequestInit,
+  timeoutMs: number = 30_000
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const forwardAbort = () => controller.abort();
+  init?.signal?.addEventListener('abort', forwardAbort, { once: true });
+
+  let res: Response;
+  try {
+    res = await apiFetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(init?.headers || {})
+      }
+    });
+  } catch (err: unknown) {
+    if (timedOut) {
+      throw new Error(
+        `服务端存储请求超时（>${Math.round(timeoutMs / 1000)}s）。请检查服务端进程与网络后重试。`
+      );
     }
-  });
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener('abort', forwardAbort);
+  }
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
+    if (res.status === 503) {
+      throw new Error(
+        '服务端工作区存储不可用（FLOWLENS_WORKSPACE_DIR 配置无效）。' +
+          '请在服务端修正工作区路径并重启；本应用不再提供浏览器 IndexedDB 存储。'
+      );
+    }
     throw new Error(errText || `Storage API error (${res.status})`);
   }
   return (await res.json()) as T;
@@ -55,16 +88,24 @@ export class RemoteSqliteStorageRepository implements IWorkspaceStorageRepositor
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
-    await apiJson<{ ok: boolean }>(`${this.baseUrl}/initialize`, { method: 'POST' });
+    await apiJson<{ ok: boolean }>(
+      `${this.baseUrl}/initialize`,
+      { method: 'POST' },
+      60_000
+    );
     this.initialized = true;
   }
 
   async getAllWorkflows(): Promise<WorkflowRecord[]> {
-    return apiJson<WorkflowRecord[]>(`${this.baseUrl}/workflows`);
+    return apiJson<WorkflowRecord[]>(`${this.baseUrl}/workflows`, undefined, 60_000);
   }
 
   async getAllWorkflowSummaries(): Promise<WorkflowSummaryRecord[]> {
-    return apiJson<WorkflowSummaryRecord[]>(`${this.baseUrl}/workflows/summaries`);
+    return apiJson<WorkflowSummaryRecord[]>(
+      `${this.baseUrl}/workflows/summaries`,
+      undefined,
+      60_000
+    );
   }
 
   async getWorkflowById(id: string): Promise<WorkflowRecord | null> {
@@ -164,22 +205,30 @@ export class RemoteSqliteStorageRepository implements IWorkspaceStorageRepositor
   }
 
   async getAllAssets(): Promise<AssetRecord[]> {
-    return apiJson<AssetRecord[]>(`${this.baseUrl}/assets`);
+    return apiJson<AssetRecord[]>(`${this.baseUrl}/assets`, undefined, 60_000);
   }
 
   async getAllAssetSummaries(): Promise<AssetSummaryRecord[]> {
-    return apiJson<AssetSummaryRecord[]>(`${this.baseUrl}/assets/summaries`);
+    return apiJson<AssetSummaryRecord[]>(`${this.baseUrl}/assets/summaries`, undefined, 60_000);
   }
 
   async getAssetById(assetId: string): Promise<AssetRecord | null> {
-    return apiJson<AssetRecord | null>(`${this.baseUrl}/assets/${encodeURIComponent(assetId)}`);
+    return apiJson<AssetRecord | null>(
+      `${this.baseUrl}/assets/${encodeURIComponent(assetId)}`,
+      undefined,
+      60_000
+    );
   }
 
   async saveAsset(asset: AssetRecord): Promise<void> {
-    await apiJson(`${this.baseUrl}/assets`, {
-      method: 'PUT',
-      body: JSON.stringify(asset)
-    });
+    await apiJson(
+      `${this.baseUrl}/assets`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(asset)
+      },
+      120_000
+    );
   }
 
   async updateAsset(asset: AssetRecord): Promise<void> {
@@ -193,10 +242,14 @@ export class RemoteSqliteStorageRepository implements IWorkspaceStorageRepositor
   }
 
   async batchDeleteAssets(assetIds: string[]): Promise<void> {
-    await apiJson(`${this.baseUrl}/assets/batch-delete`, {
-      method: 'POST',
-      body: JSON.stringify({ assetIds })
-    });
+    await apiJson(
+      `${this.baseUrl}/assets/batch-delete`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ assetIds })
+      },
+      120_000
+    );
   }
 
   async linkAssetToWorkflow(link: WorkflowAssetRecord): Promise<void> {
@@ -301,15 +354,23 @@ export class RemoteSqliteStorageRepository implements IWorkspaceStorageRepositor
   }
 
   async exportFullBackup(): Promise<string> {
-    const backup = await apiJson<Record<string, unknown>>(`${this.baseUrl}/backup`);
+    const backup = await apiJson<Record<string, unknown>>(
+      `${this.baseUrl}/backup`,
+      undefined,
+      300_000
+    );
     return JSON.stringify(backup, null, 2);
   }
 
   async importFullBackup(jsonStr: string): Promise<{ importedCount: number }> {
     const parsed = JSON.parse(jsonStr);
-    return apiJson<{ importedCount: number }>(`${this.baseUrl}/backup`, {
-      method: 'POST',
-      body: JSON.stringify(parsed)
-    });
+    return apiJson<{ importedCount: number }>(
+      `${this.baseUrl}/backup`,
+      {
+        method: 'POST',
+        body: JSON.stringify(parsed)
+      },
+      300_000
+    );
   }
 }

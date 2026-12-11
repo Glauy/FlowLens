@@ -1,0 +1,29 @@
+{
+  "name": "@agent-core/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Business-agnostic agent runtime, session and streaming contracts.",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./contracts": "./src/contracts/index.ts",
+    "./eval": "./src/eval/index.ts",
+    "./streaming/*": "./src/streaming/*",
+    "./runtimes/opencode/*": "./src/runtimes/opencode/*",
+    "./runtimes/pi/*": "./src/runtimes/pi/*",
+    "./modelClients/*": "./src/modelClients/*"
+  },
+  "files": [
+    "src",
+    "spec",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "sideEffects": false
+}

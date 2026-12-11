@@ -116,6 +116,9 @@ export interface WorkflowOrganizerController {
   redo: () => void;
   triggerFitToView: () => void;
   executeCommand: (cmd: WorkflowOrganizeCommand) => void;
+  /** Exact snapshot before an AI grouping action, for targeted undo. */
+  captureLayoutSnapshot: () => LayoutSnapshot;
+  restoreLayoutSnapshot: (snapshot: LayoutSnapshot) => void;
   mergePositionsForPatchedRaw: (patchedRaw: ComfyWorkflowRaw) => void;
   collapseStagesToSubgraphs: () => void;
   expandAllSubgraphs: () => void;

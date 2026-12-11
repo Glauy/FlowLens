@@ -11,7 +11,7 @@ import {
   WorkflowAssetRecord,
   AssetRecord
 } from '../../types/workflow';
-import { Star, Image as ImageIcon, FileText } from 'lucide-react';
+import { Check, Star, Image as ImageIcon, FileText } from 'lucide-react';
 import { StorageService } from '../../lib/storage';
 import { resolveEffectiveCardDisplay, usePreferences } from '../../lib/preferences';
 import { WorkflowTopologyPreview } from './WorkflowTopologyPreview';
@@ -91,6 +91,7 @@ export const WorkflowCard: React.FC<WorkflowCardProps> = ({
   noteSnippet,
   isSelected,
   coverAsset = null,
+  onToggleSelect,
   onToggleFavorite,
   onOpen,
   onChangeCover
@@ -166,6 +167,27 @@ export const WorkflowCard: React.FC<WorkflowCardProps> = ({
             topologyDigest={workflow.topologyDigest}
             variant="card"
           />
+        )}
+
+        {/* Top-Left Selection Control (makes batch actions reachable in grid view) */}
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={e => {
+              e.stopPropagation();
+              onToggleSelect(workflow.id, e);
+            }}
+            aria-pressed={isSelected}
+            aria-label={isSelected ? `取消选择：${workflow.name}` : `选择工作流：${workflow.name}`}
+            title={isSelected ? '取消选择' : '选择以批量操作'}
+            className={`absolute top-2.5 left-2.5 z-10 w-6 h-6 rounded-md border flex items-center justify-center backdrop-blur-sm transition-[opacity,colors] duration-150 cursor-pointer ${
+              isSelected
+                ? 'opacity-100 bg-primary-base border-primary-base text-text-on-primary'
+                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 bg-surface-popover/95 border-border-base text-transparent hover:border-primary-border'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
         )}
 
         {/* Top-Right Quiet Action Cluster (Cover/Display button revealed on hover; Star visible if starred or hovered) */}

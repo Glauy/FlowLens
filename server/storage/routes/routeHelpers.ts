@@ -26,6 +26,9 @@ export function createStorageRouteHandler(): StorageRouteHandler {
       return;
     }
     try {
+      // Guarantee schema + default taxonomy exist even when a client bypasses
+      // the explicit /initialize call (CLI, curl, future automation).
+      await repo.initialize();
       await fn(req, res, repo);
     } catch (err: unknown) {
       if (res.headersSent) return;

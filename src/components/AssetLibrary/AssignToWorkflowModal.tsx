@@ -26,52 +26,78 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
   const [linkedWorkflowIds, setLinkedWorkflowIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
 
     const load = async () => {
       setIsLoading(true);
-      const [allWfs, usages] = await Promise.all([
-        StorageService.getAllWorkflowSummaries(),
-        StorageService.getAssetUsage(asset.id)
-      ]);
-
-      setWorkflows(allWfs);
-      setLinkedWorkflowIds(new Set(usages.map(u => u.workflowId)));
-      setIsLoading(false);
+      setLoadError(null);
+      try {
+        await StorageService.initialize();
+        const [allWfs, usages] = await Promise.all([
+          StorageService.getAllWorkflowSummaries(),
+          StorageService.getAssetUsage(asset.id)
+        ]);
+        if (cancelled) return;
+        setWorkflows(allWfs);
+        setLinkedWorkflowIds(new Set(usages.map(u => u.workflowId)));
+      } catch (err: unknown) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : '工作流列表读取失败，请重试。');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
     };
 
-    load();
-  }, [isOpen, asset.id]);
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, asset.id, loadKey]);
 
   if (!isOpen) return null;
 
   const handleSetCover = async (wf: WorkflowSummaryRecord) => {
-    await StorageService.setWorkflowCover(wf.id, asset.id);
-    setWorkflows(prev => prev.map(w => (w.id === wf.id ? { ...w, coverAssetId: asset.id } : w)));
-    onSuccess();
+    setActionError(null);
+    try {
+      await StorageService.setWorkflowCover(wf.id, asset.id);
+      setWorkflows(prev => prev.map(w => (w.id === wf.id ? { ...w, coverAssetId: asset.id } : w)));
+      onSuccess();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '设置封面失败，请重试。');
+    }
   };
 
   const handleToggleLink = async (wf: WorkflowSummaryRecord) => {
-    if (linkedWorkflowIds.has(wf.id)) {
-      await StorageService.unlinkAssetFromWorkflow(wf.id, asset.id);
-      setLinkedWorkflowIds(prev => {
-        const next = new Set(prev);
-        next.delete(wf.id);
-        return next;
-      });
-    } else {
-      await StorageService.linkAssetToWorkflow({
-        workflowId: wf.id,
-        assetId: asset.id,
-        assetType: asset.type,
-        caption: asset.name,
-        order: Date.now()
-      });
-      setLinkedWorkflowIds(prev => new Set(prev).add(wf.id));
+    setActionError(null);
+    try {
+      if (linkedWorkflowIds.has(wf.id)) {
+        await StorageService.unlinkAssetFromWorkflow(wf.id, asset.id);
+        setLinkedWorkflowIds(prev => {
+          const next = new Set(prev);
+          next.delete(wf.id);
+          return next;
+        });
+      } else {
+        await StorageService.linkAssetToWorkflow({
+          workflowId: wf.id,
+          assetId: asset.id,
+          assetType: asset.type,
+          caption: asset.name,
+          order: Date.now()
+        });
+        setLinkedWorkflowIds(prev => new Set(prev).add(wf.id));
+      }
+      onSuccess();
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : '素材关联操作失败，请重试。');
     }
-    onSuccess();
   };
 
   const filteredWorkflows = workflows.filter(
@@ -134,6 +160,17 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
           {isLoading ? (
             <div className="h-40 flex items-center justify-center text-xs text-text-muted font-mono">
               加载工作流列表中...
+            </div>
+          ) : loadError ? (
+            <div className="h-40 flex flex-col items-center justify-center text-center text-xs text-status-danger-text gap-3 px-6">
+              <span className="break-words">{loadError}</span>
+              <button
+                type="button"
+                onClick={() => setLoadKey(k => k + 1)}
+                className="h-8 px-3.5 rounded-md bg-primary-base hover:bg-primary-hover text-text-on-primary text-xs font-medium cursor-pointer"
+              >
+                重新加载
+              </button>
             </div>
           ) : filteredWorkflows.length === 0 ? (
             <div className="h-40 flex items-center justify-center text-xs text-text-muted">
@@ -215,6 +252,12 @@ export const AssignToWorkflowModal: React.FC<AssignToWorkflowModalProps> = ({
             })
           )}
         </div>
+
+        {actionError && (
+          <div className="mx-3 mb-2 rounded-md border border-status-danger-border bg-status-danger-soft px-3 py-2 text-[11px] text-status-danger-text break-words">
+            {actionError}
+          </div>
+        )}
 
         {/* Footer */}
         <div className="p-3 border-t border-border-subtle bg-surface-sidebar flex items-center justify-between text-[11px] text-text-muted">

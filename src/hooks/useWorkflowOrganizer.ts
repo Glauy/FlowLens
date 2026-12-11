@@ -138,7 +138,7 @@ export function useWorkflowOrganizer(
   }, []);
 
   const applySnapshotToState = useCallback(
-    (snap: LayoutSnapshot) => {
+    (snap: LayoutSnapshot): LayoutViewSlot => {
       setActiveSubgraphId(null);
       const slot: LayoutViewSlot = {
         viewId: snap.viewId,
@@ -158,6 +158,7 @@ export function useWorkflowOrganizer(
       };
       applySlotToActiveState(slot);
       updateSlotInViews(snap.viewId, slot);
+      return slot;
     },
     [applySlotToActiveState, updateSlotInViews]
   );
@@ -984,6 +985,20 @@ export function useWorkflowOrganizer(
     selectOrSwitchLayoutView('original');
   }, [selectOrSwitchLayoutView]);
 
+  const captureLayoutSnapshot = useCallback(
+    () => snapshotFromSlot(buildCurrentSlot()),
+    [snapshotFromSlot, buildCurrentSlot]
+  );
+
+  const restoreLayoutSnapshot = useCallback(
+    (snapshot: LayoutSnapshot) => {
+      const slot = applySnapshotToState(snapshot);
+      persistActiveSlot(snapshot.viewId, slot, viewport, true);
+      bumpFitTrigger();
+    },
+    [applySnapshotToState, persistActiveSlot, viewport, bumpFitTrigger]
+  );
+
   const executeCommand = useCallback(
     (cmd: WorkflowOrganizeCommand) => {
       switch (cmd.type) {
@@ -1108,6 +1123,8 @@ export function useWorkflowOrganizer(
     redo,
     triggerFitToView: bumpFitTrigger,
     executeCommand,
+    captureLayoutSnapshot,
+    restoreLayoutSnapshot,
     mergePositionsForPatchedRaw,
     ...subgraphActions
   };

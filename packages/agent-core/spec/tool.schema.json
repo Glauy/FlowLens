@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/tool.schema.json",
+  "title": "AgentToolDescriptor",
+  "description": "Serializable tool descriptor. Execution stays in the host/runtime.",
+  "type": "object",
+  "required": ["name", "description"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "inputSchema": {
+      "type": "object",
+      "description": "JSON Schema for tool input"
+    }
+  },
+  "additionalProperties": false
+}

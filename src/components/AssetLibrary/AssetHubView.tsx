@@ -33,7 +33,9 @@ interface AssetHubViewProps {
   onOpenWorkflow: (workflowId: string) => void;
   onNavigateToWorkflows: () => void;
   externalSearchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
   isUploadModalOpen?: boolean;
+  onRequestUpload?: () => void;
   onCloseUploadModal?: () => void;
   onDataChange?: () => void;
   previewAssetExternal?: AssetRecord | null;
@@ -44,7 +46,9 @@ interface AssetHubViewProps {
 export const AssetHubView: React.FC<AssetHubViewProps> = ({
   onOpenWorkflow,
   externalSearchQuery,
+  onSearchQueryChange,
   isUploadModalOpen: externalUploadOpen,
+  onRequestUpload,
   onCloseUploadModal,
   onDataChange,
   previewAssetExternal,
@@ -58,7 +62,7 @@ export const AssetHubView: React.FC<AssetHubViewProps> = ({
 
   const [internalSearchQuery, setInternalSearchQuery] = useState('');
   const searchQuery = externalSearchQuery !== undefined ? externalSearchQuery : internalSearchQuery;
-  const setSearchQuery = setInternalSearchQuery;
+  const setSearchQuery = onSearchQueryChange || setInternalSearchQuery;
 
   const [mediaTab, setMediaTab] = useState<MediaTab>('all');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -70,11 +74,13 @@ export const AssetHubView: React.FC<AssetHubViewProps> = ({
   const [internalUploadOpen, setInternalUploadOpen] = useState(false);
   const isUploadModalOpen = externalUploadOpen !== undefined ? externalUploadOpen : internalUploadOpen;
   const setIsUploadModalOpen = (open: boolean) => {
-    if (onCloseUploadModal && !open) {
-      onCloseUploadModal();
-    } else {
-      setInternalUploadOpen(open);
+    if (open) {
+      if (onRequestUpload) onRequestUpload();
+      else setInternalUploadOpen(true);
+      return;
     }
+    if (onCloseUploadModal) onCloseUploadModal();
+    else setInternalUploadOpen(false);
   };
 
   const [assigningAsset, setAssigningAsset] = useState<AssetRecord | null>(null);
@@ -104,16 +110,25 @@ export const AssetHubView: React.FC<AssetHubViewProps> = ({
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
-    await StorageService.initialize();
-
-    const [allAssets, usages] = await Promise.all([
-      StorageService.getAllAssets(),
-      StorageService.getAssetUsagesMap()
-    ]);
-
-    setAssets(allAssets);
-    setUsagesMap(usages);
-    setIsLoading(false);
+    try {
+      await StorageService.initialize();
+      const [allAssets, usages] = await Promise.all([
+        StorageService.getAllAssets(),
+        StorageService.getAssetUsagesMap()
+      ]);
+      setAssets(allAssets);
+      setUsagesMap(usages);
+    } catch (err: unknown) {
+      setHubBanner({
+        type: 'warning',
+        text:
+          err instanceof Error
+            ? `素材库读取失败：${err.message}`
+            : '素材库读取失败，请检查存储服务后重试。'
+      });
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -212,10 +227,17 @@ export const AssetHubView: React.FC<AssetHubViewProps> = ({
       name: newName.trim() || editingAsset.name,
       type: newType
     };
-    await StorageService.updateAsset(updated);
-    setEditingAsset(null);
-    await loadData();
-    onDataChange?.();
+    try {
+      await StorageService.updateAsset(updated);
+      setEditingAsset(null);
+      await loadData();
+      onDataChange?.();
+    } catch (err: unknown) {
+      setHubBanner({
+        type: 'warning',
+        text: err instanceof Error ? `保存素材失败：${err.message}` : '保存素材失败，请重试。'
+      });
+    }
   };
 
   const handleSmartArchiveOutputs = async (files: FileList | null) => {
@@ -447,6 +469,8 @@ export const AssetHubView: React.FC<AssetHubViewProps> = ({
       <AssetHubHeaderBar
         mediaTabs={mediaTabs}
         mediaTab={mediaTab}
+        searchQuery={searchQuery}
+        onChangeSearchQuery={setSearchQuery}
         onSelectMediaTab={tab => {
           setMediaTab(tab);
           if (tab !== 'all' && tab !== 'image') {

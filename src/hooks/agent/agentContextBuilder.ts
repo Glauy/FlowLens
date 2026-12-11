@@ -113,6 +113,7 @@ export async function buildPeerWorkflowsPayload(
   targetWorkflowIds?: string[]
 ): Promise<ServerPeerWorkflowPayload[] | undefined> {
   const hasExplicitTargets = Boolean(targetWorkflowIds && targetWorkflowIds.length > 0);
+  const intentNeedsComparePeers = /对比|比较|差异|diff/i.test(userIntent);
   const intentNeedsDeepPeers =
     /对比|比较|差异|diff|巡检|体检|审计|匹配|推荐|挂载|绑定|素材|相似/i.test(userIntent);
   const needsPeers =
@@ -121,7 +122,8 @@ export async function buildPeerWorkflowsPayload(
     taskType === 'audit_library' ||
     taskType === 'match_workflow' ||
     taskType === 'link_asset' ||
-    (taskType === 'product_command' && !hasActiveWorkflow && intentNeedsDeepPeers);
+    (taskType === 'product_command' &&
+      (hasActiveWorkflow ? intentNeedsComparePeers : intentNeedsDeepPeers));
   if (!needsPeers) return undefined;
 
   await StorageService.initialize();

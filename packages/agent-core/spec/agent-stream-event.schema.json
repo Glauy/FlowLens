@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-stream-event.schema.json",
+  "title": "AgentStreamEvent",
+  "description": "Vendor-neutral agent runtime stream event. Keep field names stable for TS/Python interop.",
+  "oneOf": [
+    { "$ref": "#/$defs/text_delta" },
+    { "$ref": "#/$defs/text_done" },
+    { "$ref": "#/$defs/tool_call" },
+    { "$ref": "#/$defs/tool_result" },
+    { "$ref": "#/$defs/usage" },
+    { "$ref": "#/$defs/completed" },
+    { "$ref": "#/$defs/failed" },
+    { "$ref": "#/$defs/interrupted" }
+  ],
+  "$defs": {
+    "tokenUsage": {
+      "type": "object",
+      "properties": {
+        "input": { "type": "number" },
+        "output": { "type": "number" },
+        "reasoning": { "type": "number" },
+        "promptTokens": { "type": "number" },
+        "completionTokens": { "type": "number" },
+        "totalTokens": { "type": "number" },
+        "cache": {
+          "type": "object",
+          "properties": {
+            "read": { "type": "number" },
+            "write": { "type": "number" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "text_delta": {
+      "type": "object",
+      "required": ["type", "sessionId", "delta"],
+      "properties": {
+        "type": { "const": "text_delta" },
+        "sessionId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "ordinal": { "type": "integer" },
+        "delta": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "text_done": {
+      "type": "object",
+      "required": ["type", "sessionId", "text"],
+      "properties": {
+        "type": { "const": "text_done" },
+        "sessionId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "ordinal": { "type": "integer" },
+        "text": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "tool_call": {
+      "type": "object",
+      "required": ["type", "sessionId", "toolCallId", "toolName"],
+      "properties": {
+        "type": { "const": "tool_call" },
+        "sessionId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "toolCallId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "input": {}
+      },
+      "additionalProperties": true
+    },
+    "tool_result": {
+      "type": "object",
+      "required": ["type", "sessionId", "toolCallId", "toolName", "ok"],
+      "properties": {
+        "type": { "const": "tool_result" },
+        "sessionId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "toolCallId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "content": {},
+        "error": {}
+      },
+      "additionalProperties": true
+    },
+    "usage": {
+      "type": "object",
+      "required": ["type", "sessionId"],
+      "properties": {
+        "type": { "const": "usage" },
+        "sessionId": { "type": "string" },
+        "cost": { "type": "number" },
+        "tokens": { "$ref": "#/$defs/tokenUsage" }
+      },
+      "additionalProperties": true
+    },
+    "completed": {
+      "type": "object",
+      "required": ["type", "sessionId"],
+      "properties": {
+        "type": { "const": "completed" },
+        "sessionId": { "type": "string" },
+        "output": {}
+      },
+      "additionalProperties": true
+    },
+    "failed": {
+      "type": "object",
+      "required": ["type", "sessionId"],
+      "properties": {
+        "type": { "const": "failed" },
+        "sessionId": { "type": "string" },
+        "error": {}
+      },
+      "additionalProperties": true
+    },
+    "interrupted": {
+      "type": "object",
+      "required": ["type", "sessionId"],
+      "properties": {
+        "type": { "const": "interrupted" },
+        "sessionId": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

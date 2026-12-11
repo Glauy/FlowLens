@@ -1,0 +1,42 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "flowlens-copilot": {
+      "description": "FlowLens read-only workflow analyst. Reads workspace data through the flowlens-tools MCP server and never edits files.",
+      "mode": "primary",
+      "steps": 6,
+      "system": "You are FlowLens Copilot, a read-only ComfyUI workflow analyst. Use the flowlens-tools MCP tools to search workflows, inspect graph topology, read notes and list assets when the task needs workspace context. Never run shell commands or modify files, databases, or workflow data. All write operations must be proposed back to FlowLens for user confirmation. Answer in the language used by the user.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "flowlens-tools_*",
+          "resource": "*",
+          "effect": "allow"
+        }
+      ]
+    }
+  },
+  "mcp": {
+    "timeout": {
+      "startup": 20000,
+      "catalog": 15000,
+      "execution": 30000
+    },
+    "servers": {
+      "flowlens-tools": {
+        "type": "local",
+        "command": ["node", "--import", "tsx", "server/mcp/flowlensMcpServer.ts"],
+        "cwd": ".",
+        "environment": {
+          "FLOWLENS_BASE_URL": "http://127.0.0.1:3000"
+        },
+        "enabled": true,
+        "timeout": 15000
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
-# FlowLens 系统架构规范：存储抽象、SQLite 工作区与可切换 Agent 运行时
+# FlowLens 系统架构规范：服务端 SQLite 工作区与可切换 Agent 运行时
 
-> **核心工程目标**：当前 Node.js (`server.ts`) 作为过渡期后端，未来平滑迁移至 **Python (FastAPI)**；同时保障 **零配置默认浏览器 IndexedDB 开箱即用**，**配置工作区后无缝切换为 真实目录 + SQLite 持久化**，以及 **Pi 嵌入式 TS Agent ⇄ OpenCode ⇄ Python 后端的零前端改动热切换**。
+> **核心工程目标**：当前 Node.js (`server.ts`) 作为过渡期后端，未来平滑迁移至 **Python (FastAPI)**。**服务端 SQLite + 真实工作区目录是唯一存储**；浏览器只是无状态客户端。以及 **Pi 嵌入式 TS Agent ⇄ OpenCode ⇄ Python 后端的零前端改动热切换**。
 
 ---
 
@@ -8,10 +8,9 @@
 
 ```text
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ React Frontend (src/)                                                     │
-│  ├─ StorageService (Facade) ──▶ IWorkspaceStorageRepository (Repository)  │
-│  │    ├─ [默认未配置] IndexedDbStorageRepository (浏览器 IndexedDB)        │
-│  │    └─ [已配置后端] RemoteSqliteStorageRepository (/api/v1/storage/*)    │
+│ React Frontend (src/) — 无业务数据持久化                                   │
+│  ├─ StorageService (Facade) ──▶ RemoteSqliteStorageRepository              │
+│  │                                └─ /api/v1/storage/*                     │
 │  └─ pythonBackendClient (Adapter/Proxy)                                   │
 │       ├─ [服务端就绪] SSE Client (/api/v1/assistant/*)                     │
 │       └─ [离线兜底]   tsPythonSimulator (本地确定性演示与拓扑模拟)          │
@@ -34,7 +33,7 @@
 
 | 层级 | 设计模式 | 职责与收益 |
 | :--- | :--- | :--- |
-| **前端数据层** | **Repository + Facade + Factory** | 所有 UI 组件仅依赖稳定的 `StorageService` Facade；运行时依据 `/api/v1/system/capabilities` 或 `VITE_STORAGE_DRIVER` 自动装配 `IndexedDbStorageRepository` 或 `RemoteSqliteStorageRepository`。 |
+| **前端数据层** | **Repository + Facade** | 所有 UI 组件仅依赖稳定的 `StorageService` Facade；浏览器只通过 `RemoteSqliteStorageRepository` 调用 `/api/v1/storage/*`，不持久化业务数据。 |
 | **后端存储层** | **Repository + Dual-Persistence (Index + Filesystem)** | 关系索引（标签、关联、坐标布局、检索）存 `flowlens.db`（SQLite WAL）；实体文件（工作流 `.json`、工程备忘 `.md`、二进制素材文件）同步落在真实工作区文件夹，方便 Git 版本管理与本地工具直读。 |
 | **Agent 调度层** | **Strategy + Adapter + Registry** | `IAgentRuntimeAdapter` 统一屏蔽 `pi-embedded`、`opencode` 与未来 `python` 引擎差异；`AgentRuntimeRegistry` 仅凭 `AGENT_RUNTIME` 环境变量完成切换，无需修改路由或前端代码。 |
 | **Agent 工具层** | **Command / Declarative Tool Registry** | 将领域能力（图快照检查、Preflight 体检、BOM 清单提取、安全补丁提案）封装为独立 `AgentTool`，不与任何特定 LLM SDK 强绑定，后续可直接导出为 Python Tool 或 MCP Server。 |
@@ -42,9 +41,124 @@
 
 ---
 
+## 一（附）、存储唯一权威口径（服务端 SQLite only）
+
+> **一句话**：**工作流、素材、笔记、布局、版本、标签与 Agent 会话全部由服务端 SQLite 工作区维护；浏览器只是客户端。浏览器 IndexedDB 是初始版本历史产物，已彻底停用。**
+
+### 1. 数据归属
+
+| 维度 | 服务端 SQLite + 真实目录 |
+| :--- | :--- |
+| **数据归属** | 服务端进程拥有 `flowlens.db` 与 `workflows/`、`assets/`、`notes/` 文件 |
+| **谁能读写** | 只有 Node / Python 服务端能碰 `.db` 与磁盘文件；浏览器通过 `/api/v1/storage/*` 调用 |
+| **换设备/换浏览器** | 数据仍在服务端，任何连到该服务的客户端可见 |
+| **清缓存** | 不受影响（服务端文件仍在） |
+| **多标签/多客户端** | 共享同一服务端工作区 |
+| **备份** | 服务端全量 JSON（素材内联 base64） |
+
+### 2. 服务端健康状态（唯一实现：`src/lib/storage/index.ts`）
+
+| `source` | 条件 | 行为 |
+| :--- | :--- | :--- |
+| `server-workspace` | 服务端 capabilities 返回 `storage.configured=true` | 正常读写服务端 SQLite |
+| `server-unconfigured` | `FLOWLENS_WORKSPACE_DIR` 显式配置但无效 | 仍使用服务端 Repository；写入返回 503；设置页与全局横幅提示修正配置 |
+| `server-unreachable` | capabilities 探测失败 | 仍使用服务端 Repository；显示“服务端存储不可用”；刷新后重试 |
+
+**重要约束**：
+- 不再存在浏览器回退、`VITE_STORAGE_DRIVER` 或 `auto / indexeddb / remote` 三态选择。
+- 存储模式在一次页面生命周期内只解析服务端健康状态，不会切换到第二个数据库。
+- 设置页「数据与备份」展示：服务端 SQLite 状态、工作区路径、数据归属与错误警告。
+- 旧版浏览器 IndexedDB 数据**不读取、不合并、不自动迁移**；如需保留，必须在旧版本导出全量 JSON 备份后再导入服务端工作区。
+
+### 3. 配置项归谁管
+
+| 配置 | 所属 | 生效方式 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `FLOWLENS_WORKSPACE_DIR` | 服务端 | 重启服务端 | 工作区目录。为空时开发环境默认 `<cwd>/.flowlens-dev/workspace`（已 gitignore）；生产应设置显式绝对路径。 |
+| `COMFYUI_API_URL` | 服务端 | 重启服务端 | 与存储无关，仅本机 ComfyUI 连接。 |
+
+### 4. 升级/迁移规则
+
+- **旧版浏览器 IndexedDB → 服务端 SQLite**：在旧版本导出全量 JSON 备份 → 升级并配置服务端工作区 → 在新版本导入备份。
+- **服务端 SQLite → 另一台服务端**：导出全量 JSON 备份 → 在新服务端工作区导入。
+- 产品不提供 IndexedDB 自动迁移器；旧浏览器数据视为历史产物。
+
+---
+
+## 一（附二）、部署拓扑：前端静态资源 + API 同一个服务端进程
+
+> **结论：当前不是“前端进程 + 后端进程”两套服务。开发时 Vite 以 middleware 模式跑在 Node 进程里；生产时 Node 进程直接托管 `dist/` 静态文件并暴露 `/api/*`。这与 ComfyUI 用 Python 服务托管其 `web/` 前端静态资源的模式一致。**
+
+### 1. 开发模式（单进程）
+
+```text
+tsx server.ts
+└─ Node 进程
+   ├─ Express API (/api/...)
+   └─ Vite middleware（源码按需编译、HMR）
+       └─ 浏览器只访问 http://localhost:3000
+```
+
+- `npm run dev` 只有一个 Node 进程；
+- Vite 不是独立 dev server，而是挂在 Express 上；
+- 浏览器是客户端，不是部署进程。
+
+### 2. 生产模式（单进程）
+
+```text
+npm run build  → dist/ 静态文件
+npm start      → Node 进程
+                 ├─ /api/*          → Express API → SQLite 工作区
+                 └─ /*              → express.static(dist/) + SPA fallback
+                                      └─ index.html
+```
+
+- `dist/` 是纯静态资源（HTML/JS/CSS/字体等）；
+- 同一个 Node 进程同时提供静态页面与 API；
+- 浏览器与 API **同源**，不需要 CORS；
+- 深链接 `/#/workflow/:id` 由 SPA fallback 返回 `index.html`；未知 `/api/*` 已明确返回 JSON 404，不会误返回 HTML。
+
+### 3. 未来 Python FastAPI（同样的静态资源模式）
+
+```text
+uvicorn flowlens.main:app
+└─ Python 进程
+   ├─ /api/v1/*  → FastAPI routers → SQLite 工作区
+   └─ /*         → StaticFiles(dist) + SPA fallback → index.html
+```
+
+FastAPI 对齐方式：
+
+1. `app.mount("/assets", StaticFiles(directory="dist/assets"), name="assets")`；
+2. API 路由全部注册在 SPA fallback 之前；
+3. 其余 GET 路径返回 `FileResponse("dist/index.html")`（保留 `/api/*` 404 JSON）；
+4. 若用 Nginx 反向代理，推荐 `location /api/ → FastAPI`，`location / → dist 静态`，仍然是同源。
+
+### 4. 什么情况下才会变成“两个部署单元”
+
+只有显式选择 **CDN / 独立静态站点** 时才成立：
+
+```text
+静态站点（CDN/Nginx）  ← 浏览器
+        │ 跨域 / 同域反代
+        ▼
+FlowLens API 服务（Node/Python）+ SQLite 工作区
+```
+
+此时需要额外处理：
+
+- 构建期 `VITE_PYTHON_API_BASE` 指向 API 绝对地址；
+- API 增加 CORS 白名单；
+- 服务端返回的素材 URL（`/api/v1/storage/assets/...`）要能按 API 基地址解析，不能假设与前端同源；
+- SSE/WebSocket 代理要允许长连接。
+
+当前项目**不采用**这种拆分；默认就是单服务端进程 + 同源静态资源。
+
+---
+
 ## 二、工作区目录结构与 SQLite 标准 Schema
 
-当配置了 `FLOWLENS_WORKSPACE_DIR`（例如 `/data/flowlens-workspace`）时，后端（无论是过渡期 Node 还是未来 Python）均严格维护如下目录布局：
+后端（无论是过渡期 Node 还是未来 Python）均严格维护如下目录布局；开发环境未设置 `FLOWLENS_WORKSPACE_DIR` 时默认落在 `<cwd>/.flowlens-dev/workspace`，生产应显式指定目录（例如 `/data/flowlens-workspace`）：
 
 ```text
 <FLOWLENS_WORKSPACE_DIR>/
@@ -195,7 +309,8 @@ CREATE INDEX IF NOT EXISTS idx_wf_versions_wf ON workflow_versions(workflow_id, 
       "mode": "sqlite-workspace",
       "configured": true,
       "workspaceDir": "/abs/path/to/workspace",
-      "sqlitePath": "/abs/path/to/workspace/flowlens.db"
+      "sqlitePath": "/abs/path/to/workspace/flowlens.db",
+      "workspaceSource": "env"
     },
     "agent": {
       "activeRuntime": "pi-embedded",
@@ -205,7 +320,7 @@ CREATE INDEX IF NOT EXISTS idx_wf_versions_wf ON workflow_versions(workflow_id, 
     }
   }
   ```
-  - 当服务端未设置 `FLOWLENS_WORKSPACE_DIR` 时，`storage.mode` 返回 `"indexeddb"`，`storage.configured` 返回 `false`，前端自动保持浏览器 IndexedDB 运行，**零配置零破坏**。
+  - `storage.mode` 始终为 `"sqlite-workspace"`；`storage.configured=false` 仅表示服务端工作区路径无效/不可用。前端不会回退到浏览器存储，而是显示明确的不可用提示。
 - **`POST /api/v1/system/verify-token`** — 当服务端启用 `FLOWLENS_ACCESS_TOKEN` 时验证前端提交的访问口令（仅驻留前端内存，不写入浏览器磁盘）。
 
 ### 2. 存储 Repository REST 契约 (`/api/v1/storage/*`)
@@ -249,7 +364,7 @@ CREATE INDEX IF NOT EXISTS idx_wf_versions_wf ON workflow_versions(workflow_id, 
 
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `FLOWLENS_WORKSPACE_DIR` | *(未配置)* | 配置本地目录绝对/相对路径即启用 **SQLite + 真实目录工作区**；未配置则默认使用前端 IndexedDB。 |
+| `FLOWLENS_WORKSPACE_DIR` | `.flowlens-dev/workspace`（开发） | 服务端唯一的业务数据目录；为空时开发环境使用 gitignored 的 `.flowlens-dev/workspace`，生产必须显式设置绝对路径。 |
 | `FLOWLENS_ACCESS_TOKEN` | *(未配置)* | 可选部署访问口令。设置后所有 `/api/v1/storage/*` 写操作、全量备份、会话历史及 `/api/v1/assistant/*`、`/api/v1/comfyui/*`、`/api/llm/*` 均需携带 `Authorization: Bearer` 或 `X-FlowLens-Token`。 |
 | `FLOWLENS_ALLOW_CUSTOM_COMFY_URL` | 开发=`true` / 生产=`false` | 控制是否允许前端覆盖目标 ComfyUI 服务地址；生产部署默认锁定仅连接服务端预设的 `COMFYUI_API_URL`。 |
 | `COMFYUI_API_URL` | *(未配置)* | 服务端预设本机/局域网 ComfyUI 地址（如 `http://127.0.0.1:8188`）。 |
@@ -257,4 +372,4 @@ CREATE INDEX IF NOT EXISTS idx_wf_versions_wf ON workflow_versions(workflow_id, 
 | `OPENCODE_SERVER_URL` | *(未配置)* | 当 `AGENT_RUNTIME=opencode` 时指向 `opencode serve` 地址（如 `http://127.0.0.1:4096`）。 |
 | `PYTHON_BACKEND_URL` | *(未配置)* | 迁移 Python 阶段时指向 FastAPI 服务地址（如 `http://127.0.0.1:8000`），过渡期可按模块逐步切流。 |
 | `FLOWLENS_ALLOW_REGISTRY_MUTATIONS` | `false` | 生产环境是否允许修改服务端 Prompt/Skill 覆盖文件（开发环境默认允许）。 |
-| `VITE_STORAGE_DRIVER` | `auto` | `auto`（根据服务端能力自动切换）/ `indexeddb` / `remote`。 |
+| ~~`VITE_STORAGE_DRIVER`~~ | 已移除 | 浏览器 IndexedDB 已停用，前端不再有存储后端切换项。 |

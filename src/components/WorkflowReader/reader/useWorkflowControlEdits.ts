@@ -12,7 +12,7 @@ import type {
   WorkflowVersionRecord
 } from '../../../types/workflow';
 import { StorageService } from '../../../lib/storage';
-import { convertComfyWorkflowToApiPrompt } from '../../../lib/parser';
+import { computeFingerprint, convertComfyWorkflowToApiPrompt } from '../../../lib/parser';
 import { createWorkflowVersionSnapshot } from '../../../lib/workflowVersioning';
 import { exportWorkflowPortableBundle } from '../../../lib/workflowBundle';
 import type { FocusNodesOptions } from '../../../hooks/useProductAgent';
@@ -115,6 +115,7 @@ export function useWorkflowControlEdits({
       await StorageService.saveWorkflow({
         ...workflow,
         rawJson: JSON.stringify(patchedRaw, null, 2),
+        fingerprint: computeFingerprint(patchedRaw),
         nodeCount: patchedRaw.nodes.length,
         linkCount: patchedRaw.links.length,
         modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
@@ -146,6 +147,7 @@ export function useWorkflowControlEdits({
       await StorageService.saveWorkflow({
         ...workflow,
         rawJson: JSON.stringify(restoredRaw, null, 2),
+        fingerprint: computeFingerprint(restoredRaw),
         nodeCount: Array.isArray(restoredRaw.nodes) ? restoredRaw.nodes.length : 0,
         linkCount: Array.isArray(restoredRaw.links) ? restoredRaw.links.length : 0,
         modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
@@ -166,6 +168,7 @@ export function useWorkflowControlEdits({
     await StorageService.saveWorkflow({
       ...workflow,
       rawJson: JSON.stringify(lastControlEditUndoRaw, null, 2),
+      fingerprint: computeFingerprint(lastControlEditUndoRaw),
       nodeCount: lastControlEditUndoRaw.nodes.length,
       linkCount: lastControlEditUndoRaw.links.length,
       modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
@@ -197,6 +200,7 @@ export function useWorkflowControlEdits({
       await StorageService.saveWorkflow({
         ...workflow,
         rawJson: JSON.stringify(cloned, null, 2),
+        fingerprint: computeFingerprint(cloned),
         nodeCount: cloned.nodes.length,
         linkCount: cloned.links.length,
         modelInfo: modelInfo !== 'Universal' ? modelInfo : workflow.modelInfo,
@@ -242,7 +246,9 @@ export function useWorkflowControlEdits({
 
   const handleExportApiPrompt = () => {
     if (!workflow || !raw) return;
-    const { prompt } = convertComfyWorkflowToApiPrompt(effectiveCanvasRaw ?? raw);
+    // Always export the source graph; the projected canvas can contain synthetic
+    // Subgraph nodes that would silently drop collapsed stages from the prompt.
+    const { prompt } = convertComfyWorkflowToApiPrompt(raw);
     const blob = new Blob([JSON.stringify(prompt, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

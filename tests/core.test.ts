@@ -7,13 +7,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isBlockedPrivateHost, validateSafeRemoteHttpUrl } from '../server/config/urlSafety.ts';
 import { extractJsonFromLlmText } from '../server/llm/types.ts';
-import { sanitizeImageAttachments } from '../server/agent/adapters/piEmbeddedAdapter.ts';
-import { evaluateAssertions } from '../server/agent/observability/evalSuite.ts';
-import { findRegisteredTool } from '../server/agent/tools/domainTools.ts';
+import { sanitizeImageAttachments } from '../server/agent/packs/flowlens/attachmentSanitizer.ts';
+import { evaluateAssertions } from '../server/agent/hosts/flowlens/observability/evalSuite.ts';
+import { findRegisteredTool } from '../server/agent/packs/flowlens/tools/domainTools.ts';
 import {
   getConfiguredPythonBackendUrl,
   isPythonProxyActive
-} from '../server/agent/pythonProxyGateway.ts';
+} from '../server/agent/hosts/flowlens/pythonProxyGateway.ts';
 import {
   computeTopologySimilarity,
   findSimilarWorkflows,

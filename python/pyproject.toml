@@ -1,0 +1,13 @@
+[project]
+name = "agent-core"
+version = "0.1.0"
+description = "Business-agnostic agent runtime contracts (Python port scaffold)"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.8",
+  "httpx>=0.27",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

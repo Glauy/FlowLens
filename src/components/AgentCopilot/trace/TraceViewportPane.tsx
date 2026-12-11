@@ -61,11 +61,15 @@ export const TraceViewportPane: React.FC<TraceViewportPaneProps> = ({
                   <span aria-hidden="true">·</span>
                   <span
                     className="text-text-strong tabular-nums"
-                    title={`输入 ${activeTrace.tokenUsage.promptTokens ?? 0} / 输出 ${activeTrace.tokenUsage.completionTokens ?? 0} tokens`}
+                    title={`输入 ${
+                      activeTrace.tokenUsage.promptTokens ?? activeTrace.tokenUsage.input ?? 0
+                    } / 输出 ${
+                      activeTrace.tokenUsage.completionTokens ?? activeTrace.tokenUsage.output ?? 0
+                    } tokens`}
                   >
                     {activeTrace.tokenUsage.totalTokens} tokens (↑
-                    {activeTrace.tokenUsage.promptTokens ?? 0} ↓
-                    {activeTrace.tokenUsage.completionTokens ?? 0})
+                    {activeTrace.tokenUsage.promptTokens ?? activeTrace.tokenUsage.input ?? 0} ↓
+                    {activeTrace.tokenUsage.completionTokens ?? activeTrace.tokenUsage.output ?? 0})
                   </span>
                 </>
               )}

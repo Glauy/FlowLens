@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { MainLayout } from './components/Layout/MainLayout';
 import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import { AccessTokenModal } from './components/Common/AccessTokenModal';
+import { StorageModeBanner } from './components/Common/StorageModeBanner';
 import { SettingsTabId, useWorkspaceSettingsOpener } from './lib/preferences';
 
 const LazyReaderView = React.lazy(() =>
@@ -111,6 +112,7 @@ export default function App() {
         </Suspense>
       )}
       <AccessTokenModal />
+      <StorageModeBanner />
     </ErrorBoundary>
   );
 }

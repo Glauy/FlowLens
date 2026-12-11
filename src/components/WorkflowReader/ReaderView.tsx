@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import {
   WorkflowRecord,
   ComfyWorkflowRaw,
@@ -14,6 +15,7 @@ import {
   WorkflowAssetRecord
 } from '../../types/workflow';
 import { StorageService } from '../../lib/storage';
+import { computeFingerprint, normalizeComfyWorkflowRawJson } from '../../lib/parser';
 import { ErrorBoundary } from '../Common/ErrorBoundary';
 import { ReaderHeader } from './ReaderHeader';
 import { GraphCanvas } from './GraphCanvas';
@@ -34,6 +36,7 @@ import {
 import { useWorkflowControlEdits } from './reader/useWorkflowControlEdits';
 import { useWorkflowAssetsAndTags } from './reader/useWorkflowAssetsAndTags';
 import { useReaderKeyboardAndNavigation } from './reader/useReaderKeyboardAndNavigation';
+import { consumePendingCanvasGroups } from '../../hooks/agent/pendingCanvasGroups';
 
 export type { CanvasControlParamEdit } from './reader/useWorkflowControlEdits';
 
@@ -54,9 +57,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 }) => {
   const [workflow, setWorkflow] = useState<WorkflowRecord | null>(null);
   const [raw, setRaw] = useState<ComfyWorkflowRaw | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [dockMode, setDockMode] = useState<'workflow' | 'node'>('workflow');
   const organizer = useWorkflowOrganizer(workflowId, raw);
+  const groupUndoSnapshotRef = useRef<ReturnType<typeof organizer.captureLayoutSnapshot> | null>(
+    null
+  );
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
@@ -93,7 +101,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
   const effectiveCanvasRaw = organizer.projectedRaw ?? raw;
   const comfyRunner = useLocalComfyRunner({
-    raw: effectiveCanvasRaw ?? { nodes: [], links: [] },
+    // Execution must always target the source graph. `effectiveCanvasRaw` may replace
+    // collapsed stages with synthetic Subgraph nodes, which are not runnable by ComfyUI.
+    raw: raw ?? { nodes: [], links: [] },
     comfyUiUrl: preferences.comfyUiUrl,
     workflowAssets: assets,
     onOutputsCaptured: assetAndTagHandlers.handleCapturedComfyOutputs
@@ -153,8 +163,21 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     activeRaw: raw,
     selectedNodeIds: selectedNodesArray,
     onOpenWorkflow: (id, focusIds) => onOpenWorkflow?.(id, focusIds),
-    onApplyCanvasGroups: assignments => organizer.executeCommand({ type: 'ASSIGN_GROUPS', assignments }),
-    onUndoCanvasGroups: () => organizer.undo(),
+    onApplyCanvasGroups: assignments => {
+      // Capture the exact pre-grouping layout so undoing this proposal cannot
+      // accidentally revert a later drag/parameter/layout command.
+      groupUndoSnapshotRef.current = organizer.captureLayoutSnapshot();
+      organizer.executeCommand({ type: 'ASSIGN_GROUPS', assignments });
+    },
+    onUndoCanvasGroups: () => {
+      const snapshot = groupUndoSnapshotRef.current;
+      if (snapshot) {
+        groupUndoSnapshotRef.current = null;
+        organizer.restoreLayoutSnapshot(snapshot);
+        return;
+      }
+      organizer.undo();
+    },
     onFocusCanvasNodes: nav.handleFocusCanvasNodes,
     onPatchWorkflowRaw: controlEdits.handlePatchWorkflowRaw,
     onRefreshActiveWorkflow: handleRefreshActiveWorkflow
@@ -169,41 +192,69 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   useEffect(() => {
     let isMounted = true;
     async function loadData() {
-      const [wf, cats, tags, wfTags, note, wfAssets, savedLayout] = await Promise.all([
-        StorageService.getWorkflowById(workflowId),
-        StorageService.getAllCategories(),
-        StorageService.getAllTags(),
-        StorageService.getWorkflowTags(workflowId),
-        StorageService.getWorkflowNote(workflowId),
-        StorageService.getWorkflowAssets(workflowId),
-        StorageService.getWorkflowLayout(workflowId)
-      ]);
-      if (!isMounted || !wf) return;
-      setWorkflow(wf);
-      setCategories(cats);
-      setAllTags(tags);
-      setWorkflowTags(wfTags);
-      setNoteText(note);
-      setAssets(wfAssets);
-
-      let parsedRaw: ComfyWorkflowRaw;
       try {
-        parsedRaw = JSON.parse(wf.rawJson);
-      } catch {
-        parsedRaw = { nodes: [], links: [] };
-      }
-      setRaw(parsedRaw);
-      controlEdits.setLastControlEditUndoRaw(null);
-      organizer.hydrateLayout(parsedRaw, savedLayout);
-      if (getStoredPreferences().defaultReaderMode === 'guided' && parsedRaw.nodes.length === 0) {
-        nav.setViewMode('canvas');
+        setLoadError(null);
+        await StorageService.initialize();
+        const [wf, cats, tags, wfTags, note, wfAssets, savedLayout] = await Promise.all([
+          StorageService.getWorkflowById(workflowId),
+          StorageService.getAllCategories(),
+          StorageService.getAllTags(),
+          StorageService.getWorkflowTags(workflowId),
+          StorageService.getWorkflowNote(workflowId),
+          StorageService.getWorkflowAssets(workflowId),
+          StorageService.getWorkflowLayout(workflowId)
+        ]);
+        if (!isMounted) return;
+        if (!wf) {
+          setLoadError(`未找到工作流「${workflowId}」。它可能已被删除，或当前存储后端与创建时不一致。`);
+          return;
+        }
+        let parsedRaw: ComfyWorkflowRaw;
+        try {
+          const normalized = normalizeComfyWorkflowRawJson(wf.rawJson);
+          parsedRaw = normalized.raw;
+          if (normalized.repaired) {
+            // Heal legacy records that persisted an API-format prompt instead of the UI graph.
+            const healed: WorkflowRecord = {
+              ...wf,
+              rawJson: normalized.rawJson,
+              fingerprint: computeFingerprint(parsedRaw),
+              nodeCount: parsedRaw.nodes.length,
+              linkCount: parsedRaw.links.length,
+              updatedAt: Date.now()
+            };
+            void StorageService.saveWorkflow(healed);
+          }
+        } catch {
+          parsedRaw = { nodes: [], links: [] };
+        }
+        setWorkflow(wf);
+        setCategories(cats);
+        setAllTags(tags);
+        setWorkflowTags(wfTags);
+        setNoteText(note);
+        setAssets(wfAssets);
+        setRaw(parsedRaw);
+        controlEdits.setLastControlEditUndoRaw(null);
+        groupUndoSnapshotRef.current = null;
+        organizer.hydrateLayout(parsedRaw, savedLayout);
+        if (getStoredPreferences().defaultReaderMode === 'guided' && parsedRaw.nodes.length === 0) {
+          nav.setViewMode('canvas');
+        }
+      } catch (err: unknown) {
+        if (!isMounted) return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : '读取工作流失败，请检查存储服务是否可用后重试。'
+        );
       }
     }
-    loadData();
+    void loadData();
     return () => {
       isMounted = false;
     };
-  }, [workflowId, organizer.hydrateLayout]);
+  }, [workflowId, organizer.hydrateLayout, reloadToken]);
 
   useEffect(() => {
     if (!raw || !initialFocusNodeIds || initialFocusNodeIds.length === 0) return;
@@ -216,6 +267,17 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     }, 120);
     return () => window.clearTimeout(timer);
   }, [raw, initialFocusNodeIds, nav.handleFocusCanvasNodes, onConsumeInitialFocus]);
+
+  useEffect(() => {
+    if (!workflow || !raw) return;
+    const pendingAssignments = consumePendingCanvasGroups(workflow.id);
+    if (!pendingAssignments) return;
+    const timer = window.setTimeout(() => {
+      groupUndoSnapshotRef.current = organizer.captureLayoutSnapshot();
+      organizer.executeCommand({ type: 'ASSIGN_GROUPS', assignments: pendingAssignments });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [workflow, raw, organizer.executeCommand]);
 
   useEffect(() => {
     const sourceNodes = effectiveCanvasRaw?.nodes ?? raw?.nodes;
@@ -303,6 +365,34 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   );
 
   if (!workflow || !raw) {
+    if (loadError) {
+      return (
+        <div className="h-screen w-screen bg-surface-canvas flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-surface-card border border-border-base rounded-xl shadow-card p-6 text-center">
+            <AlertTriangle className="w-8 h-8 text-status-danger-text mx-auto mb-3" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-text-strong">无法打开工作流</h2>
+            <p className="text-xs text-text-muted mt-2 leading-relaxed break-words">{loadError}</p>
+            <div className="flex items-center justify-center gap-2 mt-5">
+              <button
+                type="button"
+                onClick={() => setReloadToken(k => k + 1)}
+                className="h-8 px-3.5 bg-primary-base hover:bg-primary-hover text-text-on-primary rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                重试
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="h-8 px-3.5 bg-surface-card hover:bg-state-hover border border-border-base text-text-base rounded-md text-xs font-medium transition-colors cursor-pointer"
+              >
+                返回工作流库
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="h-screen w-screen bg-surface-canvas flex items-center justify-center text-text-muted font-mono text-sm">
         <div className="flex items-center gap-2">
@@ -574,9 +664,15 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             onUpdateNodeColor={controlEdits.handleUpdateNodeColor}
             workflow={workflow}
             onUpdateWorkflow={updated => {
-              const next = { ...workflow, ...updated };
-              setWorkflow(next);
-              StorageService.saveWorkflow(next);
+              // Read the latest record before merging. Binding assets / applying edits writes
+              // rawJson directly; saving the Reader's stale snapshot would silently revert it.
+              void (async () => {
+                const latest = await StorageService.getWorkflowById(workflow.id);
+                if (!latest) return;
+                const next = { ...latest, ...updated, updatedAt: Date.now() };
+                setWorkflow(next);
+                await StorageService.saveWorkflow(next);
+              })();
             }}
             categories={categories}
             allTags={allTags}
@@ -588,6 +684,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
             assets={assets}
             onAddAsset={assetAndTagHandlers.handleAddAsset}
             onUnlinkAsset={assetAndTagHandlers.handleUnlinkAsset}
+            onRefreshAssets={assetAndTagHandlers.handleRefreshWorkflowAssets}
             onBindAssetToNode={assetAndTagHandlers.handleBindAssetToNode}
             onOpenBindModal={handleOpenBindModal}
             onAskAgent={(intent, taskType: WorkflowAssistTaskType = 'product_command', overrideNodeIds) => {

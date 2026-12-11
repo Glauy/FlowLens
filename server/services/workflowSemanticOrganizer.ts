@@ -7,7 +7,7 @@ import { Type } from '@google/genai';
 import { resolveLlmAdapter } from '../llm/providerRegistry.ts';
 import { LlmApiError } from '../llm/types.ts';
 import type { LlmProviderId } from '../llm/types.ts';
-import { renderRegisteredPrompt } from '../agent/registry/promptRegistry.ts';
+import { renderRegisteredPrompt } from '../agent/packs/flowlens/registry/promptRegistry.ts';
 
 export type SemanticStageId =
   | 'loaders'

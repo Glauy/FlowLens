@@ -221,12 +221,35 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
       return;
     }
     const mime = (asset.mimeType || 'image/png').toLowerCase() as AgentImageAttachment['mimeType'];
-    if (!ALLOWED_MIME_TYPES.has(mime) || !asset.dataUrl.startsWith('data:image/')) {
+    if (!ALLOWED_MIME_TYPES.has(mime)) {
       setAttachError('该素材格式不支持视觉排障');
       return;
     }
-    const approxBytes = Math.floor((asset.dataUrl.length * 3) / 4);
-    const { dataUrl, mimeType } = await compressDataUrlIfNeeded(asset.dataUrl, mime, approxBytes);
+    let inlineDataUrl = asset.dataUrl;
+    if (!inlineDataUrl.startsWith('data:image/')) {
+      // SQLite workspace assets are served from /api/v1/storage/assets/:id/content.
+      // Convert them to an inline data URL before handing them to the agent.
+      try {
+        const res = await fetch(inlineDataUrl);
+        if (!res.ok) throw new Error(`素材读取失败 (${res.status})`);
+        const blob = await res.blob();
+        inlineDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('素材读取失败'));
+          reader.readAsDataURL(blob);
+        });
+      } catch (err: unknown) {
+        setAttachError(err instanceof Error ? err.message : '素材读取失败');
+        return;
+      }
+    }
+    if (!inlineDataUrl.startsWith('data:image/')) {
+      setAttachError('该素材格式不支持视觉排障');
+      return;
+    }
+    const approxBytes = Math.floor((inlineDataUrl.length * 3) / 4);
+    const { dataUrl, mimeType } = await compressDataUrlIfNeeded(inlineDataUrl, mime, approxBytes);
     setPendingImages(prev =>
       [
         ...prev,
@@ -318,7 +341,11 @@ export const AgentCopilotDrawer: React.FC<AgentCopilotDrawerProps> = ({
 
   const isFloating = presentation === 'floating';
   const selectableAssets = availableImageAssets.filter(
-    a => a.dataUrl && a.dataUrl.startsWith('data:image/')
+    a =>
+      Boolean(a.dataUrl) &&
+      (a.dataUrl.startsWith('data:image/') ||
+        a.dataUrl.startsWith('/api/') ||
+        /^https?:\/\//i.test(a.dataUrl))
   );
 
   return (

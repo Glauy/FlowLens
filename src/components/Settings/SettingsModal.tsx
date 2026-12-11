@@ -41,8 +41,10 @@ import {
   pythonBackendClient
 } from '../../lib/backend';
 import {
-  fetchSystemCapabilities,
+  getActiveStorageModeInfo,
+  refreshSystemCapabilities,
   StorageService,
+  type ActiveStorageModeInfo,
   type SystemCapabilitiesResponse
 } from '../../lib/storage';
 import {
@@ -103,6 +105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [profiles, setProfiles] = useState<BackendAgentProfile[]>([]);
   const [systemCaps, setSystemCaps] = useState<SystemCapabilitiesResponse | null>(null);
+  const [storageModeInfo, setStorageModeInfo] = useState<ActiveStorageModeInfo | null>(null);
   const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [isRegistryOpen, setIsRegistryOpen] = useState(false);
   const [comfyUrlDraft, setComfyUrlDraft] = useState<string>(() => preferences.comfyUiUrl || '');
@@ -200,9 +203,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       })
       .catch(() => {});
 
-    fetchSystemCapabilities()
-      .then(caps => {
-        if (!cancelled && caps) setSystemCaps(caps);
+    Promise.all([getActiveStorageModeInfo(), refreshSystemCapabilities()])
+      .then(([modeInfo, caps]) => {
+        if (cancelled) return;
+        setStorageModeInfo(modeInfo);
+        setSystemCaps(caps);
       })
       .catch(() => {});
 
@@ -396,6 +401,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'data' && (
               <DataBackupSettingsTab
                 systemCaps={systemCaps}
+                storageModeInfo={storageModeInfo}
                 backupStatus={backupStatus}
                 importInputRef={importInputRef}
                 onExportBackup={() => void handleExportBackup()}

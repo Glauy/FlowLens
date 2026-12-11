@@ -84,7 +84,7 @@ export interface WorkflowAssistRequest {
 }
 ```
 
-### 4.2 新增原子工具规格（`server/agent/tools/domainTools.ts`）
+### 4.2 新增原子工具规格（`server/agent/packs/flowlens/tools/domainTools.ts`）
 | 工具名 | 只读/受控 | 输入参数 | 职责与产出 |
 | :--- | :--- | :--- | :--- |
 | `read_workflow_note` | 只读 | `{}` | 读取当前工作流的「资料与备忘」Markdown 原文、关联素材与元数据摘要，避免遗漏团队踩坑记录。 |

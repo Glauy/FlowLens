@@ -36,7 +36,9 @@ export class SqliteWorkspaceRepository implements IWorkspaceRepository {
   private readonly workspaceDir: string;
   private readonly sqlitePath: string;
   private db: SqliteDatabaseLike | null = null;
+  private dbPromise: Promise<SqliteDatabaseLike> | null = null;
   private initialized = false;
+  private initializePromise: Promise<void> | null = null;
 
   private readonly workflowStore: SqliteWorkflowStore;
   private readonly taxonomyStore: SqliteTaxonomyStore;
@@ -71,15 +73,32 @@ export class SqliteWorkspaceRepository implements IWorkspaceRepository {
 
   private async ensureDb(): Promise<SqliteDatabaseLike> {
     if (this.db) return this.db;
-    this.db = await openWorkspaceSqliteDb(this.workspaceDir, this.sqlitePath);
-    return this.db;
+    if (!this.dbPromise) {
+      this.dbPromise = openWorkspaceSqliteDb(this.workspaceDir, this.sqlitePath)
+        .then(db => {
+          this.db = db;
+          return db;
+        })
+        .catch(err => {
+          this.dbPromise = null;
+          throw err;
+        });
+    }
+    return this.dbPromise;
   }
 
   async initialize(): Promise<void> {
     if (this.initialized) return;
-    const db = await this.ensureDb();
-    seedDefaultTaxonomyIfEmpty(db);
-    this.initialized = true;
+    if (!this.initializePromise) {
+      this.initializePromise = (async () => {
+        const db = await this.ensureDb();
+        seedDefaultTaxonomyIfEmpty(db);
+        this.initialized = true;
+      })().finally(() => {
+        this.initializePromise = null;
+      });
+    }
+    return this.initializePromise;
   }
 
   getAllWorkflows(): Promise<WorkflowRecord[]> {
@@ -274,6 +293,8 @@ export class SqliteWorkspaceRepository implements IWorkspaceRepository {
       // Ignore close error during shutdown
     }
     this.db = null;
+    this.dbPromise = null;
     this.initialized = false;
+    this.initializePromise = null;
   }
 }

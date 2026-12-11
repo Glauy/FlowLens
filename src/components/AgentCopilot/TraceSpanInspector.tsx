@@ -120,7 +120,9 @@ export const TraceSpanInspector: React.FC<TraceSpanInspectorProps> = ({ span }) 
             <div className="font-mono text-[11px] text-text-subtle truncate mt-0.5">
               {span.name} · {kindMeta.label} · {formatDuration(span.durationMs)}
               {span.usage && (span.usage.totalTokens ?? 0) > 0
-                ? ` · ${span.usage.totalTokens} tok (↑${span.usage.promptTokens ?? 0} ↓${span.usage.completionTokens ?? 0})`
+                ? ` · ${span.usage.totalTokens} tok (↑${
+                    span.usage.promptTokens ?? span.usage.input ?? 0
+                  } ↓${span.usage.completionTokens ?? span.usage.output ?? 0})`
                 : ''}
             </div>
           </div>

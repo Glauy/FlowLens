@@ -20,7 +20,7 @@ import type {
   AgentEvalCaseResult,
   AgentEvalRunSummary,
   AgentEvalSuiteResponse
-} from '../../lib/backend/traceProtocol';
+} from '../../lib/backend/evalProtocol';
 import { formatDuration } from './traceDisplayUtils';
 import { apiFetch } from '../../lib/accessToken';
 

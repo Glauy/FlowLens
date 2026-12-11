@@ -4,12 +4,12 @@
  */
 
 import express from 'express';
-import { getConfiguredPythonBackendUrl, isPythonProxyActive } from '../agent/pythonProxyGateway.ts';
+import { getConfiguredPythonBackendUrl, isPythonProxyActive } from '../agent/hosts/flowlens/pythonProxyGateway.ts';
 import {
   getActiveAgentRuntimeId,
   listAllAgentRuntimeIds,
   resolveAgentRuntime
-} from '../agent/runtimeRegistry.ts';
+} from '../agent/hosts/flowlens/runtimeRegistry.ts';
 import {
   extractAccessToken,
   isAccessTokenRequired,
@@ -33,6 +33,9 @@ export function createSystemRouter(): express.Router {
     const llmInfo = listLlmProvidersPublicInfo();
     const hasValidPythonUrl = Boolean(getConfiguredPythonBackendUrl());
     const pythonProxyActive = isPythonProxyActive();
+    const runtimeAvailability = runtime.getAvailabilityDetail
+      ? await runtime.getAvailabilityDetail()
+      : { ready: await runtime.isAvailable() };
 
     res.json({
       backendKind: pythonProxyActive ? 'python-fastapi' : 'node-transition',
@@ -42,15 +45,17 @@ export function createSystemRouter(): express.Router {
         allowCustomComfyUrl: isCustomComfyUrlAllowed()
       },
       storage: {
-        mode: workspaceCfg.configured ? 'sqlite-workspace' : 'indexeddb',
+        mode: 'sqlite-workspace',
         configured: workspaceCfg.configured,
         workspaceDir: workspaceCfg.workspaceDir || undefined,
-        sqlitePath: workspaceCfg.sqlitePath || undefined
+        sqlitePath: workspaceCfg.sqlitePath || undefined,
+        workspaceSource: workspaceCfg.usingDefaultDir ? 'default' : 'env'
       },
       agent: {
         activeRuntime: activeRuntimeId,
         availableRuntimes: listAllAgentRuntimeIds(),
-        llmReady: await runtime.isAvailable(),
+        llmReady: runtimeAvailability.ready,
+        llmReadyReason: runtimeAvailability.reason,
         defaultLlmProvider: llmInfo.defaultProviderId
       }
     });

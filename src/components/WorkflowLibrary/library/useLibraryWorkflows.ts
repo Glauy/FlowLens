@@ -14,6 +14,7 @@ import {
   AssetRecord
 } from '../../../types/workflow';
 import { StorageService } from '../../../lib/storage';
+import { exportWorkflowBatchBundle } from '../../../lib/workflowBundle';
 import { getStoredPreferences } from '../../../lib/preferences';
 import { AppNav } from '../../Navigation/AppSidebar';
 
@@ -113,52 +114,76 @@ export function useLibraryWorkflows({
   const [coverEditingWorkflow, setCoverEditingWorkflow] = useState<WorkflowSummaryRecord | null>(null);
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadLibraryData = useCallback(async () => {
     setIsLoading(true);
-    const [allWfs, allCats, allTgs] = await Promise.all([
-      StorageService.getAllWorkflowSummaries(),
-      StorageService.getAllCategories(),
-      StorageService.getAllTags()
-    ]);
+    setLoadError(null);
+    try {
+      const [allWfs, allCats, allTgs] = await Promise.all([
+        StorageService.getAllWorkflowSummaries(),
+        StorageService.getAllCategories(),
+        StorageService.getAllTags()
+      ]);
 
-    setWorkflows(allWfs);
-    setCategories(allCats);
-    setAllTags(allTgs);
+      setWorkflows(allWfs);
+      setCategories(allCats);
+      setAllTags(allTgs);
 
-    const tMap = new Map<string, { tag: Tag; category: TagCategory }[]>();
-    const aMap = new Map<string, { link: WorkflowAssetRecord; asset: AssetRecord }[]>();
-    const nMap = new Map<string, string>();
-    const cMap = new Map<string, AssetRecord>();
+      const tMap = new Map<string, { tag: Tag; category: TagCategory }[]>();
+      const aMap = new Map<string, { link: WorkflowAssetRecord; asset: AssetRecord }[]>();
+      const nMap = new Map<string, string>();
+      const cMap = new Map<string, AssetRecord>();
 
-    await Promise.all(
-      allWfs.map(async wf => {
-        const [wfTags, wfAssets, wfNote, wfCover] = await Promise.all([
-          StorageService.getWorkflowTags(wf.id),
-          StorageService.getWorkflowAssets(wf.id),
-          StorageService.getWorkflowNote(wf.id),
-          wf.coverAssetId ? StorageService.getAssetById(wf.coverAssetId) : Promise.resolve(null)
-        ]);
-        tMap.set(wf.id, wfTags.map(wt => ({ tag: wt.tag, category: wt.category })));
-        aMap.set(wf.id, wfAssets);
-        nMap.set(wf.id, wfNote);
-        if (wfCover) {
-          cMap.set(wf.id, wfCover);
-        }
-      })
-    );
+      await Promise.all(
+        allWfs.map(async wf => {
+          const [wfTags, wfAssets, wfNote, wfCover] = await Promise.all([
+            StorageService.getWorkflowTags(wf.id),
+            StorageService.getWorkflowAssets(wf.id),
+            StorageService.getWorkflowNote(wf.id),
+            wf.coverAssetId ? StorageService.getAssetById(wf.coverAssetId) : Promise.resolve(null)
+          ]);
+          tMap.set(wf.id, wfTags.map(wt => ({ tag: wt.tag, category: wt.category })));
+          aMap.set(wf.id, wfAssets);
+          nMap.set(wf.id, wfNote);
+          if (wfCover) {
+            cMap.set(wf.id, wfCover);
+          }
+        })
+      );
 
-    setWorkflowTagsMap(tMap);
-    setWorkflowAssetsMap(aMap);
-    setWorkflowNotesMap(nMap);
-    setWorkflowCoversMap(cMap);
-    setIsLoading(false);
+      setWorkflowTagsMap(tMap);
+      setWorkflowAssetsMap(aMap);
+      setWorkflowNotesMap(nMap);
+      setWorkflowCoversMap(cMap);
+    } catch (err: unknown) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : '工作流库读取失败，请检查存储服务是否可用后重试。'
+      );
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    StorageService.initialize().then(() => {
-      loadLibraryData();
-    });
+    let cancelled = false;
+    StorageService.initialize()
+      .then(() => {
+        if (cancelled) return;
+        void loadLibraryData();
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setLoadError(
+          err instanceof Error ? err.message : '存储初始化失败，请检查服务端或浏览器存储权限。'
+        );
+        setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [loadLibraryData, refreshTrigger]);
 
   const handleSaveCover = async (assetId: string | null, previewMode?: WorkflowPreviewMode) => {
@@ -239,7 +264,8 @@ export function useLibraryWorkflows({
     const newId = 'cat_' + Date.now().toString(36);
     const newCat: TagCategory = {
       id: newId,
-      key: 'custom',
+      // SQLite enforces UNIQUE(categories.key); each custom dimension needs its own key.
+      key: `custom_${newId}` as TagCategory['key'],
       name,
       description: '自定义标签维度',
       color,
@@ -341,13 +367,14 @@ export function useLibraryWorkflows({
         return true;
       })
       .sort((a, b) => {
-        let diff = 0;
-        if (sortField === 'updatedAt') diff = b.updatedAt - a.updatedAt;
-        else if (sortField === 'createdAt') diff = b.createdAt - a.createdAt;
-        else if (sortField === 'name') diff = a.name.localeCompare(b.name);
-        else if (sortField === 'nodeCount') diff = b.nodeCount - a.nodeCount;
-
-        return sortOrder === 'desc' ? diff : -diff;
+        const direction = sortOrder === 'asc' ? 1 : -1;
+        if (sortField === 'name') {
+          return a.name.localeCompare(b.name, 'zh-CN') * direction;
+        }
+        if (sortField === 'nodeCount') {
+          return (a.nodeCount - b.nodeCount) * direction;
+        }
+        return (a[sortField] - b[sortField]) * direction;
       });
   }, [
     workflows,
@@ -373,26 +400,15 @@ export function useLibraryWorkflows({
     const selectedIds = workflows.filter(w => selectedWorkflowIds.has(w.id)).map(w => w.id);
     if (selectedIds.length === 0) return;
 
-    const fullWorkflows = (
-      await Promise.all(selectedIds.map(id => StorageService.getWorkflowById(id)))
-    ).filter((w): w is NonNullable<typeof w> => Boolean(w));
-    if (fullWorkflows.length === 0) return;
+    // Use the same portable-bundle protocol as single-workflow export so notes,
+    // tags, assets and version snapshots can be restored by the import flow.
+    const { filename, jsonText } = await exportWorkflowBatchBundle(selectedIds);
 
-    const bundle = {
-      flowlens_version: 1,
-      exportedAt: Date.now(),
-      workflows: fullWorkflows.map(w => ({
-        ...w,
-        tags: (workflowTagsMap.get(w.id) || []).map(t => t.tag.name),
-        note: workflowNotesMap.get(w.id) || ''
-      }))
-    };
-
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const blob = new Blob([jsonText], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `FlowLens_Bundle_${fullWorkflows.length}_Workflows.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -404,6 +420,7 @@ export function useLibraryWorkflows({
     setSelectedWorkflowIds(new Set());
     setIsConfirmDeleteOpen(false);
     await loadLibraryData();
+    onDataChange?.();
   };
 
   const hasActiveFilters =
@@ -444,6 +461,8 @@ export function useLibraryWorkflows({
     isConfirmDeleteOpen,
     setIsConfirmDeleteOpen,
     isLoading,
+    loadError,
+    reloadLibrary: loadLibraryData,
     tagCountsMap,
     quickInlineTags,
     favoritesCount,

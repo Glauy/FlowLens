@@ -10,7 +10,9 @@ import {
   LayoutGrid,
   List,
   Sparkles,
-  Loader2
+  Loader2,
+  Search,
+  X
 } from 'lucide-react';
 import { MediaTab, RoleFilter, UsageFilter, SortField, AssetViewMode } from './assetMediaUtils';
 
@@ -18,6 +20,8 @@ interface AssetHubHeaderBarProps {
   mediaTabs: { key: MediaTab; label: string; count: number }[];
   mediaTab: MediaTab;
   onSelectMediaTab: (tab: MediaTab) => void;
+  searchQuery: string;
+  onChangeSearchQuery: (query: string) => void;
   roleFilter: RoleFilter;
   onSelectRoleFilter: (role: RoleFilter) => void;
   smartMatchInputRef: React.RefObject<HTMLInputElement | null>;
@@ -41,6 +45,8 @@ export const AssetHubHeaderBar: React.FC<AssetHubHeaderBarProps> = ({
   mediaTabs,
   mediaTab,
   onSelectMediaTab,
+  searchQuery,
+  onChangeSearchQuery,
   roleFilter,
   onSelectRoleFilter,
   smartMatchInputRef,
@@ -116,6 +122,28 @@ export const AssetHubHeaderBar: React.FC<AssetHubHeaderBarProps> = ({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <div className="relative hidden md:block">
+          <Search className="w-3.5 h-3.5 text-text-subtle absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={e => onChangeSearchQuery(e.target.value)}
+            placeholder="搜索素材名称..."
+            aria-label="搜索素材名称"
+            className="h-8 w-44 lg:w-56 bg-surface-card border border-border-base hover:border-border-strong focus:border-primary-border rounded-md pl-8 pr-7 text-xs text-text-base placeholder:text-text-subtle outline-none transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onChangeSearchQuery('')}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded-sm text-text-subtle hover:text-text-strong hover:bg-state-hover cursor-pointer"
+              aria-label="清除素材搜索"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
         <input
           ref={smartMatchInputRef}
           type="file"

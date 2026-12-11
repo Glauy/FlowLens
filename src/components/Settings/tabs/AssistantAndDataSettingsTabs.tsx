@@ -20,7 +20,10 @@ import type {
   LlmProviderPublicInfo
 } from '../../../lib/llm/workflowLlmClient';
 import type { WorkspacePreferences } from '../../../lib/preferences';
-import { StorageService, type SystemCapabilitiesResponse } from '../../../lib/storage';
+import type {
+  ActiveStorageModeInfo,
+  SystemCapabilitiesResponse
+} from '../../../lib/storage';
 
 interface AssistantSettingsTabProps {
   preferences: WorkspacePreferences;
@@ -98,7 +101,13 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
             </div>
           </div>
           <select
-            value={preferences.defaultAssistantProfileId}
+            value={
+              profiles.some(p => p.id === preferences.defaultAssistantProfileId)
+                ? preferences.defaultAssistantProfileId
+                : profiles.find(p => p.isDefault)?.id ||
+                  profiles[0]?.id ||
+                  preferences.defaultAssistantProfileId
+            }
             onChange={e => updatePreferences({ defaultAssistantProfileId: e.target.value })}
             className="h-8 max-w-[230px] px-2.5 bg-surface-card border border-border-base rounded-md text-xs text-text-strong outline-none focus:border-primary-border cursor-pointer"
           >
@@ -155,16 +164,29 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
             <div className="text-xs font-medium text-text-strong">服务端 Agent 运行时</div>
             <div className="text-[11px] text-text-muted mt-0.5 truncate">
               {systemCaps?.agent
-                ? `活跃引擎：${systemCaps.agent.activeRuntime} · 默认提供方：${systemCaps.agent.defaultLlmProvider}`
+                ? `活跃引擎：${systemCaps.agent.activeRuntime} · 可用：${systemCaps.agent.availableRuntimes.join(' / ')} · 默认提供方：${systemCaps.agent.defaultLlmProvider}`
                 : '由服务端环境变量 AGENT_RUNTIME 统一托管（Pi / OpenCode / Python FastAPI）'}
             </div>
           </div>
           <span
-            className={`text-[11px] font-medium shrink-0 ${
-              systemCaps?.agent?.llmReady ? 'text-status-success-text' : 'text-text-subtle'
+            className={`text-[11px] font-medium shrink-0 max-w-[300px] truncate ${
+              systemCaps?.agent?.llmReady ? 'text-status-success-text' : 'text-status-warning-text'
             }`}
+            title={
+              systemCaps?.agent?.llmReady
+                ? '运行时已就绪'
+                : systemCaps?.agent?.llmReadyReason || undefined
+            }
           >
-            {systemCaps?.agent?.llmReady ? '服务端已就绪' : '按图谱工具链运行'}
+            {systemCaps?.agent?.llmReady
+              ? '运行时已就绪'
+              : systemCaps?.agent?.llmReadyReason
+              ? systemCaps.agent.llmReadyReason
+              : systemCaps?.agent?.activeRuntime === 'opencode'
+              ? 'OpenCode 未就绪（图谱工具链可用）'
+              : systemCaps?.agent?.activeRuntime === 'python-proxy'
+              ? 'Python 网关未就绪'
+              : 'LLM 未配置'}
           </span>
         </div>
 
@@ -345,6 +367,7 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
 
 interface DataBackupSettingsTabProps {
   systemCaps: SystemCapabilitiesResponse | null;
+  storageModeInfo: ActiveStorageModeInfo | null;
   backupStatus: { kind: 'success' | 'error'; text: string } | null;
   importInputRef: React.RefObject<HTMLInputElement | null>;
   onExportBackup: () => void;
@@ -354,6 +377,7 @@ interface DataBackupSettingsTabProps {
 
 export const DataBackupSettingsTab: React.FC<DataBackupSettingsTabProps> = ({
   systemCaps,
+  storageModeInfo,
   backupStatus,
   importInputRef,
   onExportBackup,
@@ -365,23 +389,74 @@ export const DataBackupSettingsTab: React.FC<DataBackupSettingsTabProps> = ({
       <section className="space-y-3">
         <div>
           <h3 className="text-xs font-semibold text-text-strong">存储架构与工作区引擎</h3>
-          <div className="mt-2 p-3 rounded-lg border border-border-base bg-surface-card flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-text-strong">
-                {StorageService.driverId === 'sqlite-workspace'
-                  ? 'SQLite + 真实工作区目录 (服务端托管)'
-                  : '浏览器 IndexedDB (默认零配置模式)'}
+          {(() => {
+            const configured = Boolean(systemCaps?.storage?.configured);
+            const sourceLabel: Record<string, string> = {
+              'server-workspace':
+                systemCaps?.storage.workspaceSource === 'default'
+                  ? '未设置 FLOWLENS_WORKSPACE_DIR，使用默认开发工作区 .flowlens-dev/workspace'
+                  : '服务端已配置 FLOWLENS_WORKSPACE_DIR，使用服务端 SQLite',
+              'server-unconfigured': '服务端工作区路径无效或不可用',
+              'server-unreachable': '无法连接服务端能力探测'
+            };
+            const workspaceDir =
+              systemCaps?.storage.workspaceDir ||
+              storageModeInfo?.serverCapabilities?.storage.workspaceDir ||
+              '';
+            const warning = storageModeInfo?.warning || null;
+
+            return (
+              <div className="mt-2 rounded-lg border border-border-base bg-surface-card overflow-hidden">
+                <div className="p-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-text-strong">
+                      服务端 SQLite + 真实工作区目录
+                    </div>
+                    <div className="text-[11px] text-text-muted mt-1 leading-relaxed">
+                      工作流、素材、笔记、布局与版本全部由服务端进程维护；浏览器只是客户端，不再使用浏览器 IndexedDB 存储。
+                    </div>
+                    <div className="text-[11px] text-text-subtle mt-1">
+                      判定依据：{sourceLabel[storageModeInfo?.source || ''] || '正在解析服务端存储能力...'}
+                    </div>
+                    <div className="text-[11px] text-text-muted mt-1 break-all font-mono">
+                      {workspaceDir || '服务端未返回工作区路径'}
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold shrink-0 px-2 py-1 rounded-md border ${
+                      configured
+                        ? 'text-primary-text bg-primary-soft border-primary-border'
+                        : 'text-status-warning-text bg-status-warning-soft border-status-warning-border'
+                    }`}
+                  >
+                    {configured ? 'SQLite' : '不可用'}
+                  </span>
+                </div>
+
+                {warning && (
+                  <div className="px-3 py-2 border-t border-status-warning-border bg-status-warning-soft text-[11px] text-status-warning-text leading-relaxed flex items-start gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span className="flex-1">{warning}</span>
+                  </div>
+                )}
+
+                <div className="px-3 py-2 border-t border-border-subtle bg-surface-sunken/50 flex items-center justify-between gap-3">
+                  <span className="text-[10.5px] text-text-subtle leading-relaxed">
+                    浏览器 IndexedDB 为历史版本存储，已停用；旧浏览器数据不会自动迁移到服务端。
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="shrink-0 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover text-[11px] text-text-base inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    title="重新读取服务端 capabilities"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    刷新并重新探测
+                  </button>
+                </div>
               </div>
-              <div className="text-[11px] text-text-muted mt-0.5 truncate font-mono">
-                {StorageService.driverId === 'sqlite-workspace' && systemCaps?.storage.workspaceDir
-                  ? systemCaps.storage.workspaceDir
-                  : '设置服务端 FLOWLENS_WORKSPACE_DIR 后将自动切换至 SQLite + 本地目录'}
-              </div>
-            </div>
-            <span className="text-[11px] font-medium text-primary-text shrink-0">
-              {StorageService.driverId === 'sqlite-workspace' ? 'SQLite' : 'IndexedDB'}
-            </span>
-          </div>
+            );
+          })()}
         </div>
       </section>
 

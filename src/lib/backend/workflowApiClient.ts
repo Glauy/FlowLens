@@ -87,30 +87,42 @@ export class PythonBackendClient {
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
 
+    const emitFrame = (frame: string): BackendStreamEvent | null => {
+      const payload = frame
+        .split(/\r?\n/)
+        .filter(line => line.startsWith('data:'))
+        .map(line => line.slice(5).trimStart())
+        .join('\n')
+        .trim();
+      if (!payload || payload === '[DONE]') return null;
+      try {
+        return JSON.parse(payload) as BackendStreamEvent;
+      } catch {
+        return null;
+      }
+    };
+
     try {
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split('\n\n');
-        buffer = frames.pop() || '';
-
-        for (const frame of frames) {
-          const dataLine = frame
-            .split('\n')
-            .find(line => line.startsWith('data:'));
-          if (!dataLine) continue;
-
-          const payload = dataLine.slice(5).trim();
-          if (!payload || payload === '[DONE]') continue;
-
-          try {
-            yield JSON.parse(payload) as BackendStreamEvent;
-          } catch {
-            // Ignore malformed keepalive/partial SSE frames
-          }
+        // Python FastAPI proxies (e.g. sse-starlette) may emit CRLF frames.
+        let boundary = buffer.search(/\r?\n\r?\n/);
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          const separator = /\r?\n\r?\n/.exec(buffer.slice(boundary))?.[0] || '\n\n';
+          buffer = buffer.slice(boundary + separator.length);
+          const event = emitFrame(frame);
+          if (event) yield event;
+          boundary = buffer.search(/\r?\n\r?\n/);
         }
+      }
+      // Process the final buffered frame when the stream closes without a trailing blank line.
+      if (buffer.trim()) {
+        const event = emitFrame(buffer);
+        if (event) yield event;
       }
     } finally {
       reader.releaseLock();

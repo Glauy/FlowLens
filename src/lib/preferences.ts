@@ -74,15 +74,12 @@ export function getStoredPreferences(): WorkspacePreferences {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_WORKSPACE_PREFERENCES };
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>;
-    const normalizedProfile =
-      parsed.defaultAssistantProfileId === 'opencode-product-copilot' ||
-      parsed.defaultAssistantProfileId === 'rule-engine-fallback'
-        ? 'pi-comfy-copilot'
-        : parsed.defaultAssistantProfileId;
+    // Do not normalize profile ids here: the active runtime (Pi / OpenCode)
+    // decides which profiles exist, and force-rewriting OpenCode's profile to Pi's
+    // id makes switching runtimes lose the user's explicit selection.
     return {
       ...DEFAULT_WORKSPACE_PREFERENCES,
-      ...parsed,
-      ...(normalizedProfile ? { defaultAssistantProfileId: normalizedProfile } : {})
+      ...parsed
     };
   } catch {
     return { ...DEFAULT_WORKSPACE_PREFERENCES };
