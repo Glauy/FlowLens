@@ -1,0 +1,32 @@
+[
+  {
+    "id": "t2i",
+    "label": "文生图",
+    "aliases": ["文生图", "text to image", "t2i"],
+    "description": "从文本提示词生成静态图像"
+  },
+  {
+    "id": "i2i",
+    "label": "图生图",
+    "aliases": ["图生图", "image to image", "i2i", "参考图", "垫图", "换装"],
+    "description": "基于输入图像生成新的静态图像"
+  },
+  {
+    "id": "inpaint",
+    "label": "局部重绘",
+    "aliases": ["局部重绘", "重绘", "inpaint", "遮罩", "修图", "擦除"],
+    "description": "对输入图像的局部区域进行遮罩重绘"
+  },
+  {
+    "id": "video",
+    "label": "图生视频",
+    "aliases": ["视频", "video", "图生视频", "文生视频", "i2v", "t2v"],
+    "description": "从首帧图像或文本生成视频"
+  },
+  {
+    "id": "tts",
+    "label": "语音克隆",
+    "aliases": ["语音", "语音克隆", "tts", "克隆", "配音", "音频", "人声"],
+    "description": "基于参考音频进行零样本语音合成"
+  }
+]

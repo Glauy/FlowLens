@@ -1,0 +1,55 @@
+{
+  "id": "wan-2-1",
+  "family": "Wan 2.1",
+  "displayName": "Wan 2.1",
+  "aliases": ["Wan 2.1", "Wan", "万象", "万相"],
+  "tasks": ["video"],
+  "loaders": {
+    "mode": "split",
+    "unet": {
+      "node": "UNETLoader",
+      "widgets": {
+        "unet_name": "wan2.1_i2v_14B_fp8.safetensors",
+        "weight_dtype": "fp8_e4m3fn"
+      }
+    },
+    "clip": {
+      "node": "CLIPLoader",
+      "widgets": {
+        "clip_name": "umt5_xxl_fp8_e4m3fn.safetensors",
+        "type": "wan"
+      }
+    },
+    "vae": {
+      "node": "VAELoader",
+      "widgets": {
+        "vae_name": "wan_2.1_vae.safetensors"
+      }
+    }
+  },
+  "sampling": {
+    "steps": 20,
+    "cfg": 6,
+    "sampler": "uni_pc",
+    "scheduler": "simple",
+    "denoise": 1
+  },
+  "conditioning": {
+    "negative": "text_encode"
+  },
+  "requirements": {
+    "modelFiles": [
+      "wan2.1_i2v_14B_fp8.safetensors",
+      "umt5_xxl_fp8_e4m3fn.safetensors",
+      "wan_2.1_vae.safetensors"
+    ],
+    "minVramGb": 16
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12",
+    "references": ["https://comfyanonymous.github.io/ComfyUI_examples/wan/"]
+  },
+  "notes": "Wan 2.1 当前仅启用图生视频能力。"
+}

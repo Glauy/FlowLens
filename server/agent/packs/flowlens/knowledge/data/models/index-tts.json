@@ -1,0 +1,32 @@
+{
+  "id": "index-tts",
+  "family": "Index-TTS",
+  "displayName": "Index-TTS",
+  "aliases": ["Index-TTS", "IndexTTS", "Index TTS"],
+  "tasks": ["tts"],
+  "loaders": {
+    "mode": "custom",
+    "nodes": {
+      "tts": {
+        "node": "IndexTTSLoader",
+        "widgets": {
+          "model_name": "index_tts_v1.safetensors",
+          "precision": "fp16"
+        }
+      }
+    }
+  },
+  "conditioning": {
+    "negative": "text_encode"
+  },
+  "requirements": {
+    "modelFiles": ["index_tts_v1.safetensors"],
+    "customNodes": ["IndexTTS"]
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12"
+  },
+  "notes": "Index-TTS 为零样本语音克隆管线，不使用 KSampler。"
+}

@@ -1,0 +1,100 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoader.ts';
+import { createComfyKnowledgeCatalog } from '../server/agent/packs/flowlens/knowledge/registry.ts';
+import type { ComfyModelProfile } from '../server/agent/packs/flowlens/knowledge/types.ts';
+
+const catalog = loadComfyKnowledge();
+
+test('Comfy knowledge catalog loads and validates the builtin data', () => {
+  assert.equal(catalog.schemaVersion, 1);
+  assert.equal(catalog.knowledgeVersion, '2026.12.12.1');
+  assert.equal(catalog.models.length, 6);
+  assert.deepEqual(
+    catalog.tasks.map(task => task.id),
+    ['t2i', 'i2i', 'inpaint', 'video', 'tts']
+  );
+});
+
+test('Comfy knowledge catalog exposes the expected task capability matrix', () => {
+  assert.deepEqual(catalog.modelById.get('flux-1-dev')?.tasks, [
+    't2i',
+    'i2i',
+    'inpaint'
+  ]);
+  assert.deepEqual(catalog.modelById.get('z-image-turbo')?.tasks, ['t2i']);
+  assert.deepEqual(catalog.modelById.get('qwen-image-2-1')?.tasks, ['t2i']);
+  assert.deepEqual(catalog.modelById.get('wan-2-1')?.tasks, ['video']);
+  assert.deepEqual(catalog.modelById.get('sdxl')?.tasks, ['t2i', 'i2i', 'inpaint']);
+  assert.deepEqual(catalog.modelById.get('index-tts')?.tasks, ['tts']);
+});
+
+test('Comfy knowledge aliases resolve case-insensitively', () => {
+  assert.equal(catalog.modelByAlias.get('z-image')?.id, 'z-image-turbo');
+  assert.equal(catalog.modelByAlias.get('wan 2.1')?.id, 'wan-2-1');
+  assert.equal(catalog.modelByAlias.get('stable diffusion xl')?.id, 'sdxl');
+  assert.equal(catalog.modelByAlias.get('万相')?.id, 'wan-2-1');
+});
+
+test('Z-Image profile carries official Turbo loader and sampler defaults', () => {
+  const profile = catalog.modelById.get('z-image-turbo');
+  assert.ok(profile);
+  assert.equal(profile.sampling?.steps, 8);
+  assert.equal(profile.sampling?.cfg, 1);
+  assert.equal(profile.sampling?.sampler, 'res_multistep');
+  assert.equal(profile.conditioning?.negative, 'zero_out');
+  assert.equal(profile.modelSampling?.node, 'ModelSamplingAuraFlow');
+  assert.equal(profile.loaders.mode, 'split');
+  if (profile.loaders.mode === 'split') {
+    assert.equal(
+      profile.loaders.clip.widgets.clip_name,
+      'qwen_3_4b.safetensors'
+    );
+    assert.equal(profile.loaders.clip.widgets.type, 'lumina2');
+  }
+});
+
+test('Comfy knowledge catalog rejects duplicate aliases across models', () => {
+  const first = catalog.models[0];
+  const second = catalog.models[1];
+  const conflict: ComfyModelProfile = {
+    ...second,
+    aliases: [...second.aliases, first.aliases[0]]
+  };
+
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 1,
+        knowledgeVersion: 'test',
+        tasks: [...catalog.tasks],
+        models: [first, conflict]
+      }),
+    /Alias .* is shared/
+  );
+});
+
+test('Comfy knowledge catalog rejects models referencing unknown tasks', () => {
+  const bad = {
+    ...catalog.models[0],
+    id: 'bad-model',
+    aliases: ['Bad Model'],
+    tasks: ['unknown']
+  } as unknown as ComfyModelProfile;
+
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 1,
+        knowledgeVersion: 'test',
+        tasks: [...catalog.tasks],
+        models: [bad]
+      }),
+    /unknown task/
+  );
+});

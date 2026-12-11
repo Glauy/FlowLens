@@ -1,0 +1,205 @@
+{
+  "last_node_id": 4,
+  "last_link_id": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadAudio",
+      "title": "参考音色音频加载",
+      "pos": [
+        60,
+        100
+      ],
+      "size": [
+        250,
+        284
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        }
+      ],
+      "widgets_values": [
+        "reference_voice.wav"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "IndexTTSLoader",
+      "title": "Index-TTS 模型加载器",
+      "pos": [
+        60,
+        290
+      ],
+      "size": [
+        260,
+        141
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "TTS_MODEL",
+          "type": "TTS_MODEL",
+          "links": [
+            1
+          ],
+          "slot_index": 0
+        }
+      ],
+      "widgets_values": [
+        "index_tts_v1.safetensors",
+        "fp16"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "IndexTTSSynthesize",
+      "title": "零样本语音克隆合成",
+      "pos": [
+        430,
+        150
+      ],
+      "size": [
+        300,
+        188
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "TTS_MODEL",
+          "link": 1,
+          "slot_index": 0
+        },
+        {
+          "name": "ref_audio",
+          "type": "AUDIO",
+          "link": 2,
+          "slot_index": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            3
+          ],
+          "slot_index": 0
+        }
+      ],
+      "widgets_values": [
+        "baseline positive prompt",
+        1,
+        0.75
+      ]
+    },
+    {
+      "id": 4,
+      "type": "SaveAudio",
+      "title": "合成音频预览与保存",
+      "pos": [
+        840,
+        165
+      ],
+      "size": [
+        240,
+        284
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3,
+          "slot_index": 0
+        }
+      ],
+      "outputs": [],
+      "widgets_values": [
+        "indextts_output"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      3,
+      0,
+      "TTS_MODEL"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      1,
+      "AUDIO"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "AUDIO"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · 音色与模型加载",
+      "bounding": [
+        34,
+        56,
+        312,
+        401
+      ],
+      "color": "#6366f1",
+      "font_size": 14
+    },
+    {
+      "id": 2,
+      "title": "2 · 语音克隆合成",
+      "bounding": [
+        404,
+        106,
+        352,
+        210
+      ],
+      "color": "#3b82f6",
+      "font_size": 14
+    },
+    {
+      "id": 3,
+      "title": "3 · 音频成果输出",
+      "bounding": [
+        814,
+        121,
+        292,
+        354
+      ],
+      "color": "#22c55e",
+      "font_size": 14
+    }
+  ],
+  "version": 0.4
+}

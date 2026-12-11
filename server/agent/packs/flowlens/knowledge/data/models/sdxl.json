@@ -1,0 +1,43 @@
+{
+  "id": "sdxl",
+  "family": "SDXL",
+  "displayName": "SDXL",
+  "aliases": ["SDXL", "Stable Diffusion XL"],
+  "tasks": ["t2i", "i2i", "inpaint"],
+  "loaders": {
+    "mode": "checkpoint",
+    "checkpoint": {
+      "node": "CheckpointLoaderSimple",
+      "widgets": {
+        "ckpt_name": "sd_xl_base_1.0.safetensors"
+      }
+    }
+  },
+  "sampling": {
+    "steps": 20,
+    "cfg": 4.5,
+    "sampler": "uni_pc",
+    "scheduler": "normal",
+    "denoise": 1
+  },
+  "latent": {
+    "node": "EmptyLatentImage",
+    "width": 1024,
+    "height": 1024,
+    "batchSize": 1
+  },
+  "conditioning": {
+    "negative": "text_encode"
+  },
+  "requirements": {
+    "modelFiles": ["sd_xl_base_1.0.safetensors"],
+    "minVramGb": 8
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12",
+    "references": ["https://comfyanonymous.github.io/ComfyUI_examples/sdxl/"]
+  },
+  "notes": "SDXL 使用 CheckpointLoaderSimple 合并加载模型、CLIP 与 VAE。"
+}

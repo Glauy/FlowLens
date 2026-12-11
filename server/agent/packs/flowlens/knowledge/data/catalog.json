@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "knowledgeVersion": "2026.12.12.1",
+  "tasksFile": "tasks.json",
+  "models": [
+    "flux-1-dev.json",
+    "z-image.json",
+    "qwen-image-2.1.json",
+    "wan-2.1.json",
+    "sdxl.json",
+    "index-tts.json"
+  ]
+}

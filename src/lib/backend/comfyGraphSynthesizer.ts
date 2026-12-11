@@ -48,6 +48,12 @@ export class UnsupportedWorkflowModelError extends Error {
 }
 
 export { parseSynthesisSpecFromIntent, SUPPORTED_WORKFLOW_MODELS };
+export {
+  SUPPORTED_WORKFLOW_TASKS,
+  WORKFLOW_TASK_LABELS,
+  type WorkflowModelFamily,
+  type WorkflowTaskKind
+} from './synthesis/modelCatalog';
 export type { WorkflowSynthesisSpec, SynthesizedWorkflowResult };
 
 export function synthesizeComfyWorkflow(spec: WorkflowSynthesisSpec): SynthesizedWorkflowResult {

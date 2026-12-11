@@ -1,0 +1,63 @@
+{
+  "id": "flux-1-dev",
+  "family": "Flux.1 Dev",
+  "displayName": "Flux.1 Dev",
+  "aliases": ["Flux.1 Dev", "Flux.1", "Flux"],
+  "tasks": ["t2i", "i2i", "inpaint"],
+  "loaders": {
+    "mode": "split",
+    "unet": {
+      "node": "UNETLoader",
+      "widgets": {
+        "unet_name": "flux1-dev-fp8.safetensors",
+        "weight_dtype": "fp8_e4m3fn"
+      }
+    },
+    "clip": {
+      "node": "DualCLIPLoader",
+      "widgets": {
+        "clip_name1": "clip_l.safetensors",
+        "clip_name2": "t5xxl_fp8_e4m3fn.safetensors",
+        "type": "flux"
+      }
+    },
+    "vae": {
+      "node": "VAELoader",
+      "widgets": {
+        "vae_name": "ae.safetensors"
+      }
+    }
+  },
+  "sampling": {
+    "steps": 20,
+    "cfg": 1,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "denoise": 1
+  },
+  "latent": {
+    "node": "EmptyLatentImage",
+    "width": 1024,
+    "height": 1024,
+    "batchSize": 1
+  },
+  "conditioning": {
+    "negative": "text_encode"
+  },
+  "requirements": {
+    "modelFiles": [
+      "flux1-dev-fp8.safetensors",
+      "clip_l.safetensors",
+      "t5xxl_fp8_e4m3fn.safetensors",
+      "ae.safetensors"
+    ],
+    "minVramGb": 8
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12",
+    "references": ["https://comfyanonymous.github.io/ComfyUI_examples/flux/"]
+  },
+  "notes": "Flux.1 Dev 使用 UNET + DualCLIP + Flux VAE 分体加载。"
+}

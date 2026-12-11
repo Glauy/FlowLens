@@ -1,0 +1,69 @@
+{
+  "id": "z-image-turbo",
+  "family": "Z-Image",
+  "displayName": "Z-Image Turbo",
+  "aliases": ["Z-Image", "ZImage", "Z Image", "智象"],
+  "tasks": ["t2i"],
+  "loaders": {
+    "mode": "split",
+    "unet": {
+      "node": "UNETLoader",
+      "widgets": {
+        "unet_name": "z_image_turbo_bf16.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "clip": {
+      "node": "CLIPLoader",
+      "widgets": {
+        "clip_name": "qwen_3_4b.safetensors",
+        "type": "lumina2",
+        "device": "default"
+      }
+    },
+    "vae": {
+      "node": "VAELoader",
+      "widgets": {
+        "vae_name": "ae.safetensors"
+      }
+    }
+  },
+  "sampling": {
+    "steps": 8,
+    "cfg": 1,
+    "sampler": "res_multistep",
+    "scheduler": "simple",
+    "denoise": 1
+  },
+  "latent": {
+    "node": "EmptySD3LatentImage",
+    "width": 1024,
+    "height": 1024,
+    "batchSize": 1
+  },
+  "conditioning": {
+    "negative": "zero_out"
+  },
+  "modelSampling": {
+    "node": "ModelSamplingAuraFlow",
+    "widgets": {
+      "shift": 3,
+      "sampling": "flow"
+    }
+  },
+  "requirements": {
+    "modelFiles": [
+      "z_image_turbo_bf16.safetensors",
+      "qwen_3_4b.safetensors",
+      "ae.safetensors"
+    ],
+    "minVramGb": 8
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12",
+    "references": ["https://comfyanonymous.github.io/ComfyUI_examples/z_image/"]
+  },
+  "notes": "Z-Image Turbo 官方 8 步文生图链路，负向条件使用 ConditioningZeroOut。"
+}

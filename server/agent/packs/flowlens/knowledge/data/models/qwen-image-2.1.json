@@ -1,0 +1,61 @@
+{
+  "id": "qwen-image-2-1",
+  "family": "Qwen Image 2.1",
+  "displayName": "Qwen Image 2.1",
+  "aliases": ["Qwen Image 2.1", "Qwen Image", "Qwen", "千问"],
+  "tasks": ["t2i"],
+  "loaders": {
+    "mode": "split",
+    "unet": {
+      "node": "UNETLoader",
+      "widgets": {
+        "unet_name": "qwen_image_2.1_bf16.safetensors",
+        "weight_dtype": "fp8_e4m3fn"
+      }
+    },
+    "clip": {
+      "node": "CLIPLoader",
+      "widgets": {
+        "clip_name": "qwen_2.5_vl_7b_fp8.safetensors",
+        "type": "qwen_image"
+      }
+    },
+    "vae": {
+      "node": "VAELoader",
+      "widgets": {
+        "vae_name": "qwen_image_vae.safetensors"
+      }
+    }
+  },
+  "sampling": {
+    "steps": 20,
+    "cfg": 4.5,
+    "sampler": "uni_pc",
+    "scheduler": "normal",
+    "denoise": 1
+  },
+  "latent": {
+    "node": "EmptyLatentImage",
+    "width": 1024,
+    "height": 1024,
+    "batchSize": 1
+  },
+  "conditioning": {
+    "negative": "text_encode"
+  },
+  "requirements": {
+    "modelFiles": [
+      "qwen_image_2.1_bf16.safetensors",
+      "qwen_2.5_vl_7b_fp8.safetensors",
+      "qwen_image_vae.safetensors"
+    ],
+    "minVramGb": 12
+  },
+  "provenance": {
+    "version": "1.0.0",
+    "source": "builtin",
+    "updatedAt": "2026-12-12",
+    "references": ["https://comfyanonymous.github.io/ComfyUI_examples/qwen_image/"]
+  },
+  "notes": "Qwen Image 2.1 当前仅启用文生图能力。"
+}
