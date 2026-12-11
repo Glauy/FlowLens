@@ -11,10 +11,12 @@
 
 import type { ComfyUiProbePort } from './workspace/comfyUiProbePort.ts';
 import type { WorkspaceReadPort } from './workspace/workspaceReadPort.ts';
+import type { ComfyKnowledgeCatalog } from './knowledge/types.ts';
 
 export interface FlowLensPackServices {
   readonly workspace?: WorkspaceReadPort;
   readonly comfyUi?: ComfyUiProbePort;
+  readonly knowledge?: ComfyKnowledgeCatalog;
 }
 
 export function createEmptyFlowLensPackServices(): FlowLensPackServices {

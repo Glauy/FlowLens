@@ -10,11 +10,13 @@
 
 import type { FlowLensPackServices } from '../../packs/flowlens/packServices.ts';
 import { createFlowLensComfyUiProbe } from './comfyUiProbe.ts';
+import { getDefaultComfyKnowledge } from './knowledgeLoader.ts';
 import { createFlowLensWorkspaceReadPort } from './workspaceReadRepository.ts';
 
 export function createFlowLensPackServices(): FlowLensPackServices {
   return {
     workspace: createFlowLensWorkspaceReadPort(),
-    comfyUi: createFlowLensComfyUiProbe()
+    comfyUi: createFlowLensComfyUiProbe(),
+    knowledge: getDefaultComfyKnowledge()
   };
 }

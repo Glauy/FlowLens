@@ -63,7 +63,12 @@ export async function executeServerComfyDomainTask(
     return handleAuditLibrary(request);
   }
   if (resolvedTask === 'compound_create_and_link' || resolvedTask === 'create_workflow') {
-    return handleCreateWorkflow(request, intent, resolvedTask === 'compound_create_and_link');
+    return handleCreateWorkflow(
+      request,
+      intent,
+      resolvedTask === 'compound_create_and_link',
+      services
+    );
   }
   if (resolvedTask === 'link_asset' && catalog) {
     return handleLinkAsset(request, intent);

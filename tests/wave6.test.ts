@@ -36,7 +36,10 @@ import {
   synthesizeComfyWorkflow,
   UnsupportedWorkflowModelError
 } from '../src/lib/backend/comfyGraphSynthesizer.ts';
+import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoader.ts';
 import { handleCreateWorkflow } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
+
+const knowledgeCatalog = loadComfyKnowledge();
 import {
   classifyNodeColorCategory,
   resolveNodeColor,
@@ -414,20 +417,21 @@ test('unsupported models are rejected instead of silently falling back to Flux',
       userIntent: intent
     },
     intent,
-    false
+    false,
+    { knowledge: knowledgeCatalog }
   );
   const error = events.find(event => event.event === 'error');
   assert.ok(error && error.event === 'error');
   assert.equal(error.code, 'UNSUPPORTED_MODEL');
   assert.match(error.message, /MiniMax H3/);
-  assert.match(error.message, /Z-Image（文生图）/);
+  assert.match(error.message, /Z-Image Turbo（文生图）/);
   assert.match(error.message, /Wan 2\.1（图生视频）/);
   assert.equal(events.some(event => event.event === 'proposal'), false);
   assert.equal(events.some(event => event.event === 'artifact'), false);
   assert.equal(events[events.length - 1]?.event, 'done');
 });
 
-test('generic create intent still uses the default Flux template', () => {
+test('generic create intent requires an explicit model', () => {
   const intent = '创建一个文生图工作流';
   const events = handleCreateWorkflow(
     {
@@ -436,9 +440,30 @@ test('generic create intent still uses the default Flux template', () => {
       userIntent: intent
     },
     intent,
-    false
+    false,
+    { knowledge: knowledgeCatalog }
   );
-  assert.ok(events.some(event => event.event === 'proposal'));
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'MODEL_REQUIRED');
+  assert.match(error.message, /请指定/);
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('create handler uses the catalog for a ready model and task', () => {
+  const intent = '创建一个 Z-Image 文生图工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_ready',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false,
+    { knowledge: knowledgeCatalog }
+  );
+  assert.equal(events.some(event => event.event === 'proposal'), true);
+  assert.equal(events.some(event => event.event === 'error'), false);
 });
 
 test('model parsing avoids false positives and rejects unsupported task/model combinations', () => {

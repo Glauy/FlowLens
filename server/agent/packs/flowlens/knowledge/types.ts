@@ -33,3 +33,31 @@ export interface ComfyKnowledgeCatalogInput {
   tasks: ComfyTaskDefinition[];
   models: ComfyModelProfile[];
 }
+
+export interface ComfyModelSummary {
+  id: string;
+  family: string;
+  displayName: string;
+  tasks: readonly ComfyKnowledgeTaskKind[];
+}
+
+export type WorkflowResolution =
+  | {
+      status: 'ready';
+      model: ComfyModelProfile;
+      task: ComfyKnowledgeTaskKind;
+    }
+  | {
+      status: 'needs_model';
+      task: ComfyKnowledgeTaskKind;
+      candidates: ComfyModelSummary[];
+      message: string;
+    }
+  | {
+      status: 'unsupported';
+      code: 'UNKNOWN_MODEL' | 'UNSUPPORTED_TASK' | 'AMBIGUOUS_MODEL';
+      task: ComfyKnowledgeTaskKind;
+      requestedModel?: string;
+      candidates: ComfyModelSummary[];
+      message: string;
+    };

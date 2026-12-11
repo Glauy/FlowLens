@@ -8,8 +8,13 @@ import { classifyAndGroupWorkflow } from '../../../../../../src/lib/workflowOrga
 import {
   parseSynthesisSpecFromIntent,
   synthesizeComfyWorkflow,
-  UnsupportedWorkflowModelError
+  UnsupportedWorkflowModelError,
+  type WorkflowModelFamily,
+  type WorkflowSynthesisSpec,
+  type WorkflowTaskKind
 } from '../../../../../../src/lib/backend/comfyGraphSynthesizer.ts';
+import { resolveWorkflowIntent } from '../../knowledge/resolver.ts';
+import type { FlowLensPackServices } from '../../packServices.ts';
 import { planWorkflowMutationFromIntent } from '../../../../../../src/lib/backend/comfyGraphMutator.ts';
 import {
   buildGuidedTourChapters,
@@ -34,10 +39,46 @@ export interface ResolvedWorkflowGraphContext {
   linkedAssetCount: number;
 }
 
+const LEGACY_TASK_NAMES: Record<WorkflowTaskKind, string> = {
+  t2i: '文生图',
+  i2i: '图生图参考生成',
+  inpaint: '局部遮罩重绘',
+  video: '图生视频工作流',
+  tts: '零样本语音克隆'
+};
+
+const LEGACY_MODEL_FAMILIES = new Set<WorkflowModelFamily>([
+  'Flux.1 Dev',
+  'Z-Image',
+  'Qwen Image 2.1',
+  'Wan 2.1',
+  'SDXL',
+  'Index-TTS'
+]);
+
+function isLegacyModelFamily(value: string): value is WorkflowModelFamily {
+  return LEGACY_MODEL_FAMILIES.has(value as WorkflowModelFamily);
+}
+
+function buildFlowLensWorkflowName(
+  modelFamily: WorkflowModelFamily,
+  taskKind: WorkflowTaskKind,
+  includeLora: boolean,
+  includeUpscale: boolean
+): string {
+  const extras = [
+    includeLora ? 'LoRA' : undefined,
+    includeUpscale ? '超分放大' : undefined
+  ].filter((value): value is string => Boolean(value));
+  const suffix = extras.length > 0 ? ` (${extras.join('+')})` : '';
+  return `${modelFamily} ${LEGACY_TASK_NAMES[taskKind]}${suffix}`;
+}
+
 export function handleCreateWorkflow(
   request: WorkflowAssistRequest,
   intent: string,
-  isCompound: boolean
+  isCompound: boolean,
+  services?: FlowLensPackServices
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog;
   const events: BackendStreamEvent[] = [];
@@ -47,7 +88,66 @@ export function handleCreateWorkflow(
       ? `${rawIntent} 图生图参考`
       : rawIntent;
 
-  const spec = parseSynthesisSpecFromIntent(normalizedIntent);
+  const knowledge = services?.knowledge;
+  if (!knowledge) {
+    return [
+      {
+        event: 'error',
+        code: 'KNOWLEDGE_UNAVAILABLE',
+        message: 'ComfyUI 能力知识库未加载，已拒绝创建工作流。'
+      },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+
+  const resolution = resolveWorkflowIntent(normalizedIntent, knowledge);
+  if (resolution.status === 'needs_model') {
+    return [
+      { event: 'error', code: 'MODEL_REQUIRED', message: resolution.message },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+  if (resolution.status === 'unsupported') {
+    return [
+      {
+        event: 'error',
+        code:
+          resolution.code === 'UNKNOWN_MODEL'
+            ? 'UNSUPPORTED_MODEL'
+            : resolution.code,
+        message: resolution.message
+      },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+
+  const parsed = parseSynthesisSpecFromIntent(normalizedIntent);
+  if (!isLegacyModelFamily(resolution.model.family)) {
+    return [
+      {
+        event: 'error',
+        code: 'MODEL_COMPILER_NOT_READY',
+        message: `知识库模型「${resolution.model.displayName}」尚未接入构图编译器，因此没有创建任何内容。`
+      },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+  const modelFamily = resolution.model.family;
+  const spec: WorkflowSynthesisSpec = {
+    taskKind: resolution.task,
+    modelFamily,
+    workflowName: buildFlowLensWorkflowName(
+      modelFamily,
+      resolution.task,
+      parsed.includeLora,
+      parsed.includeUpscale
+    ),
+    positivePrompt: parsed.positivePrompt,
+    negativePrompt: parsed.negativePrompt,
+    includeLora: parsed.includeLora,
+    includeUpscale: parsed.includeUpscale
+  };
+
   let synthesized: ReturnType<typeof synthesizeComfyWorkflow>;
   try {
     synthesized = synthesizeComfyWorkflow(spec);

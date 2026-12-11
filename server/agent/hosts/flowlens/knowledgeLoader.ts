@@ -70,3 +70,12 @@ export function loadComfyKnowledge(
 }
 
 export { DEFAULT_DATA_DIR as DEFAULT_COMFY_KNOWLEDGE_DIR };
+
+let defaultCatalog: ComfyKnowledgeCatalog | null = null;
+
+export function getDefaultComfyKnowledge(): ComfyKnowledgeCatalog {
+  if (!defaultCatalog) {
+    defaultCatalog = loadComfyKnowledge();
+  }
+  return defaultCatalog;
+}

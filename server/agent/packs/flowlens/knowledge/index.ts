@@ -6,3 +6,5 @@
 export * from './types.ts';
 export * from './schema.ts';
 export * from './registry.ts';
+export * from './resolver.ts';
+export * from './intentGuard.ts';
