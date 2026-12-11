@@ -33,8 +33,10 @@ import {
 } from '../src/hooks/organizer/useGroupActions.ts';
 import {
   parseSynthesisSpecFromIntent,
-  synthesizeComfyWorkflow
+  synthesizeComfyWorkflow,
+  UnsupportedWorkflowModelError
 } from '../src/lib/backend/comfyGraphSynthesizer.ts';
+import { handleCreateWorkflow } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
 import {
   classifyNodeColorCategory,
   resolveNodeColor,
@@ -390,6 +392,52 @@ test('Z-Image intent synthesizes the official Turbo text-to-image pipeline', () 
   const positive = byType('CLIPTextEncode');
   assert.ok(positive);
   assert.match(String(positive.widgets_values?.[0]), /masterpiece/);
+});
+
+test('unsupported models are rejected instead of silently falling back to Flux', () => {
+  const intent = '创建一个 MiniMax H3 文生图工作流';
+  const spec = parseSynthesisSpecFromIntent(intent);
+  assert.equal(spec.unsupportedModel, 'MiniMax H3');
+
+  assert.throws(
+    () => synthesizeComfyWorkflow(spec),
+    error =>
+      error instanceof UnsupportedWorkflowModelError &&
+      /MiniMax H3/.test(error.message) &&
+      /Z-Image/.test(error.message)
+  );
+
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_unsupported',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false
+  );
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'UNSUPPORTED_MODEL');
+  assert.match(error.message, /MiniMax H3/);
+  assert.match(error.message, /Z-Image/);
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+  assert.equal(events.some(event => event.event === 'artifact'), false);
+  assert.equal(events[events.length - 1]?.event, 'done');
+});
+
+test('generic create intent still uses the default Flux template', () => {
+  const intent = '创建一个文生图工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_default',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false
+  );
+  assert.ok(events.some(event => event.event === 'proposal'));
 });
 
 test('Agent workflow synthesis emits non-overlapping semantic ComfyGroups covering all synthesized nodes', () => {
