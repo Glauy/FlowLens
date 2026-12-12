@@ -5,6 +5,7 @@
 
 export {
   validateAgentPack,
+  type AgentCapabilityProvider,
   type AgentPackValidationContext,
   type AgentPackValidationResult
 } from './packValidator.ts';

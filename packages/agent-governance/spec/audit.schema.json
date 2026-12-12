@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-audit.schema.json",
+  "title": "AgentAuditRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "productId", "action", "timestamp"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "taskId": { "type": "string", "maxLength": 128 },
+    "traceId": { "type": "string", "maxLength": 128 },
+    "actor": { "type": "string", "maxLength": 128 },
+    "action": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "resource": { "type": "string", "maxLength": 500 },
+    "decision": { "enum": ["allow", "deny", "ask"] },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "details": { "type": "object" },
+    "metadata": { "type": "object" }
+  }
+}

@@ -98,43 +98,88 @@
 
 ---
 
-## Phase 3：Tool Manifest + Capability Matrix
+## Phase 3：Observability / Trace / Audit / Eval
 
-### Task 3.1 Canonical Tool Manifest
+> Tool Manifest、执行器与 MCP 适配器属于 Core / Tooling，不进入 Governance。
+> Governance 只负责 capability 声明、校验与观测规范。
 
-- 一份工具定义；
-- JSON Schema input/output；
-- `capabilities` / `readonly` / `risk` / `requiresConfirmation`；
-- 超时与结果大小限制。
+### Task 3.1 Trace / Span 规范
 
-### Task 3.2 Adapters
-
-- Pi native adapter；
-- OpenCode MCP adapter；
-- 未来 HTTP adapter。
+- [x] `traceId` / `productId` / `taskId` / `workflowId` / `stageId` / `sessionId` schema；
+- [x] Span kind：`request` / `router` / `workflow` / `stage` / `skill` / `prompt` / `tool` / `llm` / `proposal` / `artifact` / `approval` / `error`；
+- [x] 状态、开始/结束时间、耗时；
+- [x] 输入/输出摘要、attributes、token usage、cost、error；
+- [ ] 脱敏、截断、采样、保留策略；
+- [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）。
 
 验收：
 
-- 同一 Manifest 生成的 Pi / MCP 工具名称、描述、schema 一致；
-- Skill 的 capability 在每个运行时都能解析；
-- 不再维护第二套工具目录。
+- 一次任务可以完整还原阶段、工具、LLM、提案、审批链路；
+- 敏感字段有明确 redaction 规则；
+- Trace 失败不会影响主任务。
 
-### Task 3.3 Capability Matrix
+### Task 3.2 Audit 规范
 
-- Runtime 声明能力；
-- Workflow / Skill 声明需求；
-- 加载时校验；
-- 路由时校验。
+- [x] Audit schema / contract；
+- [ ] Append-only 审计存储；
+- [x] `actor` / `action` / `resource` / `decision` / `timestamp` 字段；
+- [x] 关联 `taskId` / `traceId`；
+- [ ] 覆盖写操作、审批、配置变更、Prompt/Skill 变更；
+- [x] 与开发调试 Trace 分离（独立 schema）。
+
+验收：
+
+- 谁在什么时候批准/拒绝了什么，可追溯；
+- 写操作有审计记录；
+- 生产环境不依赖开发 Trace 作为审计来源。
+
+### Task 3.3 Eval 规范
+
+- [x] Eval Case / Eval Run schema 与 contract；
+- [ ] 每个 Workflow / Skill 绑定 Eval Case；
+- [ ] fixture、期望 Artifact / Proposal / Check / Tool 调用；
+- [ ] 基线对比、token/cost 预算、跨运行时对比；
+- [x] Eval 结果关联 Trace 的字段（`traceId`）。
+
+验收：
+
+- 固定流程有成功、失败、缺上下文三类用例；
+- 修改 Prompt/Skill 后可回归；
+- 跨 Pi / OpenCode 可比较。
+
+### Task 3.4 Capability Matrix（治理侧）
+
+- [x] Runtime 声明能力（context 注入）；
+- [x] Workflow / Skill 声明需求；
+- [x] Pack 加载时校验；
+- [ ] 路由时校验；
+- [x] Governance 不包含 Tool Manifest / MCP 适配器。
 
 验收：
 
 - 缺少 `proposal.write` 的运行时不会被分配写 Workflow；
 - 错误信息明确；
-- 跨运行时契约测试通过。
+- 跨运行时契约测试通过；
+- Governance 不包含 Tool Manifest / MCP 适配器代码。
 
 ---
 
-## Phase 4：FlowLens 试点
+## Phase 4：Agent Product Registry + FlowLens 试点
+
+### Task 4.0 Agent Product Registry
+
+- 产品 ID / 版本 / 状态；
+- Workflow / Skill / Prompt / Policy 清单；
+- 当前发布版本与回滚版本；
+- 观测配置：采样、脱敏、保留、告警；
+- Eval 套件与最近结果；
+- 运行时能力矩阵。
+
+验收：
+
+- 能回答“这个 Agent 产品当前有哪些能力、版本、Workflow、Skill、Prompt、观测配置”；
+- 能按产品/版本查询 Trace、Audit、Eval；
+- 不包含工具实现。
 
 ### Task 4.1 `preflight_audit`
 
@@ -218,17 +263,27 @@
 
 ---
 
-## Phase 7：跨运行时与第二产品验证
+## Phase 7：Tooling 边界、跨运行时与第二产品验证
 
-### Task 7.1 Eval
+### Task 7.1 Tooling 边界交接
 
-- Workflow-level fixtures；
-- Skill selection tests；
-- Tool contract tests；
-- Cross-runtime parity；
-- Token/cost budget assertions。
+- Tool Manifest、执行器、Pi/MCP 适配器归 Agent Core / Tooling；
+- Governance 只保留 capability 声明与校验；
+- 加边界测试：Governance 不 import 工具适配器、MCP Server、执行器。
 
-### Task 7.2 Visuna
+验收：
+
+- Governance 不包含 Tool Manifest / MCP adapter / executor；
+- Workflow / Skill 只通过 capability 引用工具能力。
+
+### Task 7.2 跨运行时 parity
+
+- Pi / OpenCode 执行同一 Workflow；
+- 比较阶段、Trace、Artifact、Proposal、Approval；
+- Eval 使用 Phase 3 的 harness；
+- Token/cost budget 断言。
+
+### Task 7.3 Visuna
 
 - 第二个 Pack 使用同一 Governance Kit；
 - 验证无 FlowLens 依赖；
@@ -238,7 +293,8 @@
 
 - FlowLens / Visuna 都能通过契约测试；
 - Core 无业务 import；
-- Governance Kit 无产品 import。
+- Governance Kit 无产品 import；
+- Governance Kit 不包含工具实现。
 
 ---
 
@@ -252,15 +308,24 @@
 - [ ] 版本范围兼容校验
 - [x] `npm run lint` 通过
 
-### Checkpoint B：Phase 2-3 完成
+### Checkpoint B：Phase 2 完成
 
 - [x] Workflow Engine 可跑通 fake workflow（8 个引擎测试）
 - [x] Task State 可持久化/恢复（InMemory；Host 持久化待接）
-- [ ] Tool Manifest 单源，Pi/MCP 一致
-- [ ] 能力矩阵校验通过
+- [x] Gate / Completion / 失败闭合
+- [ ] 条件分支 / before_stage gate / fallback 语义
+
+### Checkpoint B2：Phase 3 完成
+
+- [ ] Trace / Span schema
+- [ ] Audit schema
+- [ ] Eval schema
+- [ ] 脱敏 / 采样 / 保留策略
+- [ ] 能力矩阵治理侧校验
 
 ### Checkpoint C：Phase 4 完成
 
+- [ ] Agent Product Registry
 - [ ] 三个试点 Workflow 行为不变
 - [ ] 失败路径显式
 - [ ] Eval 覆盖关键路径
@@ -270,6 +335,7 @@
 - [ ] Prompt/Skill 文件化
 - [ ] 失败闭合
 - [ ] Task UI / 审计
+- [ ] Tooling 边界交接
 - [ ] Visuna 验证
 - [ ] 全量 lint/test/build 通过
 
@@ -282,7 +348,7 @@
 | Schema 过度设计 | 开发变慢 | 只覆盖真实需要的字段；先试点 |
 | 新旧路径并存 | 行为不一致 | 行为不变迁移 + 对比测试 |
 | Workflow Engine 变成 DSL | 维护成本高 | 只做阶段/门禁/重试/子流程 |
-| Tool Manifest 迁移影响现有工具 | 运行时失败 | 先生成适配器，再切换调用 |
+| Tool 边界再次混入 Governance | 治理层变成工具 SDK | 固定边界：Governance 只管 capability 引用 |
 | 多产品过早抽象 | Core 膨胀 | 两产品规则；Governance 单独包 |
 | 文档再次漂移 | 规范失效 | schema 为源，文档生成/校验 |
 
@@ -294,10 +360,14 @@ Phase 1 MVP 已完成：schema、TypeScript 契约、引用/能力校验器、6 
 
 Phase 2 MVP 已完成：顺序阶段、retry、gate、completion、InMemory Task Store、resume，8 个引擎测试。
 
+Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与 TypeScript 契约；Tool Manifest 已移出 Governance。
+
 下一步：
 
-1. 补条件分支、`before_stage` gate、fallback 语义；
-2. 用 `preflight_audit` 接入真实 FlowLens handler，保持行为不变；
-3. 补 Host 的 SQLite / 文件 Task Store；
-4. 版本范围兼容校验与 JSON Schema 运行时校验；
-5. 再迁移 Tool Manifest 与 Prompt/Skill 文件格式。
+1. Trace / Audit 存储接口与 InMemory 实现；
+2. 脱敏、截断、采样、保留策略；
+3. Eval harness 与基线对比；
+4. Agent Product Registry；
+5. 再用 `preflight_audit` 接入真实 FlowLens handler；
+6. 条件分支、`before_stage` gate、fallback、Host Task Store 作为后续增量；
+7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

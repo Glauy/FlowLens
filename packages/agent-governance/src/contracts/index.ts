@@ -23,7 +23,6 @@ export type {
   AgentWorkflowStageKind
 } from './workflow.ts';
 export type { AgentSkillFrontmatter, AgentSkillPackage } from './skill.ts';
-export type { AgentToolManifest } from './tool.ts';
 export type { AgentPromptDefinition, AgentPromptVariable } from './prompt.ts';
 export type {
   AgentApproval,
@@ -35,3 +34,21 @@ export type {
   AgentTaskStatus
 } from './task.ts';
 export type { AgentPackManifest } from './pack.ts';
+export type {
+  AgentSpanError,
+  AgentSpanKind,
+  AgentSpanStatus,
+  AgentTokenUsage,
+  AgentTraceRecord,
+  AgentTraceSpan,
+  AgentTraceStatus
+} from './trace.ts';
+export type { AgentAuditDecision, AgentAuditRecord } from './audit.ts';
+export type {
+  AgentEvalAssertion,
+  AgentEvalAssertionKind,
+  AgentEvalAssertionResult,
+  AgentEvalCase,
+  AgentEvalRun,
+  AgentEvalRunStatus
+} from './eval.ts';

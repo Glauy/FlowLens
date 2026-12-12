@@ -7,18 +7,27 @@ import type {
   AgentPackManifest,
   AgentPromptDefinition,
   AgentSkillFrontmatter,
-  AgentToolManifest,
   AgentWorkflowDefinition
 } from '../contracts/index.ts';
+
+/**
+ * Capability provider supplied by the data plane (Agent Core / Tooling).
+ * Governance only needs the provider name and the capabilities it exposes; it
+ * does not own tool manifests, executors or transport adapters.
+ */
+export interface AgentCapabilityProvider {
+  name: string;
+  capabilities?: string[];
+}
 
 export interface AgentPackValidationContext {
   workflows?: Iterable<AgentWorkflowDefinition>;
   skills?: Iterable<AgentSkillFrontmatter>;
-  tools?: Iterable<AgentToolManifest>;
+  tools?: Iterable<AgentCapabilityProvider>;
   prompts?: Iterable<AgentPromptDefinition>;
   /**
-   * Capabilities provided by the active runtime. Tool capabilities are added
-   * automatically because registering a tool makes its capability available.
+   * Capabilities provided by the active runtime. Provider capabilities are
+   * added automatically because registering a provider makes them available.
    */
   runtimeCapabilities?: Iterable<string>;
 }
@@ -48,7 +57,7 @@ function findDuplicates(values: string[] | undefined): string[] {
   return [...duplicates];
 }
 
-function collectCapabilities(tools: Map<string, AgentToolManifest>): Set<string> {
+function collectCapabilities(tools: Map<string, AgentCapabilityProvider>): Set<string> {
   const capabilities = new Set<string>();
   for (const tool of tools.values()) {
     for (const capability of tool.capabilities ?? []) {

@@ -7,22 +7,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   validateAgentPack,
+  type AgentCapabilityProvider,
   type AgentPackManifest,
   type AgentPromptDefinition,
   type AgentSkillFrontmatter,
-  type AgentToolManifest,
   type AgentWorkflowDefinition
 } from '../packages/agent-governance/src/index.ts';
 
-const tool: AgentToolManifest = {
-  schemaVersion: '1.0',
+const tool: AgentCapabilityProvider = {
   name: 'inspect_workflow_graph',
-  version: '1.0.0',
-  description: '读取工作流图摘要',
-  capabilities: ['graph.read', 'node.inspect'],
-  readonly: true,
-  inputSchema: { type: 'object' },
-  outputSchema: { type: 'object' }
+  capabilities: ['graph.read', 'node.inspect']
 };
 
 const prompt: AgentPromptDefinition = {

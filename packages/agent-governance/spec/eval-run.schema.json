@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-eval-run.schema.json",
+  "title": "AgentEvalRun",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "caseId",
+    "status",
+    "startedAt",
+    "results"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "caseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "status": { "enum": ["running", "completed", "failed", "cancelled"] },
+    "traceId": { "type": "string", "maxLength": 128 },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "endedAt": { "type": "string", "format": "date-time" },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "status"],
+        "properties": {
+          "kind": {
+            "enum": [
+              "status_completed",
+              "must_call_tool",
+              "must_emit_artifact",
+              "must_emit_proposal",
+              "must_emit_check",
+              "max_tokens",
+              "max_cost"
+            ]
+          },
+          "status": { "enum": ["pass", "fail", "skip"] },
+          "expected": {},
+          "actual": {},
+          "detail": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "usage": { "$ref": "agent-trace.schema.json#/$defs/tokenUsage" },
+    "cost": { "type": "number", "minimum": 0 },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "metadata": { "type": "object" }
+  }
+}

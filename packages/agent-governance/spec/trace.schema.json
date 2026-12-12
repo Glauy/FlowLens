@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-trace.schema.json",
+  "title": "AgentTraceRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "traceId",
+    "productId",
+    "status",
+    "startedAt",
+    "spans"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "traceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "taskId": { "type": "string", "maxLength": 128 },
+    "workflowId": { "type": "string", "maxLength": 128 },
+    "workflowVersion": { "type": "string" },
+    "sessionId": { "type": "string", "maxLength": 128 },
+    "status": { "enum": ["running", "completed", "failed", "cancelled"] },
+    "startedAt": { "type": "string", "format": "date-time" },
+    "endedAt": { "type": "string", "format": "date-time" },
+    "spans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["spanId", "name", "kind", "status", "startedAt"],
+        "properties": {
+          "spanId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "parentSpanId": { "type": "string", "maxLength": 128 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "kind": {
+            "enum": [
+              "request",
+              "router",
+              "workflow",
+              "stage",
+              "skill",
+              "prompt",
+              "tool",
+              "llm",
+              "proposal",
+              "artifact",
+              "approval",
+              "error",
+              "other"
+            ]
+          },
+          "status": { "enum": ["running", "completed", "failed", "skipped"] },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "endedAt": { "type": "string", "format": "date-time" },
+          "summary": { "type": "string", "maxLength": 2000 },
+          "input": {},
+          "output": {},
+          "attributes": { "type": "object" },
+          "usage": { "$ref": "#/$defs/tokenUsage" },
+          "cost": { "type": "number", "minimum": 0 },
+          "error": { "$ref": "#/$defs/spanError" },
+          "metadata": { "type": "object" }
+        }
+      }
+    },
+    "usage": { "$ref": "#/$defs/tokenUsage" },
+    "cost": { "type": "number", "minimum": 0 },
+    "metadata": { "type": "object" }
+  },
+  "$defs": {
+    "tokenUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": { "type": "number", "minimum": 0 },
+        "output": { "type": "number", "minimum": 0 },
+        "reasoning": { "type": "number", "minimum": 0 },
+        "promptTokens": { "type": "number", "minimum": 0 },
+        "completionTokens": { "type": "number", "minimum": 0 },
+        "totalTokens": { "type": "number", "minimum": 0 },
+        "cache": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "read": { "type": "number", "minimum": 0 },
+            "write": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "spanError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 4000 }
+      }
+    }
+  }
+}

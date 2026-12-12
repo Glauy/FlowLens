@@ -44,18 +44,24 @@ Core 提供运行时、会话、事件、流式、基础 registry；Host 提供�
 Host → Product Pack → Agent Governance Kit → Agent Core
 ```
 
-它负责：
+它负责的是 **控制面**：
 
 - Workflow schema / engine；
 - Skill 格式 / loader / progressive disclosure；
 - Prompt registry / versioning / contract lock；
-- Tool Manifest / JSON Schema / runtime adapters；
 - Task State / Gate / Completion；
 - Artifact / Action envelope；
-- Eval harness；
-- Capability matrix。
+- Trace / Span / Audit / Eval；
+- Capability 声明与校验；
+- 产品/Workflow/Skill/Prompt 版本与发布元数据。
 
-Core 保持精简，不承载 Workflow 引擎与产品治理逻辑。
+它**不负责**：
+
+- Tool Manifest、工具执行器、MCP 适配器；
+- 模型客户端、HTTP/SSE、SQLite；
+- 具体产品业务内容。
+
+Tool 实现与适配器属于 Agent Core / Tooling；Governance 只以 capability 的形式引用它们。
 
 ### 2.2 Workflow 作为一等资产
 
@@ -83,22 +89,18 @@ Skill 采用 Markdown + frontmatter：
 
 Skill 不拥有 Workflow 顺序，不保存易变事实。
 
-### 2.4 一份 Tool Manifest，多种适配器
+### 2.4 Tool 边界：Governance 只管 capability
 
-同一份 canonical Tool Manifest 生成：
+Governance 不定义 Tool Manifest，也不生成 MCP/HTTP 适配器。
 
-- Pi 原生工具；
-- OpenCode MCP 工具；
-- 未来 HTTP 工具。
+Governance 只负责：
 
-Tool 声明：
+- 定义稳定的 capability 名称；
+- Workflow / Skill 声明 `requires`；
+- Pack 加载与路由时校验 capability；
+- 能力不足时明确拒绝或路由。
 
-- JSON Schema input/output；
-- `capabilities`；
-- `readonly` / `risk` / `requiresConfirmation`；
-- 超时与结果大小限制。
-
-禁止维护两套工具目录。
+Tool Manifest、JSON Schema、执行器与 Pi/MCP 适配器属于 Agent Core / Tooling。这样工具可以独立演进，不会把产品治理层变成工具 SDK。
 
 ### 2.5 Workflow-first 路由与失败闭合
 
@@ -192,11 +194,11 @@ FlowLens 的 `preflight_audit`、`guided_tour`、`MODIFY_WORKFLOW_GRAPH` 作为�
 | :--- | :--- |
 | Phase 1 | `packages/agent-governance/spec/*` schema + 校验器 + 契约测试 |
 | Phase 2 | 最小 Workflow Engine + Task State + Gate |
-| Phase 3 | canonical Tool Manifest + capability matrix + Pi/MCP adapters |
-| Phase 4 | FlowLens 三个试点：`preflight_audit` / `semantic_group` / `create_workflow` |
-| Phase 5 | Prompt/Skill 文件格式 + registry 迁移 |
-| Phase 6 | 失败闭合路由 + Task UI + 生产审计 |
-| Phase 7 | 跨运行时 parity + Eval + Visuna 第二验证 |
+| Phase 3 | Trace / Span / Audit / Eval 规范与 schema |
+| Phase 4 | Agent Product Registry：产品、Workflow、Skill、Prompt、Policy、版本 |
+| Phase 5 | FlowLens 三个试点：`preflight_audit` / `semantic_group` / `create_workflow` |
+| Phase 6 | Prompt/Skill 文件格式 + registry 迁移 + 失败闭合路由 + Task UI |
+| Phase 7 | Tool/Capability 边界交给 Core/Tooling；跨运行时 parity + Visuna 第二验证 |
 
 详细资产模型见 `docs/AGENT_PRODUCT_MODEL.md`。
 
@@ -207,6 +209,7 @@ FlowLens 的 `preflight_audit`、`guided_tour`、`MODIFY_WORKFLOW_GRAPH` 作为�
 - 不做完整 BPMN / Temporal；
 - 不做任意代码 DSL；
 - 不追求完全自主多 Agent；
+- 不在 Governance 层实现 Tool Manifest / 执行器 / MCP 适配器；
 - 不把产品业务内容放进 Core；
 - 不在只有一个产品需要时过早抽象；
 - 不为了通用性牺牲固定流程的可靠性。

@@ -39,6 +39,22 @@
 
 > 术语约定：本文中的 **Workflow** 默认指 **Agent Workflow（任务编排）**；用户资产里的 ComfyUI 工作流统一写作 **ComfyUI Workflow**。**Task** 指一次 AgentTask 运行实例，不是聊天消息。
 
+### 1.1 控制面与数据面
+
+Agent 产品治理首先要区分两层：
+
+| 层 | 负责 | 不负责 |
+| :--- | :--- | :--- |
+| **控制面（Governance）** | 产品定义、Workflow / Skill / Prompt / Policy、Task State、Trace / Audit / Eval、版本与发布 | 工具实现、MCP 适配器、模型调用、HTTP/SSE、SQLite |
+| **数据面（Core / Host）** | 运行时、工具执行与适配、模型客户端、流式传输、存储、鉴权 | 产品业务定义、Prompt 策略、质量门禁 |
+
+因此：
+
+- **Tool 的实现与适配器属于数据面**，由 Agent Core / Tooling / Host 管理；
+- Governance 只声明“需要什么 capability”，例如 `graph.read`、`node.inspect`、`env.verify`；
+- Governance 不定义 Tool Manifest、不生成 MCP Server、不实现执行器；
+- Trace / Audit / Eval 属于控制面，是 Governance 的第一等资产。
+
 ---
 
 ## 2. 七种资产
@@ -47,7 +63,7 @@
 | :--- | :--- | :--- | :--- |
 | **Agent Workflow** | 做什么、按什么顺序、哪里必须停、什么算完成 | Workflow schema、状态机、门禁、重试、完成条件 | 具体阶段、业务规则、交付物 |
 | **Skill** | 某类问题怎么做得好 | `SKILL.md` 格式、加载器、渐进披露、版本、冲突处理 | 具体经验、避坑清单、质量标准 |
-| **Tool** | 确定性地读/写/算什么 | JSON Schema、注册表、执行器、权限、超时、结果裁剪 | 具体函数实现 |
+| **Tool / Capability** | 确定性地读/写/算什么 | Governance 只声明 capability 与依赖；Tool Manifest、执行器、MCP 适配器属于 Core / Host | 具体函数实现（数据面） |
 | **Prompt** | Agent 是谁、输出什么结构、业务偏好 | Registry、契约锁定、变量插值、版本、覆盖/回滚 | 角色、策略、输出协议 |
 | **Reference** | 需要时再查的长知识 | 索引、按需加载、版本、引用关系 | 模型能力表、成本表、领域资料 |
 | **Template** | 交付物长什么样 | Artifact schema、渲染器注册、校验 | 报告模板、卡片结构 |
@@ -57,7 +73,7 @@
 
 - Workflow 管顺序和门禁；
 - Skill 管方法和经验；
-- Tool 管确定性动作；
+- Tool 管确定性动作，但 Governance 只声明 **capability 依赖**，不管理工具实现；
 - Prompt 管角色和输出契约；
 - Reference 管长知识；
 - Template 管产物结构；
@@ -350,45 +366,46 @@ output: [preflight_report]
 
 ---
 
-## 7. Tool 规范
+## 7. Capability 规范（Tool 边界）
 
-### 7.1 Canonical Tool Manifest
+### 7.1 职责边界
 
-每个工具只定义一次：
+| 层 | 负责 | 不负责 |
+| :--- | :--- | :--- |
+| Governance | capability 名称、Workflow/Skill 的 `requires` 声明、加载/路由校验 | Tool Manifest、执行器、MCP 适配器 |
+| Agent Core / Tooling | Tool Manifest、JSON Schema、执行器、原生/MCP/HTTP 适配器 | 产品 Workflow、Skill 内容、Prompt 策略 |
+| Host | 权限、超时、大小限制、密钥、审计 | 业务语义判断 |
+
+### 7.2 Capability 命名
+
+Workflow / Skill 只声明需要什么能力，例如：
 
 ```json
 {
-  "schemaVersion": "1.0",
-  "name": "inspect_node_neighborhood",
-  "version": "1.0.0",
-  "description": "读取节点上下游与参数",
-  "capabilities": ["node.inspect"],
-  "readonly": true,
-  "risk": "none",
-  "inputSchema": { "type": "object", "properties": { "nodeId": { "type": "string" } } },
-  "outputSchema": { "type": "object" },
-  "timeoutMs": 10000,
-  "maxResultBytes": 262144
+  "requires": ["graph.read", "node.inspect", "env.verify"]
 }
 ```
 
-### 7.2 适配器
+建议使用稳定、业务无关的命名：
 
-同一份 Manifest 生成：
+- `graph.read`
+- `node.inspect`
+- `workspace.search`
+- `note.read`
+- `prompt.read`
+- `bom.extract`
+- `workflow.compare`
+- `env.verify`
+- `proposal.write`
 
-- 原生工具（Pi）；
-- MCP 工具（OpenCode）；
-- HTTP 工具（未来服务）。
+具体工具名、工具 schema、MCP 前缀属于数据面，不出现在 Governance 资产里。
 
-禁止维护两套工具目录。
+### 7.3 校验
 
-### 7.3 能力与权限
-
-- `capabilities`：工具能做什么；
-- `readonly`：是否只读；
-- `risk`：风险级别；
-- `requiresConfirmation`：是否需要确认；
-- Host 负责权限、超时、大小限制、审计。
+- Pack 加载时校验 Workflow/Skill 的 capability 是否满足；
+- 路由时校验当前 runtime 是否具备所需 capability；
+- 能力不足时明确拒绝或路由到支持它的 runtime；
+- 不允许“运行到一半再提示切换运行时”。
 
 ### 7.4 写操作
 
@@ -398,7 +415,7 @@ output: [preflight_report]
 Tool 读取事实 → Workflow 生成 Proposal → 用户确认 → 产品执行 → 可撤销
 ```
 
-不要让模型直接写工作流 JSON 或数据库。
+不要让模型直接写工作流 JSON 或数据库。Governance 负责 Proposal 的定义、风险级别、审批与状态；具体执行器属于 Host / Tooling。
 
 ---
 
@@ -538,7 +555,7 @@ Task 不是聊天记录。聊天记录是 UX，Task 是执行事实。
 - Pack；
 - Workflow；
 - Skill；
-- Tool Manifest / inputSchema；
+- Capability 契约（Tool Manifest / inputSchema 的版本由 Core / Tooling 管理）；
 - Prompt；
 - Knowledge / Reference；
 - Task。
@@ -624,7 +641,7 @@ Task 不是聊天记录。聊天记录是 UX，Task 是执行事实。
 1. 没有 Workflow schema/engine；
 2. Workflow 逻辑散落在 `comfyDomainExecutor` switch；
 3. Skill 是 TS 常量，不是 `SKILL.md`；
-4. Tool 是两套目录，缺少 JSON Schema；
+4. Tool 双目录属于 Core / Tooling 的数据面问题；Governance 先统一 capability 引用与校验；
 5. Prompt/Skill registry 机制在 FlowLens Pack 内；
 6. 没有 Task State / Gate / Completion；
 7. 没有生产审计；
@@ -637,7 +654,7 @@ Task 不是聊天记录。聊天记录是 UX，Task 是执行事实。
 1. 定义 schema 与校验器；
 2. 用 `preflight_audit` / `semantic_group` / `create_workflow` 做试点；
 3. 实现最小 Workflow Engine；
-4. 统一 Tool Manifest 与 capability matrix；
+4. 统一 capability 声明与矩阵；Tool Manifest 交给 Core / Tooling；
 5. 迁移 Prompt/Skill 到文件格式；
 6. 增加 Task State / Gate / Audit；
 7. 修复 fail-open 路由；
