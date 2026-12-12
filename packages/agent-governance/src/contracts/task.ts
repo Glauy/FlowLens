@@ -15,6 +15,13 @@ export type AgentTaskStatus =
   | 'failed'
   | 'cancelled';
 
+export type AgentTaskStageStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'skipped';
+
 export interface AgentApproval {
   id: string;
   gateId: string;
@@ -35,6 +42,16 @@ export interface AgentTaskError {
   message: string;
 }
 
+export interface AgentTaskStageState {
+  stageId: string;
+  status: AgentTaskStageStatus;
+  attempts?: number;
+  startedAt?: string;
+  endedAt?: string;
+  error?: AgentTaskError;
+  output?: unknown;
+}
+
 export interface AgentTask {
   schemaVersion: '1.0';
   id: string;
@@ -43,6 +60,7 @@ export interface AgentTask {
   workflowVersion?: string;
   stageId?: string;
   status: AgentTaskStatus;
+  stages?: AgentTaskStageState[];
   input?: Record<string, unknown>;
   artifacts?: AgentArtifactEnvelope[];
   proposals?: AgentActionEnvelope[];

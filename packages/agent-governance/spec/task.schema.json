@@ -32,6 +32,33 @@
         "cancelled"
       ]
     },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stageId", "status"],
+        "properties": {
+          "stageId": { "type": "string" },
+          "status": {
+            "enum": ["pending", "running", "completed", "failed", "skipped"]
+          },
+          "attempts": { "type": "integer", "minimum": 0 },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "endedAt": { "type": "string", "format": "date-time" },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          },
+          "output": {}
+        }
+      }
+    },
     "input": { "type": "object" },
     "artifacts": {
       "type": "array",

@@ -61,13 +61,13 @@
 
 支持：
 
-- 顺序阶段；
-- 条件分支；
-- `tool` / `deterministic` / `llm` / `human` / `subworkflow`；
-- `onFailure` / `maxRetries`；
-- Gate（context / user_confirm / cost / quality / destructive / permission）；
-- Artifact / Proposal 输出；
-- Completion 校验。
+- [x] 顺序阶段；
+- [ ] 条件分支（后续增量）；
+- [x] `tool` / `deterministic` / `llm` / `human` / `subworkflow` 统一通过 handler 委托；
+- [x] `onFailure` / `maxRetries`（fail / ask / retry；fallback 语义后续补齐）；
+- [x] Gate（`before_start` / `after_completion`；`before_stage` 后续补齐）；
+- [x] Artifact / Proposal 输出；
+- [x] Completion 校验。
 
 不支持：
 
@@ -82,10 +82,12 @@
 
 ### Task 2.2 Task State
 
-- `AgentTask` 存储接口；
-- Host 提供 SQLite / 文件实现；
-- 阶段更新、Artifact、Approval、Check、Error；
-- 恢复与 stale 标记。
+- [x] `AgentTask` 存储接口；
+- [x] InMemory AgentTaskStore（测试/开发）；
+- [ ] Host 提供 SQLite / 文件实现；
+- [x] 阶段更新、Artifact、Approval、Check、Error；
+- [x] 基于 existingTask 的恢复（跳过已完成阶段）；
+- [ ] stale 标记与版本失效检测。
 
 验收：
 
@@ -252,8 +254,8 @@
 
 ### Checkpoint B：Phase 2-3 完成
 
-- [ ] Workflow Engine 可跑通 fake workflow
-- [ ] Task State 可持久化/恢复
+- [x] Workflow Engine 可跑通 fake workflow（8 个引擎测试）
+- [x] Task State 可持久化/恢复（InMemory；Host 持久化待接）
 - [ ] Tool Manifest 单源，Pi/MCP 一致
 - [ ] 能力矩阵校验通过
 
@@ -290,9 +292,12 @@
 
 Phase 1 MVP 已完成：schema、TypeScript 契约、引用/能力校验器、6 个契约测试。
 
+Phase 2 MVP 已完成：顺序阶段、retry、gate、completion、InMemory Task Store、resume，8 个引擎测试。
+
 下一步：
 
-1. 补版本范围兼容校验与 JSON Schema 运行时校验；
-2. 进入 Phase 2，用 fake workflow 跑通最小 Workflow Engine；
-3. 用 `preflight_audit` 接入真实 FlowLens handler，保持行为不变；
-4. 再迁移 Tool Manifest 与 Prompt/Skill 文件格式。
+1. 补条件分支、`before_stage` gate、fallback 语义；
+2. 用 `preflight_audit` 接入真实 FlowLens handler，保持行为不变；
+3. 补 Host 的 SQLite / 文件 Task Store；
+4. 版本范围兼容校验与 JSON Schema 运行时校验；
+5. 再迁移 Tool Manifest 与 Prompt/Skill 文件格式。

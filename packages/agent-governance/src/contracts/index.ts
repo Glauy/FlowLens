@@ -30,6 +30,8 @@ export type {
   AgentCheck,
   AgentTask,
   AgentTaskError,
+  AgentTaskStageState,
+  AgentTaskStageStatus,
   AgentTaskStatus
 } from './task.ts';
 export type { AgentPackManifest } from './pack.ts';
