@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-prompt.schema.json",
+  "title": "AgentPromptDefinition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "version",
+    "coreContract",
+    "defaultPolicy"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,80}$" },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+([-.+][A-Za-z0-9.-]+)?$"
+    },
+    "scope": { "type": "string", "maxLength": 64 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "coreContract": { "type": "string", "minLength": 1 },
+    "defaultPolicy": { "type": "string", "minLength": 1 },
+    "variables": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "description"],
+        "properties": {
+          "key": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+          "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "sample": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "policyEditable": { "type": "boolean", "default": true },
+    "metadata": { "type": "object" }
+  }
+}

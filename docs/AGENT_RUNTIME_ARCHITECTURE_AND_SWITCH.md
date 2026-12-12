@@ -42,7 +42,7 @@ server/agent/agentRouter.ts
 | 确定性 ComfyUI 工作流（体检/对比/导览/控制面/创建/改写/分组/绑定/装机清单） | ✅ 直接执行 | ✅ **已补：先走同一服务端快路径** | 由 Python 上游实现 |
 | 自由问答 / 解释 / 标签建议 | ✅ ReAct + Skill | ✅ 单次结构化调用 | 由 Python 上游实现 |
 | FlowLens 原子工具循环（最多 4 步） | ✅ | ⚠️ 只读 MCP 工具（`flowlens-tools`）；写操作仍走提案 | 由 Python 上游实现 |
-| Token 级流式输出 | ✅ SSE 分块 | ✅ `session.text.delta` → `delta_text`（JSON 信封由 gate 缓冲） | ✅ 透传 SSE |
+| 流式输出 | ✅ 最终答复按段 SSE 输出（非模型 token 级） | ✅ `session.text.delta` → `delta_text`（JSON 信封由 gate 缓冲） | ✅ 透传 SSE |
 | 结构化提案 | ✅ 全类型 | ✅ 快路径全类型；自由问答支持 FOCUS/NOTE/TAGS/OPEN | 由 Python 上游实现 |
 | 多轮会话 | ✅ Prompt 内 conversationHistory | ✅ OpenCode 服务端 session 复用（30 分钟 TTL）+ per-scope 串行队列 | 由 Python 上游实现 |
 | 工作区只读读取 | ✅ 原子工具 | ✅ `flowlens-tools` MCP（搜索/图结构/备忘/素材/BOM） | 由 Python 上游实现 |

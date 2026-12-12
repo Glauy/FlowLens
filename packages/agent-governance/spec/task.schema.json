@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-task.schema.json",
+  "title": "AgentTask",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "productId",
+    "workflowId",
+    "status",
+    "createdAt",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "productId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "workflowId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "workflowVersion": { "type": "string" },
+    "stageId": { "type": "string", "maxLength": 128 },
+    "status": {
+      "enum": [
+        "pending",
+        "running",
+        "awaiting_input",
+        "awaiting_approval",
+        "applied",
+        "verified",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "input": { "type": "object" },
+    "artifacts": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "proposals": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "gateId", "decision", "decidedAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "gateId": { "type": "string" },
+          "actor": { "type": "string" },
+          "decision": { "enum": ["allow", "deny"] },
+          "decidedAt": { "type": "string", "format": "date-time" },
+          "note": { "type": "string", "maxLength": 1000 }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "enum": ["pass", "fail", "skip"] },
+          "detail": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "maxLength": 128 },
+        "message": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "metadata": { "type": "object" }
+  }
+}

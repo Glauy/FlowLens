@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-pack.schema.json",
+  "title": "AgentPackManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "version", "entry"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,64}$" },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+([-.+][A-Za-z0-9.-]+)?$"
+    },
+    "displayName": { "type": "string", "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "agentCore": { "type": "string", "description": "Compatible Agent Core version range." },
+    "governance": { "type": "string", "description": "Compatible Governance Kit version range." },
+    "entry": { "type": "string", "minLength": 1 },
+    "workflows": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "skills": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "prompts": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "tools": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "evals": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "metadata": { "type": "object" }
+  }
+}

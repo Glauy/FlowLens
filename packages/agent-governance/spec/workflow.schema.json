@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-workflow.schema.json",
+  "title": "AgentWorkflowDefinition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "version", "title", "stages", "completion"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,80}$" },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+([-.+][A-Za-z0-9.-]+)?$"
+    },
+    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "intentExamples": {
+      "type": "array",
+      "items": { "type": "string", "maxLength": 200 },
+      "maxItems": 20
+    },
+    "requires": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "tools": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "skills": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "prompts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,64}$" },
+          "title": { "type": "string", "maxLength": 120 },
+          "kind": {
+            "enum": ["tool", "deterministic", "llm", "human", "subworkflow"]
+          },
+          "tool": { "type": "string" },
+          "handler": { "type": "string" },
+          "prompt": { "type": "string" },
+          "workflowId": { "type": "string" },
+          "skills": {
+            "type": "array",
+            "items": { "type": "string" },
+            "uniqueItems": true
+          },
+          "inputSchema": { "type": "string" },
+          "outputSchema": { "type": "string" },
+          "dependsOn": {
+            "type": "array",
+            "items": { "type": "string" },
+            "uniqueItems": true
+          },
+          "parallelGroup": { "type": "string" },
+          "onFailure": { "enum": ["fail", "ask", "retry", "fallback"] },
+          "maxRetries": { "type": "integer", "minimum": 0, "maximum": 5 },
+          "note": { "type": "string", "maxLength": 1000 }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "kind": { "const": "tool" } },
+              "required": ["kind"]
+            },
+            "then": { "required": ["tool"] }
+          },
+          {
+            "if": {
+              "properties": { "kind": { "const": "deterministic" } },
+              "required": ["kind"]
+            },
+            "then": { "required": ["handler"] }
+          },
+          {
+            "if": {
+              "properties": { "kind": { "const": "llm" } },
+              "required": ["kind"]
+            },
+            "then": { "required": ["prompt"] }
+          },
+          {
+            "if": {
+              "properties": { "kind": { "const": "subworkflow" } },
+              "required": ["kind"]
+            },
+            "then": { "required": ["workflowId"] }
+          }
+        ]
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "when", "effect"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": {
+            "enum": [
+              "context",
+              "user_confirm",
+              "cost",
+              "quality",
+              "destructive",
+              "permission"
+            ]
+          },
+          "when": { "type": "string", "minLength": 1 },
+          "effect": { "enum": ["block", "ask", "warn"] },
+          "message": { "type": "string", "maxLength": 500 },
+          "threshold": { "type": "number" }
+        }
+      }
+    },
+    "completion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requiredStages", "requiredArtifacts", "requiredChecks"],
+      "properties": {
+        "requiredStages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "requiredArtifacts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "requiredChecks": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "requiredApprovals": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "requiresUserAcceptance": { "type": "boolean" }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "proposals": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "text": { "type": "boolean" }
+      }
+    },
+    "evals": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "metadata": { "type": "object" }
+  }
+}

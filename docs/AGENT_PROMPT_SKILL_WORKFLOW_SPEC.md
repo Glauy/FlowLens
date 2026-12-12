@@ -1,6 +1,8 @@
 # FlowLens Agent 工程规范：Prompt 分层治理、Skill 技能包、Workflow 编排与可观测性
 
 > **文档定位**：本规范用于统一 FlowLens（ComfyUI 工作流资产库与工程工作台）在 **TS Node 过渡阶段** 与未来 **Python FastAPI 目标后端** 之间的 Agent 架构标准，消除黑盒提示词、概念混用与不可维护的规则硬编码。
+>
+> **补充说明**：本文保留为 FlowLens 当前实现的工程规范；通用资产模型、Workflow/Skill/Tool/Task 的目标格式与多产品复用边界见 [`AGENT_PRODUCT_MODEL.md`](./AGENT_PRODUCT_MODEL.md)。Skill 数量以服务端 registry 为准（当前 6 个）。
 
 ---
 
@@ -11,7 +13,7 @@
 | 层级 | 本质 | 职责边界 | 典型特征 | FlowLens 实例 |
 | :--- | :--- | :--- | :--- | :--- |
 | **L1 · Tool（原子工具）** | 纯确定性代码函数（手脚） | 精确读图、搜索目录、抽取权重、校验补丁；**不包含主观业务经验** | 强类型入参/出参、0 幻觉、可单元测试 | `inspect_workflow_graph`, `extract_deployment_bom`, `search_workspace_workflows`, `inspect_node_neighborhood`, `load_skill` |
-| **L2 · Skill（领域技能包）** | 可声明的领域经验 SOP + 关联工具列表 | 沉淀“解决某类单点问题的最佳工程方法、避坑清单与输出格式” | **按需加载（渐进式披露）**、纯文本/Markdown 可编辑、跨 Node/Python 零成本迁移 | `comfy-graph-reading`, `comfy-preflight-diagnostics`, `comfy-deployment-bom`, `comfy-library-curation`, `comfy-graph-authoring` |
+| **L2 · Skill（领域技能包）** | 可声明的领域经验 SOP + 关联工具列表 | 沉淀“解决某类单点问题的最佳工程方法、避坑清单与输出格式” | **按需加载（渐进式披露）**、可编辑、跨 Node/Python 迁移（当前为 TS 常量 + workspace 覆盖文件） | `comfy-graph-reading`, `comfy-preflight-diagnostics`, `comfy-deployment-bom`, `comfy-library-curation`, `comfy-graph-authoring`, `comfy-prompt-engineering` |
 | **L3 · Workflow（固定工作流）** | 确定性工序骨架 + 局部动态环节 | 解决**“步骤顺序固定，但个别环节需要理解/归纳”**的高频核心任务 | 可预测、低延迟、头尾工具兜底（防幻觉） | 画布语义分组（扫图 Tool → 语义分组 LLM → 拓扑修复 Tool）、分步导览、调参控制面、运行前体检、画布局部改写 |
 | **L4 · Agent Loop（自主多步循环）** | 有界 ReAct 循环（思考 → 调工具 → 观察） | 解决**没有预设工作流**的开放式问答与跨库复合任务 | 最多 N 步有界收敛（默认 4 步）、动态调用 `Tool` 与 `load_skill` | “对比我库里两个 Flux 流并列出缺失插件与安装目录” |
 
@@ -64,12 +66,13 @@
 }
 ```
 
-### 3.1 内置首批 5 个核心领域 Skill
+### 3.1 内置 6 个核心领域 Skill
 1. **`comfy-graph-reading`（工作流读图与信号溯源）**：按执行拓扑顺序解读链路，解释核心参数对画质与性能的影响。
 2. **`comfy-preflight-diagnostics`（运行体检与显存避坑）**：识别 Flux / SDXL / Qwen / Wan 显存档位、FP8/GGUF 量化、Lightning/Turbo 加速 LoRA 与步数/CFG 冲突、大图未启用 `VAEDecodeTiled` 等高频坑点。
 3. **`comfy-deployment-bom`（装机清单与插件溯源）**：规范化输出模型权重文件名、ComfyUI 标准落盘目录（`models/diffusion_models/`、`models/text_encoders/` 等）与 Custom Node 插件安装建议。
 4. **`comfy-library-curation`（资产库检索与版本选型）**：跨库召回匹配工作流、客观对比两个版本的节点与精度取舍、生成高价值检索标签。
 5. **`comfy-graph-authoring`（节点改写与骨架搭建）**：局部画布改写与骨架生成时的端口兼容、可撤销边界与防破坏规范。
+6. **`comfy-prompt-engineering`（提示词工程与跨底模调优）**：针对 SDXL / Flux / Qwen-Image / Wan 的提示词范式，读取并精准改写正反向提示词节点。
 
 ---
 

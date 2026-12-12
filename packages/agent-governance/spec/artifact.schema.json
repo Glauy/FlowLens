@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-core.local/spec/agent-artifact.schema.json",
+  "title": "AgentArtifactEnvelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "payload"],
+  "properties": {
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,80}$" },
+    "title": { "type": "string", "maxLength": 200 },
+    "payload": {},
+    "metadata": { "type": "object" }
+  }
+}

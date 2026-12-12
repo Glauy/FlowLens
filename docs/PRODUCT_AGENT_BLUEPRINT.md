@@ -127,4 +127,4 @@ interface ReActParamPatch {
   - [x] 素材池与副驾接入多模态视觉排障能力（参考图/坏图/报错截图 + 工作流参数联合分析，Wave 4 补齐 `.txt` 提示词素材读取与 Token 核算）
 - **Phase P2（生态进阶）**
   - [ ] 可选对接本地 ComfyUI 服务（`/object_info` 真实节点校验与本地模型核对）
-  - [x] Python FastAPI 网关全路由代理对齐与 Trace-Replay 回归评测套件（Wave 3 已落地，Wave 4 补齐历史基线对比）
+  - [x] Node 侧 Python Proxy 路由透传骨架与 Trace-Replay 回归评测套件（Wave 3 已落地，Wave 4 补齐历史基线对比）；Python FastAPI 后端、OpenCode Python Runtime 与 FlowLens Python Pack 仍未落地
