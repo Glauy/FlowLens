@@ -37,6 +37,8 @@ interface NodeViewProps {
     mimeType: string;
     size: number;
     dataUrl: string;
+    kind?: 'image' | 'video' | 'audio' | 'text' | 'latent' | 'file';
+    text?: string;
     mode?: 'sim' | 'live';
   }>;
   onSelect: (nodeId: string, isShift: boolean) => void;
@@ -149,10 +151,23 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
 
   const runOutputAsset = React.useMemo<AssetRecord | null>(() => {
     if (!runOutput) return null;
+    const kind = runOutput.kind ?? 'image';
+    const type: AssetRecord['type'] =
+      kind === 'audio'
+        ? 'audio'
+        : kind === 'video'
+          ? runOutput.mimeType.startsWith('image/')
+            ? 'output'
+            : 'video'
+          : kind === 'text'
+            ? 'text'
+            : kind === 'image'
+              ? 'output'
+              : 'attachment';
     return {
       id: `run_output_${idStr}_${runOutput.filename}`,
       name: runOutput.filename,
-      type: 'output',
+      type,
       mimeType: runOutput.mimeType,
       dataUrl: runOutput.dataUrl,
       size: runOutput.size,
@@ -164,7 +179,13 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
   const displayBoundAsset = runOutputAsset ? null : explicitBoundAsset;
   const runOutputLabel = runOutput
     ? runOutput.mode === 'sim'
-      ? '模拟占位'
+      ? runOutput.kind === 'video'
+        ? '模拟视频占位'
+        : runOutput.kind === 'audio'
+          ? '模拟音频占位'
+          : runOutput.kind === 'text'
+            ? '模拟文本'
+            : '模拟占位'
       : '最近运行'
     : undefined;
 

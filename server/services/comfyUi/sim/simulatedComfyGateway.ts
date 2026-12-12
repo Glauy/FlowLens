@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import type { ComfyWorkflowRaw } from '../../../../src/types/workflow.ts';
 import type {
+  ComfyArtifactKind,
   ComfyInterruptResult,
   ComfyObjectInfoSummaryPayload,
   ComfyUiPromptStatusPayload,
@@ -18,21 +19,25 @@ import type {
 import type {
   ComfyEventSubscriptionOptions,
   ComfyHttpActionResult,
-  ComfyOutputImageBinaryResult,
+  ComfyOutputBinaryResult,
   IComfyUiGateway
 } from '../gatewayInterface.ts';
 import {
   SAFE_CLIENT_ID_RE,
   SAFE_PROMPT_ID_RE,
+  inferComfyArtifactKind,
   sanitizeComfyOutputParams,
   sanitizeUploadImageInput
 } from '../urlValidation.ts';
 import { SimComfyEventBus } from './simEventBus.ts';
 import { buildSimExecutionPlan, type PlannedSimNode, type SimApiPromptNode } from './simGraphPlanner.ts';
 import { renderSimulatedOutputPng } from './simPngRenderer.ts';
+import { renderSimulatedOutputWav } from './simWavRenderer.ts';
+import { renderSimulatedOutputGif } from './simGifRenderer.ts';
 
-interface StoredSimImage {
+interface StoredSimArtifact {
   mimeType: string;
+  kind: ComfyArtifactKind;
   buffer: Buffer;
 }
 
@@ -50,11 +55,41 @@ interface SimPromptJob {
 }
 
 const SIM_BASE_URL = 'sim://flowlens-comfy-runtime';
-const MAX_STORED_IMAGES = 48;
+const MAX_STORED_ARTIFACTS = 64;
 const MAX_PROMPT_HISTORY = 32;
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function classifySimOutputArtifact(classType: string): {
+  kind: ComfyArtifactKind;
+  extension: string;
+  mimeType: string;
+} {
+  const type = classType.toLowerCase();
+  if (type.includes('audio')) {
+    return { kind: 'audio', extension: 'wav', mimeType: 'audio/wav' };
+  }
+  if (
+    type.includes('video') ||
+    type.includes('videocombine') ||
+    type.includes('animatediff') ||
+    type.includes('animatedwebp') ||
+    type.includes('gif')
+  ) {
+    return { kind: 'video', extension: 'gif', mimeType: 'image/gif' };
+  }
+  if (type.includes('text')) {
+    return { kind: 'text', extension: 'txt', mimeType: 'text/plain' };
+  }
+  if (type.includes('latent')) {
+    return { kind: 'latent', extension: 'json', mimeType: 'application/json' };
+  }
+  if (type.includes('image') || type.includes('save') || type.includes('preview')) {
+    return { kind: 'image', extension: 'png', mimeType: 'image/png' };
+  }
+  return { kind: 'file', extension: 'json', mimeType: 'application/json' };
 }
 
 function setBoundedMap<K, V>(map: Map<K, V>, key: K, val: V, maxSize: number): void {
@@ -85,8 +120,8 @@ function sleepAbortable(ms: number, job: SimPromptJob): Promise<boolean> {
  */
 export class SimulatedComfyUiGateway implements IComfyUiGateway {
   private readonly eventBus = new SimComfyEventBus();
-  private readonly inputImages = new Map<string, StoredSimImage>();
-  private readonly outputImages = new Map<string, StoredSimImage>();
+  private readonly inputImages = new Map<string, StoredSimArtifact>();
+  private readonly outputArtifacts = new Map<string, StoredSimArtifact>();
   private readonly jobs = new Map<string, SimPromptJob>();
   private readonly pendingQueue: SimPromptJob[] = [];
   private readonly completedNodeHashes = new Map<string, ComfyUiQueuedOutputDescriptor[]>();
@@ -120,8 +155,8 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
         connected: true,
         mode: 'sim',
         baseUrl: SIM_BASE_URL,
-        totalNodeCount: 8,
-        categories: ['loaders', 'conditioning', 'latent', 'sampling', 'image'],
+        totalNodeCount: 12,
+        categories: ['loaders', 'conditioning', 'latent', 'sampling', 'image', 'audio', 'video', 'text'],
         nodes: [
           { name: 'CheckpointLoaderSimple', displayName: 'Load Checkpoint', category: 'loaders' },
           { name: 'LoraLoader', displayName: 'Load LoRA', category: 'loaders' },
@@ -130,7 +165,11 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
           { name: 'KSampler', displayName: 'KSampler', category: 'sampling' },
           { name: 'VAEDecode', displayName: 'VAE Decode', category: 'latent' },
           { name: 'LoadImage', displayName: 'Load Image', category: 'image' },
-          { name: 'SaveImage', displayName: 'Save Image', category: 'image' }
+          { name: 'SaveImage', displayName: 'Save Image', category: 'image' },
+          { name: 'SaveAudio', displayName: 'Save Audio', category: 'audio' },
+          { name: 'VHS_VideoCombine', displayName: 'Video Combine', category: 'video' },
+          { name: 'ShowText', displayName: 'Show Text', category: 'text' },
+          { name: 'SaveLatent', displayName: 'Save Latent', category: 'latent' }
         ]
       }
     };
@@ -180,8 +219,8 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
     setBoundedMap(
       this.inputImages,
       key,
-      { mimeType: sanitized.mimeType, buffer: sanitized.buffer },
-      MAX_STORED_IMAGES
+      { mimeType: sanitized.mimeType, kind: 'image', buffer: sanitized.buffer },
+      MAX_STORED_ARTIFACTS
     );
 
     return {
@@ -394,12 +433,13 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
     };
   }
 
-  async fetchOutputImage(params: {
+  async fetchOutputArtifact(params: {
     filename?: unknown;
     subfolder?: unknown;
     type?: unknown;
+    kind?: unknown;
     comfyUrl?: string;
-  }): Promise<ComfyOutputImageBinaryResult> {
+  }): Promise<ComfyOutputBinaryResult> {
     const sanitized = sanitizeComfyOutputParams(params);
     if (!sanitized.ok) {
       return { ok: false, statusCode: 400, error: sanitized.reason };
@@ -407,14 +447,15 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
 
     const key = `${sanitized.type}:${sanitized.subfolder}:${sanitized.filename}`;
     const stored =
-      sanitized.type === 'input' ? this.inputImages.get(key) : this.outputImages.get(key);
+      sanitized.type === 'input' ? this.inputImages.get(key) : this.outputArtifacts.get(key);
     if (!stored) {
-      return { ok: false, statusCode: 404, error: '未找到对应的模拟输出图像。' };
+      return { ok: false, statusCode: 404, error: '未找到对应的模拟输出文件。' };
     }
 
     return {
       ok: true,
       mimeType: stored.mimeType,
+      kind: stored.kind,
       buffer: stored.buffer
     };
   }
@@ -549,29 +590,92 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
       }
 
       if (node.isOutputNode) {
-        const filename = `FlowLens_Sim_${String(job.number).padStart(4, '0')}_n${node.nodeId}.png`;
+        const profile = classifySimOutputArtifact(node.classType);
+        const filename = `FlowLens_Sim_${String(job.number).padStart(4, '0')}_n${node.nodeId}.${profile.extension}`;
         const subfolder = 'sim';
+        const seed = firstSamplerSeed ?? job.number * 97;
+        let buffer: Buffer;
+        let text: string | undefined;
+
+        if (profile.kind === 'image') {
+          buffer = renderSimulatedOutputPng({
+            seed,
+            nodeCount: plan.orderedNodes.length,
+            labelSeed: `${promptId}_${node.nodeId}_${plan.promptHash}`,
+            width: plan.outputWidth,
+            height: plan.outputHeight
+          });
+        } else if (profile.kind === 'audio') {
+          buffer = renderSimulatedOutputWav({ seed, durationSec: 0.9 });
+        } else if (profile.kind === 'video') {
+          buffer = renderSimulatedOutputGif({
+            seed,
+            width: plan.outputWidth,
+            height: plan.outputHeight,
+            frames: 4
+          });
+        } else if (profile.kind === 'text') {
+          text = [
+            'FlowLens simulated text artifact',
+            `node: #${node.nodeId} ${node.title}`,
+            `promptHash: ${plan.promptHash}`,
+            `nodes: ${plan.orderedNodes.length}`,
+            `seed: ${seed}`,
+            'note: simulation does not execute model inference.'
+          ].join('\n');
+          buffer = Buffer.from(text, 'utf8');
+        } else {
+          buffer = Buffer.from(
+            JSON.stringify(
+              {
+                simulated: true,
+                kind: profile.kind,
+                nodeId: node.nodeId,
+                nodeType: node.classType,
+                title: node.title,
+                promptHash: plan.promptHash,
+                nodeCount: plan.orderedNodes.length,
+                seed,
+                width: plan.outputWidth,
+                height: plan.outputHeight
+              },
+              null,
+              2
+            ),
+            'utf8'
+          );
+        }
+
         const descriptor: ComfyUiQueuedOutputDescriptor = {
           filename,
           subfolder,
           type: 'output',
-          nodeId: node.nodeId
+          nodeId: node.nodeId,
+          kind: profile.kind,
+          mimeType: profile.mimeType,
+          ...(text !== undefined ? { text } : {})
         };
-        const pngBuffer = renderSimulatedOutputPng({
-          seed: firstSamplerSeed ?? job.number * 97,
-          nodeCount: plan.orderedNodes.length,
-          labelSeed: `${promptId}_${node.nodeId}_${plan.promptHash}`,
-          width: plan.outputWidth,
-          height: plan.outputHeight
-        });
         setBoundedMap(
-          this.outputImages,
+          this.outputArtifacts,
           `output:${subfolder}:${filename}`,
-          { mimeType: 'image/png', buffer: pngBuffer },
-          MAX_STORED_IMAGES
+          { mimeType: profile.mimeType, kind: profile.kind, buffer },
+          MAX_STORED_ARTIFACTS
         );
         job.outputs.push(descriptor);
         this.completedNodeHashes.set(node.signatureHash, [descriptor]);
+
+        const outputPayload =
+          profile.kind === 'image'
+            ? { images: [descriptor] }
+            : profile.kind === 'video'
+              ? { gifs: [descriptor] }
+              : profile.kind === 'audio'
+                ? { audio: [descriptor] }
+                : profile.kind === 'text'
+                  ? { text: [text || ''] }
+                  : profile.kind === 'latent'
+                    ? { latent: [descriptor] }
+                    : { files: [descriptor] };
 
         this.eventBus.publishNativeWsMessage(
           {
@@ -579,7 +683,7 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
             data: {
               prompt_id: promptId,
               node: node.nodeId,
-              output: { images: [descriptor] }
+              output: outputPayload
             }
           },
           { targetClientId: clientId, promptId }

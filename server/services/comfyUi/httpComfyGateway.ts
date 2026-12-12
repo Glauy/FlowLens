@@ -21,10 +21,10 @@ import {
 import type {
   ComfyEventSubscriptionOptions,
   ComfyHttpActionResult,
-  ComfyOutputImageBinaryResult,
+  ComfyOutputBinaryResult,
   IComfyUiGateway
 } from './gatewayInterface.ts';
-import { downloadComfyOutputImage, uploadComfyInputImage } from './mediaTransfer.ts';
+import { downloadComfyOutputArtifact, uploadComfyInputImage } from './mediaTransfer.ts';
 import {
   fetchComfyPromptStatus,
   interruptComfyServer,
@@ -96,16 +96,17 @@ export class HttpComfyUiGateway implements IComfyUiGateway {
     return fetchComfyPromptStatus(promptId, overrideUrl, signal);
   }
 
-  fetchOutputImage(
+  fetchOutputArtifact(
     params: {
       filename?: unknown;
       subfolder?: unknown;
       type?: unknown;
+      kind?: unknown;
       comfyUrl?: string;
     },
     signal?: AbortSignal
-  ): Promise<ComfyOutputImageBinaryResult> {
-    return downloadComfyOutputImage(params, signal);
+  ): Promise<ComfyOutputBinaryResult> {
+    return downloadComfyOutputArtifact(params, signal);
   }
 
   subscribeEvents(

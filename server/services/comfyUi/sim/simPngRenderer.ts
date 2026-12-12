@@ -48,7 +48,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 /**
  * Renders a deterministic, valid RGBA PNG buffer in pure Node.js (zero native deps)
  * so simulated ComfyUI SaveImage / PreviewImage outputs return authentic PNG bytes
- * via `/api/v1/comfyui/output-image?mode=sim`.
+ * via `/api/v1/comfyui/output-artifact?mode=sim`.
  */
 export function renderSimulatedOutputPng(params: {
   seed?: number;

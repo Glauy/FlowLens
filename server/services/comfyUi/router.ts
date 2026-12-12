@@ -142,18 +142,19 @@ export function createComfyUiRouter(
     res.status(statusCode).json(payload);
   });
 
-  router.get('/output-image', guard, async (req, res) => {
+  const serveOutputArtifact = async (req: express.Request, res: express.Response) => {
     const controller = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
     const gateway = pickGateway(req.query.mode);
     const comfyUrl = typeof req.query.comfyUrl === 'string' ? req.query.comfyUrl : undefined;
-    const result = await gateway.fetchOutputImage(
+    const result = await gateway.fetchOutputArtifact(
       {
         filename: req.query.filename,
         subfolder: req.query.subfolder,
         type: req.query.type,
+        kind: req.query.kind,
         comfyUrl
       },
       controller.signal
@@ -165,8 +166,26 @@ export function createComfyUiRouter(
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
+    const inline =
+      result.mimeType.startsWith('image/') ||
+      result.mimeType.startsWith('video/') ||
+      result.mimeType.startsWith('audio/') ||
+      result.mimeType === 'text/plain' ||
+      result.mimeType === 'text/markdown' ||
+      result.mimeType === 'application/json';
+    if (!inline) {
+      const filename = typeof req.query.filename === 'string' ? req.query.filename : 'artifact';
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+      );
+    }
     res.send(result.buffer);
-  });
+  };
+
+  router.get('/output-artifact', guard, serveOutputArtifact);
+  // Backward-compatible alias for older clients.
+  router.get('/output-image', guard, serveOutputArtifact);
 
   /**
    * Real-time ComfyUI SSE bridge (`text/event-stream`) fallback/companion alongside WebSocket (`/ws`).

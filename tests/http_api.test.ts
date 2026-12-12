@@ -844,6 +844,10 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
           '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'flux1-dev.safetensors' } },
           '2': { class_type: 'KSampler', inputs: { model: ['1', 0], steps: 4, seed: 12345 } },
           '3': { class_type: 'SaveImage', inputs: { images: ['2', 0], filename_prefix: 'SimTest' } },
+          '4': { class_type: 'SaveAudio', inputs: { audio: ['2', 0], filename_prefix: 'SimAudio' } },
+          '5': { class_type: 'ShowText', inputs: { text: 'simulated text artifact' } },
+          '6': { class_type: 'VHS_VideoCombine', inputs: { images: ['2', 0], filename_prefix: 'SimVideo' } },
+          '7': { class_type: 'SaveLatent', inputs: { samples: ['2', 0], filename_prefix: 'SimLatent' } },
           '99': { class_type: 'Note', inputs: { text: 'unused dangling node' } }
         }
       })
@@ -866,7 +870,7 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
     assert.ok(receivedEvents.some(e => e.event === 'executed' && e.nodeId === '3'));
     assert.ok(receivedEvents.some(e => e.event === 'completed' && e.promptId === promptId));
 
-    // 5. Verify prompt-status?mode=sim and fetch real PNG bytes from /output-image?mode=sim
+    // 5. Verify prompt-status?mode=sim and fetch typed artifacts from /output-artifact?mode=sim
     const statusRes = await fetch(
       `${apiBase}/api/v1/comfyui/prompt-status/${encodeURIComponent(promptId)}?mode=sim`,
       { headers: authHeaders }
@@ -879,21 +883,68 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
         subfolder: string;
         type: string;
         nodeId?: string;
+        kind?: string;
+        mimeType?: string;
+        text?: string;
       }>;
     };
     assert.equal(statusJson.status, 'completed');
-    assert.equal(statusJson.outputs.length, 1);
-    assert.equal(statusJson.outputs[0].nodeId, '3');
+    assert.equal(statusJson.outputs.length, 5);
+    const byKind = new Map(statusJson.outputs.map(output => [output.kind, output]));
+    for (const kind of ['image', 'audio', 'video', 'text', 'latent']) {
+      assert.ok(byKind.has(kind), `missing simulated ${kind} artifact`);
+    }
+    assert.equal(byKind.get('image')?.nodeId, '3');
+    assert.equal(byKind.get('audio')?.nodeId, '4');
+    assert.equal(byKind.get('text')?.nodeId, '5');
+    assert.equal(byKind.get('video')?.nodeId, '6');
+    assert.equal(byKind.get('latent')?.nodeId, '7');
 
-    const out = statusJson.outputs[0];
-    const pngRes = await fetch(
-      `${apiBase}/api/v1/comfyui/output-image?mode=sim&filename=${encodeURIComponent(out.filename)}&subfolder=${encodeURIComponent(out.subfolder)}&type=${encodeURIComponent(out.type)}`,
+    const fetchArtifact = async (kind: string) => {
+      const out = byKind.get(kind)!;
+      const res = await fetch(
+        `${apiBase}/api/v1/comfyui/output-artifact?mode=sim&kind=${kind}&filename=${encodeURIComponent(out.filename)}&subfolder=${encodeURIComponent(out.subfolder)}&type=${encodeURIComponent(out.type)}`,
+        { headers: authHeaders }
+      );
+      return { out, res, buffer: Buffer.from(await res.arrayBuffer()) };
+    };
+
+    const imageArtifact = await fetchArtifact('image');
+    assert.equal(imageArtifact.res.status, 200);
+    assert.equal(imageArtifact.res.headers.get('content-type'), 'image/png');
+    assert.deepEqual(
+      Array.from(imageArtifact.buffer.subarray(0, 8)),
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    );
+
+    const audioArtifact = await fetchArtifact('audio');
+    assert.equal(audioArtifact.res.status, 200);
+    assert.equal(audioArtifact.res.headers.get('content-type'), 'audio/wav');
+    assert.equal(audioArtifact.buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+
+    const videoArtifact = await fetchArtifact('video');
+    assert.equal(videoArtifact.res.status, 200);
+    assert.equal(videoArtifact.res.headers.get('content-type'), 'image/gif');
+    assert.equal(videoArtifact.buffer.subarray(0, 6).toString('ascii'), 'GIF89a');
+    assert.equal(videoArtifact.buffer[videoArtifact.buffer.length - 1], 0x3b);
+
+    const textArtifact = await fetchArtifact('text');
+    assert.equal(textArtifact.res.status, 200);
+    assert.match(textArtifact.res.headers.get('content-type') || '', /^text\/plain/);
+    assert.match(textArtifact.buffer.toString('utf8'), /simulated text artifact/);
+
+    const latentArtifact = await fetchArtifact('latent');
+    assert.equal(latentArtifact.res.status, 200);
+    assert.match(latentArtifact.res.headers.get('content-type') || '', /^application\/json/);
+    assert.equal(JSON.parse(latentArtifact.buffer.toString('utf8')).simulated, true);
+
+    // Legacy image endpoint remains a compatible alias.
+    const legacyImage = await fetch(
+      `${apiBase}/api/v1/comfyui/output-image?mode=sim&filename=${encodeURIComponent(imageArtifact.out.filename)}&subfolder=${encodeURIComponent(imageArtifact.out.subfolder)}&type=${encodeURIComponent(imageArtifact.out.type)}`,
       { headers: authHeaders }
     );
-    assert.equal(pngRes.status, 200);
-    assert.equal(pngRes.headers.get('content-type'), 'image/png');
-    const pngBuf = Buffer.from(await pngRes.arrayBuffer());
-    assert.deepEqual(Array.from(pngBuf.subarray(0, 8)), [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    assert.equal(legacyImage.status, 200);
+    assert.equal(legacyImage.headers.get('content-type'), 'image/png');
   } finally {
     cleanupWs();
     await new Promise<void>(resolve => {

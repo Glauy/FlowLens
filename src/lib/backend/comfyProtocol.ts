@@ -38,12 +38,25 @@ export interface ComfyUiVerificationPayload {
   error?: string;
 }
 
+export type ComfyArtifactKind =
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'text'
+  | 'latent'
+  | 'file';
+
 export interface ComfyUiQueuedOutputDescriptor {
   filename: string;
   subfolder: string;
   type: 'output' | 'temp' | 'input';
-  /** Source node id when known (SaveImage / PreviewImage). */
+  /** Source node id when known (SaveImage / PreviewImage / SaveAudio...). */
   nodeId?: string;
+  /** Artifact category; images are only one kind. */
+  kind?: ComfyArtifactKind;
+  mimeType?: string;
+  /** Inline text for text outputs (ShowText / SaveText). */
+  text?: string;
 }
 
 export interface ComfyUiQueuePromptPayload {

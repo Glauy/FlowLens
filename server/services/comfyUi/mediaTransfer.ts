@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ComfyUploadImageResult } from '../../../src/lib/backend/comfyProtocol.ts';
-import type { ComfyHttpActionResult, ComfyOutputImageBinaryResult } from './gatewayInterface.ts';
+import type { ComfyArtifactKind, ComfyUploadImageResult } from '../../../src/lib/backend/comfyProtocol.ts';
+import type { ComfyHttpActionResult, ComfyOutputBinaryResult } from './gatewayInterface.ts';
 import { createScopedTimeoutSignal, EXECUTION_TIMEOUT_MS } from './httpHelpers.ts';
 import {
-  ALLOWED_RASTER_MIMES,
+  ALLOWED_OUTPUT_MIMES,
   MAX_IMAGE_BYTES,
+  MAX_OUTPUT_BYTES,
+  inferComfyArtifactKind,
+  inferComfyArtifactMimeType,
   sanitizeComfyOutputParams,
   sanitizeUploadImageInput,
   validateComfyUiBaseUrl
@@ -117,15 +120,16 @@ export async function uploadComfyInputImage(
   }
 }
 
-export async function downloadComfyOutputImage(
+export async function downloadComfyOutputArtifact(
   params: {
     filename?: unknown;
     subfolder?: unknown;
     type?: unknown;
+    kind?: unknown;
     comfyUrl?: string;
   },
   signal?: AbortSignal
-): Promise<ComfyOutputImageBinaryResult> {
+): Promise<ComfyOutputBinaryResult> {
   const validated = validateComfyUiBaseUrl(params.comfyUrl);
   if (!validated.ok || !validated.origin) {
     return { ok: false, statusCode: 400, error: validated.reason || '未配置合法 ComfyUI 地址' };
@@ -139,6 +143,15 @@ export async function downloadComfyOutputImage(
   if (!sanitized.ok) {
     return { ok: false, statusCode: 400, error: sanitized.reason };
   }
+
+  const declaredKind =
+    typeof params.kind === 'string' &&
+    ['image', 'video', 'audio', 'text', 'latent', 'file'].includes(params.kind)
+      ? (params.kind as ComfyArtifactKind)
+      : undefined;
+  const inferredKind = declaredKind ?? inferComfyArtifactKind(sanitized.filename);
+  const inferredMime = inferComfyArtifactMimeType(sanitized.filename);
+  const maxBytes = inferredKind === 'image' ? MAX_IMAGE_BYTES : MAX_OUTPUT_BYTES;
 
   const scoped = createScopedTimeoutSignal(EXECUTION_TIMEOUT_MS, signal);
   try {
@@ -156,52 +169,72 @@ export async function downloadComfyOutputImage(
       return {
         ok: false,
         statusCode: res.status === 404 ? 404 : 502,
-        error: `读取 ComfyUI 出图失败 (HTTP ${res.status})`
+        error: `读取 ComfyUI 输出文件失败 (HTTP ${res.status})`
       };
     }
 
     const rawMime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!ALLOWED_RASTER_MIMES.has(rawMime)) {
+    const mimeType = ALLOWED_OUTPUT_MIMES.has(rawMime)
+      ? rawMime
+      : (!rawMime || rawMime === 'application/octet-stream') &&
+          ALLOWED_OUTPUT_MIMES.has(inferredMime)
+        ? inferredMime
+        : '';
+    if (!mimeType) {
       return {
         ok: false,
         statusCode: 415,
-        error: `出图内容类型不受支持 (${rawMime || 'unknown'})，仅允许 PNG / JPEG / WebP 光栅图像。`
+        error: `输出内容类型不受支持 (${rawMime || inferredMime || 'unknown'})。`
       };
     }
 
     const contentLength = Number(res.headers.get('content-length') || '0');
-    if (contentLength > MAX_IMAGE_BYTES) {
+    if (contentLength > maxBytes) {
       return {
         ok: false,
         statusCode: 413,
-        error: '单张出图体积超过 20MB 回收上限。'
+        error: `单个输出文件体积超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限。`
       };
     }
 
     const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_IMAGE_BYTES) {
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > maxBytes) {
       return {
         ok: false,
         statusCode: 413,
         error:
           arrayBuf.byteLength === 0
-            ? 'ComfyUI 返回了空图像响应。'
-            : '单张出图体积超过 20MB 回收上限。'
+            ? 'ComfyUI 返回了空输出文件。'
+            : `单个输出文件体积超过 ${Math.round(maxBytes / 1024 / 1024)}MB 上限。`
       };
     }
 
     return {
       ok: true,
-      mimeType: rawMime,
+      mimeType,
+      kind: inferredKind,
       buffer: Buffer.from(arrayBuf)
     };
   } catch (err: unknown) {
     return {
       ok: false,
       statusCode: 502,
-      error: err instanceof Error ? err.message : '拉取 ComfyUI 输出图像失败'
+      error: err instanceof Error ? err.message : '拉取 ComfyUI 输出文件失败'
     };
   } finally {
     scoped.cleanup();
   }
+}
+
+/** @deprecated Use downloadComfyOutputArtifact. */
+export async function downloadComfyOutputImage(
+  params: {
+    filename?: unknown;
+    subfolder?: unknown;
+    type?: unknown;
+    comfyUrl?: string;
+  },
+  signal?: AbortSignal
+): Promise<ComfyOutputBinaryResult> {
+  return downloadComfyOutputArtifact({ ...params, kind: 'image' }, signal);
 }

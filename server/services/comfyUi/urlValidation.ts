@@ -3,15 +3,86 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { ComfyArtifactKind } from '../../../src/lib/backend/comfyProtocol.ts';
 import { isCustomComfyUrlAllowed } from '../../config/accessAuth.ts';
 
 export const SAFE_PROMPT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 export const SAFE_CLIENT_ID_RE = /^flowlens_[a-zA-Z0-9_-]{4,64}$/;
 export const SAFE_IMAGE_FILENAME_RE = /^[a-zA-Z0-9._\-\u4e00-\u9fa5 ()]+\.(png|jpe?g|webp)$/i;
+export const SAFE_OUTPUT_FILENAME_RE =
+  /^[a-zA-Z0-9._\-\u4e00-\u9fa5 ()]+\.(png|jpe?g|webp|gif|bmp|mp4|webm|mov|wav|mp3|ogg|flac|txt|md|json|latent)$/i;
 export const SAFE_SUBFOLDER_RE = /^[a-zA-Z0-9._\-/\u4e00-\u9fa5 ]*$/;
 export const ALLOWED_VIEW_TYPES = new Set(['output', 'temp', 'input']);
 export const ALLOWED_RASTER_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+export const ALLOWED_OUTPUT_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/bmp',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/flac',
+  'audio/webm',
+  'text/plain',
+  'text/markdown',
+  'application/json',
+  'application/octet-stream'
+]);
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+const EXTENSION_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  json: 'application/json',
+  latent: 'application/json'
+};
+
+export function inferComfyArtifactMimeType(filename: string): string {
+  const ext = filename.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+  return EXTENSION_MIME[ext] || 'application/octet-stream';
+}
+
+export function inferComfyArtifactKind(
+  filename: string,
+  keyHint?: string
+): ComfyArtifactKind {
+  const hint = (keyHint || '').toLowerCase();
+  if (hint.includes('audio')) return 'audio';
+  if (hint.includes('video') || hint.includes('gif')) return 'video';
+  if (hint.includes('text') || hint.includes('string')) return 'text';
+  if (hint.includes('latent')) return 'latent';
+  if (hint.includes('file')) return 'file';
+  if (hint.includes('image')) return 'image';
+
+  const mime = inferComfyArtifactMimeType(filename);
+  if (mime.startsWith('image/gif')) return 'video';
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (mime.startsWith('text/') || mime === 'application/json') return 'text';
+  if (filename.toLowerCase().endsWith('.latent')) return 'latent';
+  return 'file';
+}
 
 function isBlockedCloudMetadataHost(rawHostname: string): boolean {
   const host = rawHostname.toLowerCase().trim().replace(/^\[|\]$/g, '');
@@ -121,11 +192,11 @@ export function sanitizeComfyOutputParams(raw: {
     filename.includes('/') ||
     filename.includes('\\') ||
     filename.includes('\0') ||
-    !SAFE_IMAGE_FILENAME_RE.test(filename)
+    !SAFE_OUTPUT_FILENAME_RE.test(filename)
   ) {
     return {
       ok: false,
-      reason: '输出图像文件名不合法（仅允许标准 PNG / JPEG / WebP 文件名且不可含路径字符）。'
+      reason: '输出文件名不合法（仅允许标准图像/视频/音频/文本文件名且不可含路径字符）。'
     };
   }
 
@@ -145,7 +216,7 @@ export function sanitizeComfyOutputParams(raw: {
   }
 
   if (!ALLOWED_VIEW_TYPES.has(type)) {
-    return { ok: false, reason: '不支持的 ComfyUI 图像目录类型。' };
+    return { ok: false, reason: '不支持的 ComfyUI 输出目录类型。' };
   }
 
   return {

@@ -8,10 +8,10 @@ import type { ComfyExecutionSseEvent } from '../../../src/lib/backend/comfyProto
 import {
   SAFE_CLIENT_ID_RE,
   SAFE_PROMPT_ID_RE,
-  sanitizeComfyOutputParams,
   toComfyWsOrigin,
   validateComfyUiBaseUrl
 } from './urlValidation.ts';
+import { normalizeComfyOutputPayload } from './outputArtifactNormalizer.ts';
 
 const WS_BRIDGE_IDLE_TIMEOUT_MS = 5 * 60_000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
@@ -118,25 +118,7 @@ export function parseComfyWsMessage(
 
   if (msgType === 'executed') {
     const nodeId = data.node !== undefined && data.node !== null ? String(data.node) : '';
-    const outObj = isPlainObject(data.output) ? data.output : {};
-    const images = Array.isArray(outObj.images) ? outObj.images : [];
-    const safeOutputs: Array<{ filename: string; subfolder: string; type: 'output' | 'temp' | 'input' }> = [];
-
-    for (const img of images) {
-      if (!isPlainObject(img)) continue;
-      const sanitized = sanitizeComfyOutputParams({
-        filename: img.filename,
-        subfolder: img.subfolder,
-        type: img.type
-      });
-      if (sanitized.ok) {
-        safeOutputs.push({
-          filename: sanitized.filename,
-          subfolder: sanitized.subfolder,
-          type: sanitized.type
-        });
-      }
-    }
+    const safeOutputs = normalizeComfyOutputPayload(data.output, nodeId);
 
     return [
       {

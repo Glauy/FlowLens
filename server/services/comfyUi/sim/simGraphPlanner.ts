@@ -249,7 +249,7 @@ export function buildSimExecutionPlan(
       nodeId,
       classType: def.class_type,
       title: typeof def._meta?.title === 'string' && def._meta.title.trim() ? def._meta.title.trim() : def.class_type,
-      isOutputNode: outputNodeIds.includes(nodeId) && isSimOutputClassType(def.class_type),
+      isOutputNode: outputNodeIds.includes(nodeId),
       isSampler: timing.isSampler,
       samplerSteps: timing.steps,
       baseDurationMs: timing.durationMs,

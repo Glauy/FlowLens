@@ -9,6 +9,8 @@ import {
   BookmarkPlus,
   Check,
   Crosshair,
+  File,
+  FileText,
   PanelBottom,
   PanelLeft,
   PanelTop,
@@ -16,11 +18,16 @@ import {
   Radio,
   Settings,
   Square,
+  Video,
+  Volume2,
   X
 } from 'lucide-react';
 import type { AssetRecord } from '../../../types/workflow';
 import type { ExecutionBarPosition } from '../../../types/canvasSettings';
-import type { ComfyRunnerController } from '../verify/useLocalComfyRunner';
+import type {
+  CapturedComfyOutputAsset,
+  ComfyRunnerController
+} from '../verify/useLocalComfyRunner';
 
 interface CanvasExecutionBarProps {
   runner: ComfyRunnerController;
@@ -47,6 +54,76 @@ const POSITION_OPTIONS: Array<{
   { id: 'top', label: '顶部', icon: PanelTop },
   { id: 'left', label: '左侧', icon: PanelLeft }
 ];
+
+function outputToAsset(output: CapturedComfyOutputAsset): AssetRecord {
+  const type: AssetRecord['type'] =
+    output.kind === 'audio'
+      ? 'audio'
+      : output.kind === 'video'
+        ? output.mimeType.startsWith('image/')
+          ? 'output'
+          : 'video'
+        : output.kind === 'text'
+          ? 'text'
+          : output.kind === 'image'
+            ? 'output'
+            : 'attachment';
+  return {
+    id: `run_preview_${output.filename}`,
+    name: output.filename,
+    type,
+    mimeType: output.mimeType,
+    dataUrl: output.dataUrl,
+    size: output.size,
+    createdAt: Date.now()
+  };
+}
+
+const OutputArtifactThumb: React.FC<{
+  output: CapturedComfyOutputAsset;
+  onPreviewAsset?: (asset: AssetRecord) => void;
+}> = ({ output, onPreviewAsset }) => {
+  const mime = output.mimeType || '';
+  const kind = output.kind ?? (mime.startsWith('image/') ? 'image' : 'file');
+  const isImage = kind === 'image' || mime === 'image/gif';
+  const isVideo = kind === 'video' && mime.startsWith('video/');
+  const title =
+    kind === 'text'
+      ? output.text?.slice(0, 120) || output.filename
+      : `${output.filename}${output.mode === 'sim' ? '（模拟占位）' : ''}`;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onPreviewAsset?.(outputToAsset(output))}
+      className="group relative w-11 h-8 rounded overflow-hidden border border-border-base hover:border-primary-border bg-surface-sunken cursor-pointer transition-colors flex items-center justify-center"
+      title={title}
+    >
+      {isImage && (
+        <img src={output.dataUrl} alt={output.filename} className="w-full h-full object-cover" />
+      )}
+      {isVideo && (
+        <video
+          src={output.dataUrl}
+          muted
+          loop
+          playsInline
+          className="w-full h-full object-cover"
+        />
+      )}
+      {kind === 'audio' && <Volume2 className="w-3.5 h-3.5 text-primary-text" />}
+      {kind === 'text' && <FileText className="w-3.5 h-3.5 text-primary-text" />}
+      {(kind === 'file' || kind === 'latent') && (
+        <File className="w-3.5 h-3.5 text-text-muted" />
+      )}
+      {kind === 'video' && (
+        <span className="absolute bottom-0 right-0 p-0.5 rounded-tl-sm bg-media-scrim text-text-on-media">
+          <Video className="w-2.5 h-2.5" />
+        </span>
+      )}
+    </button>
+  );
+};
 
 /**
  * Dock control: opening a menu is intentional. A one-click cycle hides the
@@ -216,34 +293,16 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
     >
       <div className="flex items-center gap-1.5">
         {runner.capturedOutputs.map((out, idx) => (
-          <button
-            key={`${out.filename}_${idx}`}
-            type="button"
-            onClick={() =>
-              onPreviewAsset?.({
-                id: `run_preview_${idx}`,
-                name: out.filename,
-                type: 'output',
-                mimeType: out.mimeType,
-                dataUrl: out.dataUrl,
-                size: out.size,
-                createdAt: Date.now()
-              })
-            }
-            className="group relative w-11 h-8 rounded overflow-hidden border border-border-base hover:border-primary-border bg-surface-sunken cursor-pointer transition-colors"
-            title={`点击大图预览 ${out.filename}`}
-          >
-            <img
-              src={out.dataUrl}
-              alt={out.filename}
-              className="w-full h-full object-cover"
-            />
-          </button>
+          <OutputArtifactThumb
+            key={`${out.nodeId ?? 'node'}_${out.filename}_${idx}`}
+            output={out}
+            onPreviewAsset={onPreviewAsset}
+          />
         ))}
       </div>
       <div className="flex items-center gap-1.5 text-[11px] text-text-muted pl-1.5 border-l border-border-subtle">
         <span className="whitespace-nowrap">
-          {runner.executionMode === 'sim' ? '模拟占位预览' : '真实出图已归档'}
+          {runner.executionMode === 'sim' ? '模拟占位预览' : '真实输出已归档'}
         </span>
         {runner.executionMode === 'sim' && (
           <button

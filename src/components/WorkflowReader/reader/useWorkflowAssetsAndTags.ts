@@ -130,12 +130,24 @@ export function useWorkflowAssetsAndTags({
       for (let i = 0; i < captured.length; i++) {
         const item = captured[i];
         const assetId = `asset_comfy_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2, 6)}`;
-        if (!firstAssetId) firstAssetId = assetId;
+        const assetType: AssetRecord['type'] =
+          item.kind === 'audio'
+            ? 'audio'
+            : item.kind === 'video'
+              ? item.mimeType.startsWith('image/')
+                ? 'output'
+                : 'video'
+              : item.kind === 'text'
+                ? 'text'
+                : item.kind === 'image'
+                  ? 'output'
+                  : 'attachment';
+        if (assetType === 'output' && !firstAssetId) firstAssetId = assetId;
         await StorageService.saveAsset({
           id: assetId,
           name: item.filename,
-          type: 'output',
-          mimeType: item.mimeType || 'image/png',
+          type: assetType,
+          mimeType: item.mimeType || 'application/octet-stream',
           dataUrl: item.dataUrl,
           size: item.size,
           createdAt: Date.now()
@@ -143,8 +155,8 @@ export function useWorkflowAssetsAndTags({
         await StorageService.linkAssetToWorkflow({
           workflowId,
           assetId,
-          assetType: 'output',
-          caption: '本机 ComfyUI 试跑出图',
+          assetType,
+          caption: item.mode === 'sim' ? '模拟输出归档' : '本机 ComfyUI 真实输出',
           order: baseOrder + i + 1
         });
       }

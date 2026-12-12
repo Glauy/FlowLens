@@ -13,7 +13,7 @@ import { convertComfyWorkflowToApiPrompt } from '../../../lib/parser';
 import { buildComfySimulationPlan } from '../../../lib/comfyEngine/comfyGraphAnalyzer';
 import {
   createComfyClientId,
-  fetchLocalComfyUiOutputDataUrl,
+  fetchLocalComfyUiOutputArtifact,
   getLocalComfyUiPromptStatus,
   interruptLocalComfyUi,
   queuePromptToLocalComfyUi,
@@ -21,6 +21,7 @@ import {
   subscribeComfyUiExecutionEvents,
   uploadInputImageToLocalComfyUi,
   verifyWorkflowWithLocalComfyUi,
+  type ComfyArtifactKind,
   type ComfyExecutionMode,
   type ComfyExecutionSseEvent,
   type ComfyUiQueuedOutputDescriptor,
@@ -33,6 +34,10 @@ export interface CapturedComfyOutputAsset {
   mimeType: string;
   size: number;
   dataUrl: string;
+  /** Artifact category; images are only one kind. */
+  kind?: ComfyArtifactKind;
+  /** Inline text for text artifacts. */
+  text?: string;
   /** Output node that produced this asset, when known. */
   nodeId?: string;
   /** sim = deterministic placeholder, live = real ComfyUI output. */
@@ -77,7 +82,7 @@ export interface ComfyRunnerController {
 
 const POLL_INTERVAL_MS = 1800;
 const MAX_WAIT_MS = 180_000;
-const MAX_CAPTURED_IMAGES = 4;
+const MAX_CAPTURED_ARTIFACTS = 8;
 const LOAD_IMAGE_NODE_TYPES = new Set(['LoadImage', 'LoadImageMask']);
 const EXEC_MODE_STORAGE_KEY = 'flowlens_comfy_exec_mode';
 
@@ -262,7 +267,7 @@ export function useLocalComfyRunner({
     // Clear first so a rapid double-click cannot archive the same images twice.
     setCapturedOutputs([]);
     await onOutputsCaptured(toArchive);
-    setRunStatusText(`已将 ${toArchive.length} 张成果归档到「素材关联」`);
+    setRunStatusText(`已将 ${toArchive.length} 个输出归档到「素材关联」`);
   }, [capturedOutputs, onOutputsCaptured]);
 
   const handleQueueRun = useCallback(
@@ -404,7 +409,7 @@ export function useLocalComfyRunner({
             } else {
               currentPhase = 'capturing';
               setRunPhase('capturing');
-              setRunStatusText('推理执行完成，正在汇总输出图像...');
+              setRunStatusText('推理执行完成，正在汇总输出文件...');
               emitLiveState('执行完成', 'capturing');
               sseDone = true;
             }
@@ -584,8 +589,8 @@ export function useLocalComfyRunner({
           setRunProgressPct(100);
           setRunStatusText(
             targetMode === 'sim'
-              ? '模拟运行已完成（工作流无 SaveImage 输出节点）。'
-              : '运行已完成，但当前工作流未产出光栅图像输出。'
+              ? '模拟运行已完成（工作流无输出节点）。'
+              : '运行已完成，但当前工作流未产出可回流的输出文件。'
           );
           emitLiveState('运行完成', 'done');
           clearHighlightTimerRef.current = window.setTimeout(() => publishLiveState(null), 2400);
@@ -594,18 +599,20 @@ export function useLocalComfyRunner({
 
         setRunPhase('capturing');
         const uniqueMap = new Map<string, ComfyUiQueuedOutputDescriptor>();
-        for (const o of completedOutputs) uniqueMap.set(`${o.type}:${o.subfolder}:${o.filename}`, o);
+        for (const o of completedOutputs) {
+          uniqueMap.set(`${o.nodeId ?? ''}:${o.kind ?? ''}:${o.type}:${o.subfolder}:${o.filename}`, o);
+        }
         const deduped = Array.from(uniqueMap.values());
         const prioritized = [
           ...deduped.filter(o => o.type === 'output'),
           ...deduped.filter(o => o.type !== 'output')
-        ].slice(0, MAX_CAPTURED_IMAGES);
-        setRunStatusText(`正在回流 ${prioritized.length} 张运行输出预览...`);
+        ].slice(0, MAX_CAPTURED_ARTIFACTS);
+        setRunStatusText(`正在回流 ${prioritized.length} 个运行输出...`);
 
         const downloaded: CapturedComfyOutputAsset[] = [];
         for (const item of prioritized) {
           if (controller.signal.aborted) return;
-          const asset = await fetchLocalComfyUiOutputDataUrl(
+          const asset = await fetchLocalComfyUiOutputArtifact(
             item,
             comfyUiUrl,
             controller.signal,
@@ -624,10 +631,10 @@ export function useLocalComfyRunner({
         setRunProgressPct(100);
         setRunStatusText(
           targetMode === 'sim'
-            ? `后端模拟运行完成 · 已生成 ${downloaded.length} 张模拟占位预览`
+            ? `后端模拟运行完成 · 已生成 ${downloaded.length} 个模拟占位输出`
             : downloaded.length > 0
-            ? `已完成真实运行并自动归档 ${downloaded.length} 张出图到「素材关联」`
-            : '真实运行完成，但未获取到有效图像数据。'
+            ? `已完成真实运行并自动归档 ${downloaded.length} 个输出到「素材关联」`
+            : '真实运行完成，但未获取到有效输出数据。'
         );
         emitLiveState('运行完成', 'done');
 

@@ -5,6 +5,7 @@
 
 import type { ComfyWorkflowRaw } from '../../../src/types/workflow.ts';
 import type {
+  ComfyArtifactKind,
   ComfyExecutionSseEvent,
   ComfyInterruptResult,
   ComfyObjectInfoSummaryPayload,
@@ -20,9 +21,17 @@ export interface ComfyHttpActionResult<T> {
   payload: T;
 }
 
-export type ComfyOutputImageBinaryResult =
-  | { ok: true; mimeType: string; buffer: Buffer }
+export type ComfyOutputBinaryResult =
+  | {
+      ok: true;
+      mimeType: string;
+      kind: ComfyArtifactKind;
+      buffer: Buffer;
+    }
   | { ok: false; statusCode: number; error: string };
+
+/** @deprecated Use ComfyOutputBinaryResult. */
+export type ComfyOutputImageBinaryResult = ComfyOutputBinaryResult;
 
 export interface ComfyEventSubscriptionOptions {
   comfyUrl?: string;
@@ -90,15 +99,16 @@ export interface IComfyUiGateway {
     signal?: AbortSignal
   ): Promise<ComfyHttpActionResult<ComfyUiPromptStatusPayload>>;
 
-  fetchOutputImage(
+  fetchOutputArtifact(
     params: {
       filename?: unknown;
       subfolder?: unknown;
       type?: unknown;
+      kind?: unknown;
       comfyUrl?: string;
     },
     signal?: AbortSignal
-  ): Promise<ComfyOutputImageBinaryResult>;
+  ): Promise<ComfyOutputBinaryResult>;
 
   subscribeEvents(
     options: ComfyEventSubscriptionOptions

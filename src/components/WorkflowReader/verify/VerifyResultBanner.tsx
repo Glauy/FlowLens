@@ -4,7 +4,16 @@
  */
 
 import React from 'react';
-import { AlertCircle, Check, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  File,
+  FileText,
+  Image as ImageIcon,
+  RefreshCw,
+  Video,
+  Volume2
+} from 'lucide-react';
 import type { ComfyUiVerificationPayload } from '../../../lib/backend/comfyUiClient';
 import type { CapturedComfyOutputAsset, ComfyRunPhase } from './useLocalComfyRunner';
 
@@ -149,17 +158,60 @@ export const VerifyResultBanner: React.FC<VerifyResultBannerProps> = ({
 
           {capturedOutputs.length > 0 && (
             <div className="grid grid-cols-2 gap-1.5 pt-1">
-              {capturedOutputs.map(item => (
-                <div key={item.filename} className="rounded border border-border-subtle bg-surface-card overflow-hidden">
-                  <img src={item.dataUrl} alt={item.filename} className="w-full h-20 object-cover bg-surface-sunken" />
-                  <div className="px-1.5 py-1 flex items-center gap-1 text-[10px] font-mono text-text-muted truncate">
-                    <ImageIcon className="w-2.5 h-2.5 shrink-0" />
-                    <span className="truncate" title={item.filename}>
-                      {item.filename}
-                    </span>
+              {capturedOutputs.map(item => {
+                const kind =
+                  item.kind ??
+                  (item.mimeType.startsWith('image/')
+                    ? 'image'
+                    : item.mimeType.startsWith('video/')
+                      ? 'video'
+                      : item.mimeType.startsWith('audio/')
+                        ? 'audio'
+                        : 'file');
+                const isGif = item.mimeType === 'image/gif';
+                const Icon =
+                  kind === 'audio'
+                    ? Volume2
+                    : kind === 'text'
+                      ? FileText
+                      : kind === 'video'
+                        ? Video
+                        : kind === 'image'
+                          ? ImageIcon
+                          : File;
+                return (
+                  <div
+                    key={`${item.nodeId ?? 'node'}_${item.filename}`}
+                    className="rounded border border-border-subtle bg-surface-card overflow-hidden"
+                  >
+                    {kind === 'image' || isGif ? (
+                      <img
+                        src={item.dataUrl}
+                        alt={item.filename}
+                        className="w-full h-20 object-cover bg-surface-sunken"
+                      />
+                    ) : kind === 'video' ? (
+                      <video
+                        src={item.dataUrl}
+                        muted
+                        loop
+                        playsInline
+                        className="w-full h-20 object-cover bg-surface-sunken"
+                      />
+                    ) : (
+                      <div className="w-full h-20 flex items-center justify-center bg-surface-sunken">
+                        <Icon className="w-5 h-5 text-text-muted" />
+                      </div>
+                    )}
+                    <div className="px-1.5 py-1 flex items-center gap-1 text-[10px] font-mono text-text-muted truncate">
+                      <Icon className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate" title={item.filename}>
+                        {item.filename}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

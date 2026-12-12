@@ -5,6 +5,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  File,
+  FileText,
   Maximize2,
   Pause,
   Play,
@@ -94,6 +96,19 @@ interface NodeAssetPreviewProps {
   onPreviewAsset?: (asset: AssetRecord) => void;
 }
 
+function decodeTextDataUrl(dataUrl: string): string {
+  if (!dataUrl.startsWith('data:')) return '';
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return '';
+  const meta = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  try {
+    return meta.includes(';base64') ? atob(payload) : decodeURIComponent(payload);
+  } catch {
+    return '';
+  }
+}
+
 export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
   node,
   matchedAsset,
@@ -159,8 +174,8 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
             onPreviewAsset?.(matchedAsset);
           }}
           title={
-            runOutputLabel === '模拟占位'
-              ? '模拟模式不执行真实扩散，此图为确定性占位预览；真实出图请切换到「真实」'
+            runOutputLabel?.startsWith('模拟')
+              ? '模拟模式不执行真实推理，此图为确定性占位预览；真实结果请切换到「真实」'
               : '点击查看高精原图'
           }
         >
@@ -208,6 +223,45 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
         </div>
       )}
 
+      {(matchedAsset.type === 'text' || matchedAsset.mimeType.startsWith('text/')) && (
+        <div className="p-2.5 bg-surface-sunken rounded-md border border-border-base space-y-1">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold text-text-strong">
+            <FileText className="w-3 h-3 text-primary-text shrink-0" />
+            <span className="truncate">{matchedAsset.name}</span>
+            {runOutputLabel && (
+              <span className="ml-auto shrink-0 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-surface-popover text-text-strong border border-border-base">
+                {runOutputLabel}
+              </span>
+            )}
+          </div>
+          <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-words text-[10px] leading-relaxed text-text-muted font-mono">
+            {decodeTextDataUrl(matchedAsset.dataUrl) || '（空文本）'}
+          </pre>
+        </div>
+      )}
+
+      {matchedAsset.type !== 'text' &&
+        (matchedAsset.type === 'attachment' ||
+          matchedAsset.mimeType === 'application/octet-stream' ||
+          matchedAsset.mimeType === 'application/json') && (
+        <div className="p-2.5 bg-surface-sunken rounded-md border border-border-base flex items-center gap-2">
+          <File className="w-4 h-4 text-text-muted shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-semibold text-text-strong truncate">
+              {matchedAsset.name}
+            </div>
+            <div className="text-[9px] text-text-subtle font-mono truncate">
+              {matchedAsset.mimeType || 'application/octet-stream'}
+            </div>
+          </div>
+          {runOutputLabel && (
+            <span className="shrink-0 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-surface-popover text-text-strong border border-border-base">
+              {runOutputLabel}
+            </span>
+          )}
+        </div>
+      )}
+
       {(matchedAsset.type === 'audio' || matchedAsset.mimeType.startsWith('audio/')) && (
         <div
           className="p-2.5 bg-surface-sunken rounded-md border border-border-base flex items-center justify-between gap-2"
@@ -233,7 +287,14 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
               {isPlayingAudio ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
             </button>
             <div className="min-w-0">
-              <div className="text-[10px] font-semibold text-text-strong truncate">{matchedAsset.name}</div>
+              <div className="flex items-center gap-1.5">
+                <div className="text-[10px] font-semibold text-text-strong truncate">{matchedAsset.name}</div>
+                {runOutputLabel && (
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-surface-popover text-text-strong border border-border-base">
+                    {runOutputLabel}
+                  </span>
+                )}
+              </div>
               <div className="text-[9px] text-text-muted flex items-center gap-1">
                 <Volume2 className="w-2.5 h-2.5 text-primary-text" />
                 <span>{isPlayingAudio ? '播放中...' : '音频素材采样'}</span>
@@ -282,6 +343,11 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
             <VideoIcon className="w-2.5 h-2.5 text-text-on-media-muted" />
             <span>视频</span>
           </div>
+          {runOutputLabel && (
+            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-surface-popover/95 text-text-strong border border-border-base z-10 select-none">
+              {runOutputLabel}
+            </span>
+          )}
           <div className="absolute inset-0 bg-media-scrim opacity-0 group-hover/vid:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
             <span className="text-[10px] text-primary-text font-mono flex items-center gap-1 bg-surface-popover border border-border-strong px-2 py-1 rounded-md">
               <Maximize2 className="w-3 h-3" /> 全屏播放

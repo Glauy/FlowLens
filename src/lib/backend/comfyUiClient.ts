@@ -6,6 +6,7 @@
 import type { ComfyWorkflowRaw } from '../../types/workflow';
 import { apiFetch, getAccessToken } from '../accessToken';
 import type {
+  ComfyArtifactKind,
   ComfyExecutionMode,
   ComfyExecutionSseEvent,
   ComfyInterruptResult,
@@ -19,6 +20,7 @@ import type {
 } from './comfyProtocol';
 
 export type {
+  ComfyArtifactKind,
   ComfyExecutionMode,
   ComfyExecutionSseEvent,
   ComfyInterruptResult,
@@ -330,6 +332,81 @@ export async function resolveAssetInlineDataUrl(
   return blobToDataUrl(blob);
 }
 
+export interface FetchedComfyArtifact {
+  filename: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+  nodeId?: string;
+  kind: ComfyArtifactKind;
+  text?: string;
+}
+
+function inferKindFromMime(mimeType: string): ComfyArtifactKind {
+  if (mimeType.startsWith('image/gif')) return 'video';
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.startsWith('video/')) return 'video';
+  if (mimeType.startsWith('audio/')) return 'audio';
+  if (mimeType.startsWith('text/') || mimeType === 'application/json') return 'text';
+  return 'file';
+}
+
+export async function fetchLocalComfyUiOutputArtifact(
+  output: ComfyUiQueuedOutputDescriptor,
+  comfyUrl?: string,
+  signal?: AbortSignal,
+  mode: ComfyExecutionMode = 'live'
+): Promise<FetchedComfyArtifact> {
+  if (output.kind === 'text' && output.text !== undefined) {
+    const text = output.text;
+    return {
+      filename: output.filename,
+      mimeType: 'text/plain',
+      size: new TextEncoder().encode(text).length,
+      dataUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`,
+      nodeId: output.nodeId,
+      kind: 'text',
+      text
+    };
+  }
+
+  const res = await apiFetch(
+    withComfyMode('/output-artifact', mode, {
+      filename: output.filename,
+      subfolder: output.subfolder || '',
+      type: output.type || 'output',
+      kind: output.kind,
+      ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
+    }),
+    {
+      method: 'GET',
+      signal
+    }
+  );
+  if (!res.ok) {
+    let errMsg = `拉取输出文件失败 (HTTP ${res.status})`;
+    try {
+      const payload = (await res.json()) as { error?: string };
+      if (payload?.error) errMsg = payload.error;
+    } catch {
+      // Ignore parse error on non-JSON body
+    }
+    throw new Error(errMsg);
+  }
+  const blob = await res.blob();
+  const dataUrl = await blobToDataUrl(blob);
+  const mimeType = (blob.type || output.mimeType || 'application/octet-stream').split(';')[0];
+  return {
+    filename: output.filename,
+    mimeType,
+    size: blob.size,
+    dataUrl,
+    nodeId: output.nodeId,
+    kind: output.kind ?? inferKindFromMime(mimeType)
+  };
+}
+
+/** @deprecated Use fetchLocalComfyUiOutputArtifact. */
 export async function fetchLocalComfyUiOutputDataUrl(
   output: ComfyUiQueuedOutputDescriptor,
   comfyUrl?: string,
@@ -342,36 +419,13 @@ export async function fetchLocalComfyUiOutputDataUrl(
   dataUrl: string;
   nodeId?: string;
 }> {
-  const res = await apiFetch(
-    withComfyMode('/output-image', mode, {
-      filename: output.filename,
-      subfolder: output.subfolder || '',
-      type: output.type || 'output',
-      ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
-    }),
-    {
-      method: 'GET',
-      signal
-    }
-  );
-  if (!res.ok) {
-    let errMsg = `拉取出图失败 (HTTP ${res.status})`;
-    try {
-      const payload = (await res.json()) as { error?: string };
-      if (payload?.error) errMsg = payload.error;
-    } catch {
-      // Ignore parse error on non-JSON body
-    }
-    throw new Error(errMsg);
-  }
-  const blob = await res.blob();
-  const dataUrl = await blobToDataUrl(blob);
+  const artifact = await fetchLocalComfyUiOutputArtifact(output, comfyUrl, signal, mode);
   return {
-    filename: output.filename,
-    mimeType: blob.type || 'image/png',
-    size: blob.size,
-    dataUrl,
-    nodeId: output.nodeId
+    filename: artifact.filename,
+    mimeType: artifact.mimeType,
+    size: artifact.size,
+    dataUrl: artifact.dataUrl,
+    nodeId: artifact.nodeId
   };
 }
 

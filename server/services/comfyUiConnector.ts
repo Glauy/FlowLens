@@ -45,6 +45,7 @@ export type {
   ComfyEventSubscriptionOptions,
   IComfyUiGateway,
   ComfyHttpActionResult,
+  ComfyOutputBinaryResult,
   ComfyOutputImageBinaryResult
 } from './comfyUi/gatewayInterface.ts';
 export { HttpComfyUiGateway, defaultComfyUiGateway } from './comfyUi/httpComfyGateway.ts';
@@ -120,6 +121,20 @@ export function getComfyUiPromptStatus(
   return defaultComfyUiGateway.getPromptStatus(promptId, overrideUrl, signal);
 }
 
+export function fetchComfyUiOutputArtifact(
+  params: {
+    filename?: unknown;
+    subfolder?: unknown;
+    type?: unknown;
+    kind?: unknown;
+    comfyUrl?: string;
+  },
+  signal?: AbortSignal
+) {
+  return defaultComfyUiGateway.fetchOutputArtifact(params, signal);
+}
+
+/** @deprecated Use fetchComfyUiOutputArtifact. */
 export function fetchComfyUiOutputImage(
   params: {
     filename?: unknown;
@@ -129,5 +144,5 @@ export function fetchComfyUiOutputImage(
   },
   signal?: AbortSignal
 ) {
-  return defaultComfyUiGateway.fetchOutputImage(params, signal);
+  return defaultComfyUiGateway.fetchOutputArtifact({ ...params, kind: 'image' }, signal);
 }

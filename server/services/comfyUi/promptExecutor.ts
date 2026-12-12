@@ -20,9 +20,9 @@ import {
 import {
   SAFE_CLIENT_ID_RE,
   SAFE_PROMPT_ID_RE,
-  sanitizeComfyOutputParams,
   validateComfyUiBaseUrl
 } from './urlValidation.ts';
+import { normalizeComfyOutputNodeArtifacts } from './outputArtifactNormalizer.ts';
 
 export async function queueComfyPrompt(
   prompt: unknown,
@@ -304,28 +304,10 @@ export async function fetchComfyPromptStatus(
       }
 
       const outputs: ComfyUiQueuedOutputDescriptor[] = [];
-      const seenKeys = new Set<string>();
       const rawOutputs = isPlainObject(entry.outputs) ? entry.outputs : {};
       for (const [nodeId, nodeOut] of Object.entries(rawOutputs)) {
-        if (!isPlainObject(nodeOut) || !Array.isArray(nodeOut.images)) continue;
-        for (const img of nodeOut.images) {
-          if (!isPlainObject(img)) continue;
-          const sanitized = sanitizeComfyOutputParams({
-            filename: img.filename,
-            subfolder: img.subfolder,
-            type: img.type
-          });
-          if (!sanitized.ok) continue;
-          const key = `${sanitized.type}:${sanitized.subfolder}:${sanitized.filename}`;
-          if (seenKeys.has(key)) continue;
-          seenKeys.add(key);
-          outputs.push({
-            filename: sanitized.filename,
-            subfolder: sanitized.subfolder,
-            type: sanitized.type,
-            nodeId
-          });
-        }
+        if (!isPlainObject(nodeOut)) continue;
+        outputs.push(...normalizeComfyOutputNodeArtifacts(nodeId, nodeOut));
       }
 
       return {
