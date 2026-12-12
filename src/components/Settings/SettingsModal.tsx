@@ -117,6 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [comfyProbeLoading, setComfyProbeLoading] = useState(false);
   const [comfyProbeResult, setComfyProbeResult] = useState<ComfyUiStatusPayload | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const knowledgeTriggerRef = useRef<HTMLButtonElement>(null);
 
   const handleTestComfyUi = async () => {
     const trimmed = comfyUrlDraft.trim();
@@ -396,6 +397,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onSelectModel={handleSelectModel}
                 onOpenRegistry={() => setIsRegistryOpen(true)}
                 onOpenKnowledge={() => setIsKnowledgeOpen(true)}
+                knowledgeTriggerRef={knowledgeTriggerRef}
                 comfyUrlDraft={comfyUrlDraft}
                 onChangeComfyUrlDraft={setComfyUrlDraft}
                 comfyProbeLoading={comfyProbeLoading}
@@ -433,6 +435,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <LazyComfyKnowledgeModal
             isOpen={isKnowledgeOpen}
             onClose={() => setIsKnowledgeOpen(false)}
+            returnFocusRef={knowledgeTriggerRef}
           />
         </React.Suspense>
       )}

@@ -331,6 +331,38 @@ test('HTTP API: enforces FLOWLENS_ACCESS_TOKEN, serves lightweight summaries, an
     const registryNoAuth = await fetch(`${apiBase}/api/v1/assistant/registry`);
     assert.equal(registryNoAuth.status, 401);
 
+    const knowledgeNoAuth = await fetch(`${apiBase}/api/v1/assistant/knowledge`);
+    assert.equal(knowledgeNoAuth.status, 401);
+
+    const knowledgeRes = await fetch(`${apiBase}/api/v1/assistant/knowledge`, {
+      headers: authHeaders
+    });
+    assert.equal(knowledgeRes.status, 200);
+    const knowledgePayload = (await knowledgeRes.json()) as {
+      schemaVersion: number;
+      knowledgeVersion: string;
+      tasks: Array<Record<string, unknown>>;
+      models: Array<{ id: string; unsupportedAliases?: string[] }>;
+      recipes: Array<{ id: string }>;
+    };
+    assert.equal(knowledgePayload.schemaVersion, 2);
+    assert.equal(knowledgePayload.knowledgeVersion, '2026.12.12.4');
+    assert.equal(knowledgePayload.tasks.length, 5);
+    assert.equal(knowledgePayload.models.length, 6);
+    assert.equal(knowledgePayload.recipes.length, 10);
+    assert.equal('defaultPositivePrompt' in knowledgePayload.tasks[0], false);
+    assert.ok(
+      knowledgePayload.models
+        .find(model => model.id === 'sdxl')
+        ?.unsupportedAliases?.includes('SDXL Turbo')
+    );
+
+    const knowledgeRefresh = await fetch(
+      `${apiBase}/api/v1/assistant/knowledge?refresh=1`,
+      { headers: authHeaders }
+    );
+    assert.equal(knowledgeRefresh.status, 200);
+
     // Public read summary route remains accessible while protected
     const publicCatsRes = await fetch(`${apiBase}/api/v1/storage/categories`);
     assert.equal(publicCatsRes.status, 200);

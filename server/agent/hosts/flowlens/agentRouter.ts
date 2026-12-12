@@ -31,7 +31,7 @@ import {
   getRegistryOverrideStoreLabel
 } from '../../packs/flowlens/registry/overrideStore.ts';
 import { createFlowLensRegistryOverrideFileStore } from './registryOverrideFileStore.ts';
-import { getDefaultComfyKnowledge } from './knowledgeLoader.ts';
+import { getDefaultComfyKnowledge, reloadDefaultComfyKnowledge } from './knowledgeLoader.ts';
 import { listSkills, resetSkill, updateSkill } from '../../packs/flowlens/registry/skillRegistry.ts';
 import { resolveAgentRuntime } from './runtimeRegistry.ts';
 import { listRegisteredToolsPublicMeta } from '../../packs/flowlens/tools/domainTools.ts';
@@ -44,18 +44,28 @@ export function createAgentRouter(): express.Router {
 
   // Host-owned read-only catalog. Register before the Python proxy so the
   // catalog stays available regardless of the active agent runtime.
-  router.get('/knowledge', (_req, res) => {
+  router.get('/knowledge', (req, res) => {
     try {
-      const catalog = getDefaultComfyKnowledge();
+      const catalog =
+        req.query.refresh === '1'
+          ? reloadDefaultComfyKnowledge()
+          : getDefaultComfyKnowledge();
+      res.setHeader('Cache-Control', 'no-store');
       res.json({
         schemaVersion: catalog.schemaVersion,
         knowledgeVersion: catalog.knowledgeVersion,
-        tasks: catalog.tasks,
+        tasks: catalog.tasks.map(task => ({
+          id: task.id,
+          label: task.label,
+          aliases: task.aliases,
+          description: task.description
+        })),
         models: catalog.models.map(model => ({
           id: model.id,
           family: model.family,
           displayName: model.displayName,
           aliases: model.aliases,
+          unsupportedAliases: model.unsupportedAliases,
           tasks: model.tasks,
           requirements: model.requirements,
           provenance: model.provenance

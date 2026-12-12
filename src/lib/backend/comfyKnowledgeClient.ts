@@ -18,8 +18,11 @@ function sanitizeApiBase(raw?: string): string {
 
 const API_BASE = sanitizeApiBase(ENV.VITE_PYTHON_API_BASE);
 
-export async function fetchComfyKnowledgeCatalog(): Promise<ComfyKnowledgeCatalogResponse> {
-  const res = await apiFetch(`${API_BASE}/assistant/knowledge`, {
+export async function fetchComfyKnowledgeCatalog(options?: {
+  refresh?: boolean;
+}): Promise<ComfyKnowledgeCatalogResponse> {
+  const query = options?.refresh ? '?refresh=1' : '';
+  const res = await apiFetch(`${API_BASE}/assistant/knowledge${query}`, {
     headers: { Accept: 'application/json' }
   });
   if (!res.ok) {

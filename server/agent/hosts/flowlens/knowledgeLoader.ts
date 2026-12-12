@@ -88,3 +88,12 @@ export function getDefaultComfyKnowledge(): ComfyKnowledgeCatalog {
   }
   return defaultCatalog;
 }
+
+/**
+ * Re-read and re-validate the builtin catalog. Used by the read-only catalog
+ * refresh action so editing JSON does not require restarting the host.
+ */
+export function reloadDefaultComfyKnowledge(): ComfyKnowledgeCatalog {
+  defaultCatalog = loadComfyKnowledge();
+  return defaultCatalog;
+}

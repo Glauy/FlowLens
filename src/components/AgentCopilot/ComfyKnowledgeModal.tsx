@@ -8,7 +8,7 @@
  * validated/versioned before they can be changed.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -36,26 +36,37 @@ const SOURCE_LABELS: Record<ComfyKnowledgeModel['provenance']['source'], string>
   user: '自定义'
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 interface ComfyKnowledgeModalProps {
   isOpen: boolean;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
   isOpen,
-  onClose
+  onClose,
+  returnFocusRef
 }) => {
   const [catalog, setCatalog] = useState<ComfyKnowledgeCatalogResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<CatalogTab>('models');
   const [query, setQuery] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
 
-  const load = async () => {
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  const load = async (refresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      setCatalog(await fetchComfyKnowledgeCatalog());
+      setCatalog(await fetchComfyKnowledgeCatalog({ refresh }));
     } catch (err) {
       setError(err instanceof Error ? err.message : '读取 ComfyUI 能力目录失败');
     } finally {
@@ -67,17 +78,51 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
     if (!isOpen) return;
     setActiveTab('models');
     setQuery('');
-    void load();
+    void load(false);
   }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const returnTarget = returnFocusRef?.current ?? previouslyFocused;
+    const initial =
+      dialogRef.current?.querySelector<HTMLElement>('[data-knowledge-initial-focus]') ??
+      dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    initial?.focus();
+    return () => {
+      returnTarget?.focus?.();
+    };
+  }, [isOpen, returnFocusRef]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (!focusable || focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [isOpen]);
 
   const taskLabel = (taskId: string): string =>
     catalog?.tasks.find(task => task.id === taskId)?.label || taskId;
@@ -130,13 +175,14 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="ComfyUI 能力目录"
+      aria-labelledby="comfy-knowledge-title"
       onWheel={e => e.stopPropagation()}
       onMouseDown={e => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-2 sm:p-4 select-text"
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         onClick={e => e.stopPropagation()}
         className="w-[min(94vw,1080px)] h-[min(88vh,760px)] bg-surface-dialog border border-border-strong rounded-xl shadow-dialog flex flex-col overflow-hidden"
       >
@@ -144,7 +190,10 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <Database className="w-4 h-4 text-primary-text shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-text-strong">
+              <h2
+                id="comfy-knowledge-title"
+                className="text-sm font-semibold text-text-strong"
+              >
                 ComfyUI 能力目录
               </h2>
               <p className="text-[11px] text-text-muted truncate">
@@ -161,7 +210,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void load(true)}
               disabled={loading}
               aria-label="刷新能力目录"
               className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-border-strong text-text-muted hover:text-text-strong transition-colors cursor-pointer disabled:opacity-50"
@@ -170,6 +219,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
             </button>
             <button
               type="button"
+              data-knowledge-initial-focus
               onClick={onClose}
               aria-label="关闭能力目录"
               className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-border-strong text-text-muted hover:text-text-strong transition-colors cursor-pointer"
@@ -258,7 +308,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => void load()}
+                    onClick={() => void load(true)}
                     className="mt-2 text-[11px] underline underline-offset-2 cursor-pointer"
                   >
                     重新读取
@@ -281,26 +331,28 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
             )}
 
             {catalog && activeTab === 'recipes' && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-[1fr_160px_110px_90px] gap-3 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wide text-text-subtle">
-                  <span>配方</span>
-                  <span>模型</span>
-                  <span>任务</span>
-                  <span className="text-right">节点 / 连线</span>
-                </div>
-                {filteredRecipes.map(recipe => (
-                  <RecipeRow
-                    key={recipe.id}
-                    recipe={recipe}
-                    modelName={modelName}
-                    taskLabel={taskLabel}
-                  />
-                ))}
-                {filteredRecipes.length === 0 && (
-                  <div className="py-12 text-center text-xs text-text-muted">
-                    没有匹配的配方。
+              <div className="overflow-x-auto">
+                <div className="min-w-[620px] space-y-2">
+                  <div className="grid grid-cols-[1fr_160px_110px_90px] gap-3 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wide text-text-subtle">
+                    <span>配方</span>
+                    <span>模型</span>
+                    <span>任务</span>
+                    <span className="text-right">节点 / 连线</span>
                   </div>
-                )}
+                  {filteredRecipes.map(recipe => (
+                    <RecipeRow
+                      key={recipe.id}
+                      recipe={recipe}
+                      modelName={modelName}
+                      taskLabel={taskLabel}
+                    />
+                  ))}
+                  {filteredRecipes.length === 0 && (
+                    <div className="py-12 text-center text-xs text-text-muted">
+                      没有匹配的配方。
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -308,7 +360,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
 
         <footer className="px-4 py-2.5 border-t border-border-subtle bg-surface-sidebar text-[10px] text-text-subtle flex items-center justify-between gap-3 shrink-0">
           <span>只读目录：修改模型或配方需要更新知识库数据并通过校验。</span>
-          <span className="font-mono">schema v{catalog?.schemaVersion ?? 1}</span>
+          <span className="font-mono">schema v{catalog?.schemaVersion ?? 2}</span>
         </footer>
       </div>
     </div>,
@@ -351,6 +403,13 @@ const ModelCard: React.FC<{
         <p className="text-[10px] text-text-muted leading-relaxed">
           <span className="text-text-subtle">别名：</span>
           {model.aliases.join(' / ')}
+        </p>
+      )}
+
+      {model.unsupportedAliases && model.unsupportedAliases.length > 0 && (
+        <p className="text-[10px] text-status-warning-text leading-relaxed">
+          <span className="text-text-subtle">未支持变体：</span>
+          {model.unsupportedAliases.join(' / ')}
         </p>
       )}
 

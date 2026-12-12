@@ -15,6 +15,7 @@ export interface ComfyKnowledgeModel {
   family: string;
   displayName: string;
   aliases: string[];
+  unsupportedAliases?: string[];
   tasks: string[];
   requirements: {
     modelFiles?: string[];

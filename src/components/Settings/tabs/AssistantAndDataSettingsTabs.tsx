@@ -41,6 +41,7 @@ interface AssistantSettingsTabProps {
   onSelectModel: (modelId: string) => void;
   onOpenRegistry: () => void;
   onOpenKnowledge: () => void;
+  knowledgeTriggerRef?: React.RefObject<HTMLButtonElement | null>;
   comfyUrlDraft: string;
   onChangeComfyUrlDraft: (val: string) => void;
   comfyProbeLoading: boolean;
@@ -63,6 +64,7 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
   onSelectModel,
   onOpenRegistry,
   onOpenKnowledge,
+  knowledgeTriggerRef,
   comfyUrlDraft,
   onChangeComfyUrlDraft,
   comfyProbeLoading,
@@ -224,6 +226,7 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
           </div>
           <button
             type="button"
+            ref={knowledgeTriggerRef}
             onClick={onOpenKnowledge}
             className="h-8 px-3 rounded-md border border-border-base bg-surface-canvas hover:bg-state-hover hover:border-border-strong text-xs font-medium text-text-strong transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
