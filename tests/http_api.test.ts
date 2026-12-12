@@ -466,9 +466,14 @@ test('HTTP API: enforces FLOWLENS_ACCESS_TOKEN, serves lightweight summaries, an
     });
     assert.equal(regOkRes.status, 200);
     const regPayload = (await regOkRes.json()) as {
+      product: { id: string };
+      workflows: Array<{ id: string; skills: string[]; prompts: string[] }>;
       prompts: unknown[];
       tools: unknown[];
     };
+    assert.equal(regPayload.product.id, 'flowlens');
+    assert.ok(regPayload.workflows.length >= 10);
+    assert.ok(regPayload.workflows.some(workflow => workflow.id === 'preflight_audit'));
     assert.ok(regPayload.prompts.length >= 1);
     assert.ok(regPayload.tools.length >= 6);
 

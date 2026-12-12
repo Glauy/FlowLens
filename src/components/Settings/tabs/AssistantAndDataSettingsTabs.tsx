@@ -199,7 +199,7 @@ export const AssistantSettingsTab: React.FC<AssistantSettingsTabProps> = ({
           <div className="min-w-0">
             <div className="text-xs font-medium text-text-strong flex items-center gap-1.5">
               <FileCode2 className="w-3.5 h-3.5 text-primary-text shrink-0" />
-              <span>系统提示词模板、领域 Skill 与原子工具</span>
+              <span>Agent 工作流、系统提示词、领域 Skill 与原子工具</span>
             </div>
             <div className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
               查看底层只读协议契约，在线编辑业务提示词策略与 ComfyUI 领域 Skill（含触发词与 SOP），支持热生效与一键恢复默认。

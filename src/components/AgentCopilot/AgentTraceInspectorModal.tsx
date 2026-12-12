@@ -286,10 +286,10 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
                 type="button"
                 onClick={onOpenRegistry}
                 className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-border-strong text-[11px] font-medium text-text-base hover:text-text-strong transition-colors cursor-pointer whitespace-nowrap"
-                title="查看或编辑系统提示词模板、领域 Skill 与原子工具"
+                title="查看 Agent 工作流、系统提示词、领域 Skill 与原子工具"
               >
                 <FileCode2 className="w-3.5 h-3.5 text-primary-text" />
-                <span>提示词与 Skill</span>
+                <span>Agent 治理</span>
               </button>
             )}
             <button

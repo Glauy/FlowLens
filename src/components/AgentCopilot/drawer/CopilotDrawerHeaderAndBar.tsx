@@ -322,9 +322,9 @@ export const CopilotDrawerHeaderAndBar: React.FC<CopilotDrawerHeaderAndBarProps>
             type="button"
             onClick={onOpenRegistry}
             className="text-text-muted hover:text-text-strong hover:underline cursor-pointer font-medium whitespace-nowrap"
-            title="查看与编辑系统提示词模板、领域 Skill 与原子工具"
+            title="查看 Agent 工作流、系统提示词、领域 Skill 与原子工具"
           >
-            提示词与Skill
+            Agent 治理
           </button>
           {onOpenSettings && (
             <>

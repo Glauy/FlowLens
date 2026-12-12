@@ -219,6 +219,11 @@ export class AgentTraceRecorder {
     taskType: string;
     workflowId?: string;
     workflowName?: string;
+    agentWorkflowId?: string;
+    agentWorkflowName?: string;
+    agentWorkflowVersion?: string;
+    skillIds?: string[];
+    promptIds?: string[];
     userIntent: string;
     providerId?: string;
     model?: string;
@@ -247,6 +252,11 @@ export class AgentTraceRecorder {
         profileId: params.profileId,
         taskType: params.taskType,
         workflowScope: params.workflowName || '全局工作流资产库',
+        agentWorkflowId: params.agentWorkflowId ?? '',
+        agentWorkflowName: params.agentWorkflowName ?? '',
+        agentWorkflowVersion: params.agentWorkflowVersion ?? '',
+        skillIds: (params.skillIds ?? []).join(','),
+        promptIds: (params.promptIds ?? []).join(','),
         catalogWorkflows: params.catalogWorkflows ?? 0,
         catalogAssets: params.catalogAssets ?? 0,
         ...(params.replayedFromTraceId ? { replayedFromTraceId: params.replayedFromTraceId } : {})
@@ -265,6 +275,11 @@ export class AgentTraceRecorder {
       taskType: params.taskType,
       workflowId: params.workflowId,
       workflowName: params.workflowName,
+      agentWorkflowId: params.agentWorkflowId,
+      agentWorkflowName: params.agentWorkflowName,
+      agentWorkflowVersion: params.agentWorkflowVersion,
+      skillIds: params.skillIds,
+      promptIds: params.promptIds,
       userIntent: params.userIntent,
       providerId: params.providerId,
       model: params.model,

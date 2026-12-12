@@ -56,6 +56,12 @@ export interface AgentTraceRecord {
   taskType: string;
   workflowId?: string;
   workflowName?: string;
+  /** Agent product workflow catalog identity (not the ComfyUI workflow). */
+  agentWorkflowId?: string;
+  agentWorkflowName?: string;
+  agentWorkflowVersion?: string;
+  skillIds?: string[];
+  promptIds?: string[];
   userIntent: string;
   providerId?: string;
   model?: string;

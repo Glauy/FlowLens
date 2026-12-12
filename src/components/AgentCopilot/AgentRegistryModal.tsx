@@ -9,6 +9,7 @@ import {
   X,
   RefreshCw,
   FileCode2,
+  GitBranch,
   Sparkles,
   Wrench,
   AlertCircle,
@@ -32,8 +33,9 @@ import {
   RegistrySkillsTab,
   RegistryToolsTab
 } from './registry/RegistrySkillsAndToolsTabs';
+import { RegistryWorkflowsTab } from './registry/RegistryWorkflowsTab';
 
-export type RegistryTabId = 'prompts' | 'skills' | 'tools';
+export type RegistryTabId = 'workflows' | 'prompts' | 'skills' | 'tools';
 
 interface AgentRegistryModalProps {
   isOpen: boolean;
@@ -77,7 +79,7 @@ function formatUpdatedTime(ts?: number): string {
 export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
   isOpen,
   onClose,
-  initialTab = 'prompts'
+  initialTab = 'workflows'
 }) => {
   const [activeTab, setActiveTab] = useState<RegistryTabId>(initialTab);
   const [snapshot, setSnapshot] = useState<AgentRegistrySnapshot | null>(null);
@@ -89,6 +91,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
     text: string;
   } | null>(null);
 
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('preflight_audit');
   const [selectedPromptId, setSelectedPromptId] = useState<PromptTemplateId>('pi_copilot_core');
   const [promptDraft, setPromptDraft] = useState('');
   const [copiedContract, setCopiedContract] = useState(false);
@@ -135,6 +138,12 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, onClose]);
 
+  const activeWorkflow = useMemo(() => {
+    const workflows = snapshot?.workflows ?? [];
+    if (workflows.length === 0) return null;
+    return workflows.find(workflow => workflow.id === selectedWorkflowId) || workflows[0];
+  }, [snapshot, selectedWorkflowId]);
+
   const activePrompt: PromptTemplateRecord | null = useMemo(() => {
     if (!snapshot || snapshot.prompts.length === 0) return null;
     return snapshot.prompts.find(p => p.id === selectedPromptId) || snapshot.prompts[0];
@@ -144,6 +153,12 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
     if (!snapshot || snapshot.skills.length === 0) return null;
     return snapshot.skills.find(s => s.id === selectedSkillId) || snapshot.skills[0];
   }, [snapshot, selectedSkillId]);
+
+  useEffect(() => {
+    if (activeWorkflow) {
+      setSelectedWorkflowId(activeWorkflow.id);
+    }
+  }, [activeWorkflow?.id]);
 
   useEffect(() => {
     if (activePrompt) {
@@ -295,7 +310,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="提示词、Skill 与工具治理中心"
+      aria-label="Agent 产品、工作流、提示词与 Skill 治理中心"
       onWheel={e => e.stopPropagation()}
       onMouseDown={e => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-scrim flex items-center justify-center p-2 sm:p-4 select-text"
@@ -309,7 +324,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <FileCode2 className="w-4 h-4 text-primary-text shrink-0" />
             <h2 className="text-sm font-semibold text-text-strong whitespace-nowrap shrink-0">
-              提示词与 Skill 治理中心
+              Agent 产品与工作流治理中心
             </h2>
             {snapshot && (
               <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-text-muted truncate">
@@ -331,6 +346,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
             >
               {(
                 [
+                  { id: 'workflows' as const, label: 'Agent 工作流', count: snapshot?.workflows?.length, icon: GitBranch },
                   { id: 'prompts' as const, label: '系统提示词', count: snapshot?.prompts.length, icon: FileCode2 },
                   { id: 'skills' as const, label: '领域 Skill', count: snapshot?.skills.length, icon: Sparkles },
                   { id: 'tools' as const, label: '原子工具', count: snapshot?.tools.length, icon: Wrench }
@@ -416,7 +432,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
 
         {loading && !snapshot ? (
           <div className="flex-1 flex items-center justify-center text-xs text-text-muted bg-surface-canvas">
-            正在从服务端加载提示词模板、领域 Skill 与原子工具注册中心...
+            正在从服务端加载 Agent 工作流、提示词模板、领域 Skill 与原子工具注册中心...
           </div>
         ) : !snapshot ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 text-xs text-text-muted bg-surface-canvas p-6">
@@ -429,6 +445,23 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
               重试加载
             </button>
           </div>
+        ) : activeTab === 'workflows' ? (
+          <RegistryWorkflowsTab
+            workflows={snapshot.workflows ?? []}
+            activeWorkflow={activeWorkflow}
+            onSelectWorkflow={id => {
+              setSelectedWorkflowId(id);
+              setStatusNotice(null);
+            }}
+            onJumpToSkill={skillId => {
+              setSelectedSkillId(skillId);
+              setActiveTab('skills');
+            }}
+            onJumpToPrompt={promptId => {
+              setSelectedPromptId(promptId);
+              setActiveTab('prompts');
+            }}
+          />
         ) : activeTab === 'prompts' ? (
           <RegistryPromptsTab
             prompts={snapshot.prompts}

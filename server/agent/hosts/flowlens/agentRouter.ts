@@ -33,6 +33,11 @@ import {
 import { createFlowLensRegistryOverrideFileStore } from './registryOverrideFileStore.ts';
 import { getDefaultComfyKnowledge, reloadDefaultComfyKnowledge } from './knowledgeLoader.ts';
 import { listSkills, resetSkill, updateSkill } from '../../packs/flowlens/registry/skillRegistry.ts';
+import {
+  FLOWLENS_AGENT_PRODUCT,
+  listWorkflowCatalog,
+  resolveWorkflowCatalogEntry
+} from '../../packs/flowlens/registry/workflowRegistry.ts';
 import { resolveAgentRuntime } from './runtimeRegistry.ts';
 import { listRegisteredToolsPublicMeta } from '../../packs/flowlens/tools/domainTools.ts';
 import type { ExtendedWorkflowAssistRequest } from './types.ts';
@@ -106,6 +111,8 @@ export function createAgentRouter(): express.Router {
     res.json({
       runtimeEnv: getRuntimeMode(),
       overrideStoreLabel: getRegistryOverrideStoreLabel(),
+      product: FLOWLENS_AGENT_PRODUCT,
+      workflows: listWorkflowCatalog(),
       prompts: listPromptTemplates(),
       skills: listSkills(),
       tools: listRegisteredToolsPublicMeta()
@@ -281,6 +288,7 @@ export function createAgentRouter(): express.Router {
     };
 
     agentTraceStore.registerReplayPayload(replayedTraceId, replayRequest);
+    const replayWorkflow = resolveWorkflowCatalogEntry(replayRequest);
     const trace = new AgentTraceRecorder({
       traceId: replayedTraceId,
       runtimeId: runtime.runtimeId,
@@ -288,6 +296,11 @@ export function createAgentRouter(): express.Router {
       taskType: replayRequest.taskType,
       workflowId: replayRequest.workflowId,
       workflowName: replayRequest.snapshot?.workflowName,
+      agentWorkflowId: replayWorkflow?.id,
+      agentWorkflowName: replayWorkflow?.title,
+      agentWorkflowVersion: replayWorkflow?.version,
+      skillIds: replayWorkflow?.skills,
+      promptIds: replayWorkflow?.prompts,
       userIntent: replayRequest.userIntent || '',
       providerId: replayRequest.llmPreference?.providerId,
       model: replayRequest.llmPreference?.model,
@@ -460,6 +473,7 @@ export function createAgentRouter(): express.Router {
     const runtime = resolveAgentRuntime();
     const traceId = body.requestId || `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     agentTraceStore.registerReplayPayload(traceId, body);
+    const agentWorkflow = resolveWorkflowCatalogEntry(body);
     const trace = new AgentTraceRecorder({
       traceId,
       runtimeId: runtime.runtimeId,
@@ -467,6 +481,11 @@ export function createAgentRouter(): express.Router {
       taskType: body.taskType,
       workflowId: body.workflowId,
       workflowName: body.snapshot?.workflowName,
+      agentWorkflowId: agentWorkflow?.id,
+      agentWorkflowName: agentWorkflow?.title,
+      agentWorkflowVersion: agentWorkflow?.version,
+      skillIds: agentWorkflow?.skills,
+      promptIds: agentWorkflow?.prompts,
       userIntent: body.userIntent || '',
       providerId: body.llmPreference?.providerId,
       model: body.llmPreference?.model,

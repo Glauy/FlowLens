@@ -118,6 +118,10 @@ export const TraceRunsSidebar: React.FC<TraceRunsSidebarProps> = ({
                   )}
                   <span className="text-text-muted">{trace.runtimeId}</span>
                   <span aria-hidden="true">·</span>
+                  <span className="truncate text-primary-text">
+                    {trace.agentWorkflowName || trace.taskType}
+                  </span>
+                  <span aria-hidden="true">·</span>
                   <span className="truncate">{trace.model || trace.providerId || trace.taskType}</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums shrink-0">{formatClockTime(trace.startedAt)}</span>

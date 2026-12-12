@@ -168,18 +168,22 @@
 
 ### Task 4.0 Agent Product Registry
 
-- 产品 ID / 版本 / 状态；
-- Workflow / Skill / Prompt / Policy 清单；
-- 当前发布版本与回滚版本；
-- 观测配置：采样、脱敏、保留、告警；
-- Eval 套件与最近结果；
-- 运行时能力矩阵。
+- [x] 产品 ID / 版本 / 状态（FlowLens MVP）；
+- [x] Workflow / Skill / Prompt / Tool 清单；
+- [x] `/assistant/registry` 返回 workflows + product；
+- [x] 治理中心新增「Agent 工作流」查看页；
+- [x] Trace 记录并展示 agentWorkflowId / Name / Version / skillIds / promptIds；
+- [ ] 当前发布版本与回滚版本；
+- [ ] 观测配置：采样、脱敏、保留、告警；
+- [ ] Eval 套件与最近结果；
+- [ ] 运行时能力矩阵详情。
 
 验收：
 
-- 能回答“这个 Agent 产品当前有哪些能力、版本、Workflow、Skill、Prompt、观测配置”；
-- 能按产品/版本查询 Trace、Audit、Eval；
-- 不包含工具实现。
+- [x] 能查看当前产品的 Workflow、Skill、Prompt 清单与详情；
+- [x] 能从 Trace 看出使用了哪个 Agent Workflow 与 Skill；
+- [ ] 能按产品/版本查询 Trace、Audit、Eval；
+- [x] 不包含工具实现。
 
 ### Task 4.1 `preflight_audit`
 
@@ -325,8 +329,10 @@
 
 ### Checkpoint C：Phase 4 完成
 
-- [ ] Agent Product Registry
-- [ ] 三个试点 Workflow 行为不变
+- [x] Agent Product Registry MVP（workflow / skill / prompt 可查看）
+- [x] 治理中心「Agent 工作流」页
+- [x] Trace 展示 Agent Workflow 与 Skill
+- [ ] 三个试点 Workflow 迁移到引擎后行为不变
 - [ ] 失败路径显式
 - [ ] Eval 覆盖关键路径
 
@@ -364,10 +370,14 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 
 下一步：
 
+Agent Product Registry MVP 已完成：产品 / Workflow / Skill / Prompt 可查看，Trace 已展示 Agent Workflow 与 Skill。
+
+下一步：
+
 1. Trace / Audit 存储接口与 InMemory 实现；
 2. 脱敏、截断、采样、保留策略；
 3. Eval harness 与基线对比；
-4. Agent Product Registry；
+4. Product Registry 的发布版本 / 回滚 / 观测配置；
 5. 再用 `preflight_audit` 接入真实 FlowLens handler；
 6. 条件分支、`before_stage` gate、fallback、Host Task Store 作为后续增量；
 7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

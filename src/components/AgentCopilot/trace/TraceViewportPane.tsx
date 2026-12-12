@@ -46,7 +46,20 @@ export const TraceViewportPane: React.FC<TraceViewportPaneProps> = ({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-subtle font-mono">
               <span>{activeTrace.runtimeId}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeTrace.workflowName || '全局资产库'}</span>
+              <span className="text-primary-text" title="Agent 工作流">
+                {activeTrace.agentWorkflowName || activeTrace.taskType}
+                {activeTrace.agentWorkflowVersion ? ` v${activeTrace.agentWorkflowVersion}` : ''}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span title="ComfyUI 工作流">{activeTrace.workflowName || '全局资产库'}</span>
+              {activeTrace.skillIds && activeTrace.skillIds.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span title={`Skills: ${activeTrace.skillIds.join(', ')}`}>
+                    Skills: {activeTrace.skillIds.join(', ')}
+                  </span>
+                </>
+              )}
               {activeTrace.providerId && (
                 <>
                   <span aria-hidden="true">·</span>

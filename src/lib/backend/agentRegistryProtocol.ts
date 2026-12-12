@@ -57,9 +57,48 @@ export interface AgentToolPublicMeta {
   readonly: boolean;
 }
 
+export type AgentWorkflowStatus = 'active' | 'prototype' | 'alias' | 'entry';
+export type AgentWorkflowExecution = 'deterministic' | 'hybrid' | 'agent';
+
+export interface AgentWorkflowStageSummary {
+  id: string;
+  title: string;
+}
+
+export interface AgentWorkflowCatalogRecord {
+  id: string;
+  version: string;
+  title: string;
+  description: string;
+  category: string;
+  status: AgentWorkflowStatus;
+  execution: AgentWorkflowExecution;
+  /** Request task types / intents routed to this workflow. */
+  routing: string[];
+  requiresContext: string[];
+  stages: AgentWorkflowStageSummary[];
+  skills: string[];
+  prompts: string[];
+  outputs: {
+    artifacts: string[];
+    proposals: string[];
+    text?: boolean;
+  };
+  source: string;
+  aliasOf?: string;
+}
+
+export interface AgentProductInfo {
+  id: string;
+  name: string;
+  version: string;
+}
+
 export interface AgentRegistrySnapshot {
   runtimeEnv: 'development' | 'production';
   overrideStoreLabel: string;
+  product: AgentProductInfo;
+  workflows: AgentWorkflowCatalogRecord[];
   prompts: PromptTemplateRecord[];
   skills: AgentSkillRecord[];
   tools: AgentToolPublicMeta[];
