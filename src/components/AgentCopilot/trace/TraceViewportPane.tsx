@@ -46,7 +46,7 @@ export const TraceViewportPane: React.FC<TraceViewportPaneProps> = ({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-text-subtle font-mono">
               <span>{activeTrace.runtimeId}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeTrace.workflowName || '全局知识库'}</span>
+              <span>{activeTrace.workflowName || '全局资产库'}</span>
               {activeTrace.providerId && (
                 <>
                   <span aria-hidden="true">·</span>

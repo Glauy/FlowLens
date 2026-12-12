@@ -1,8 +1,9 @@
-# ComfyUI 能力知识库与工作流配方规范
+# ComfyUI 能力目录与工作流配方规范
 
-- **状态**：P0-P3 已实施；P4 部分实施，待 UI 模型选择器；P5 未开始
+- **状态**：P0-P5 只读链路已完成；可写知识管理暂缓
 - **日期**：2026-12-12
-- **目标**：把 FlowLens 的 ComfyUI 模型能力、任务能力、节点配方从“代码里的 if/else”升级为**版本化、可校验、可扩展的产品知识库**。
+- **命名**：本文中的“能力目录”指 Agent 内部的模型、任务与配方表，不是用户侧的「工作流资产库」。
+- **目标**：把 FlowLens 的 ComfyUI 模型能力、任务能力、节点配方从“代码里的 if/else”升级为**版本化、可校验、可扩展的产品能力目录**。
 - **原则**：不要被当前错误实现约束；以正确能力模型为准，再迁移现有代码。
 
 ---
@@ -47,7 +48,7 @@
 | :--- | :--- | :--- | :--- |
 | Knowledge Data | 模型档案、任务词表、工作流配方、能力矩阵 | JSON / 纯数据 | 任何代码执行、fs、HTTP |
 | Knowledge Domain | Schema、Registry、Resolver、Compiler、Validator | 纯 TypeScript、zod | React、Express、SQLite、fs |
-| FlowLens Pack | 把知识库接入创建工具、提案和业务错误 | Core 契约、Knowledge Domain | Host 存储、HTTP |
+| FlowLens Pack | 把能力目录接入创建工具、提案和业务错误 | Core 契约、Knowledge Domain | Host 存储、HTTP |
 | FlowLens Host | 读取知识文件、校验、注入 Pack、暴露 API | fs、Express、Pack | 知识解析与构图算法 |
 | Agent Core | Runtime / Session / Streaming / Tool / Trace 契约 | 无业务 | ComfyUI 模型知识 |
 
@@ -396,9 +397,9 @@ npm run knowledge:validate
 
 ### 启动时校验
 
-Host 启动加载知识库时必须再次校验：
+Host 启动加载能力目录时必须再次校验：
 
-- 失败则拒绝启动，不允许带着损坏知识库运行
+- 失败则拒绝启动，不允许带着损坏能力目录运行
 - 记录 `knowledgeVersion`
 
 ### 测试时校验
@@ -418,7 +419,7 @@ Host 启动加载知识库时必须再次校验：
 | P1 Schema 与模型档案 | 把模型能力从代码迁到数据 | `types.ts`、`schema.ts`、`models/*.json`、`knowledge:validate` | 6 个模型档案通过校验；别名/任务与当前行为一致 |
 | P2 Resolver 替换 | 用判别联合替换 `WorkflowSynthesisSpec` | `resolver.ts`、`errors.ts`、能力目录 API | `ready/needs_model/needs_task/unsupported` 全部有测试；未命中不默认 Flux 或 t2i |
 | P3 Recipe 与 Compiler | 用声明式配方替换 `pipelineSynthesizers.ts` 的 if/else | `recipes/*.json`、`compiler.ts`、`validator.ts` | 每个配方生成图与旧输出等价；无模型 if/else |
-| P4 接入 Pack 与 UI | 创建工具与驾驶舱使用新知识库 | `handleCreateWorkflow` 接入、模型选择器、错误建议、Trace 元数据 | 用户可选择模型；不支持时展示能力表；不产生写入 |
+| P4 接入 Pack 与 UI | 创建工具与驾驶舱使用新能力目录 | `handleCreateWorkflow` 接入、模型选择器、错误建议、Trace 元数据 | 用户可选择模型；不支持时展示能力表；不产生写入 |
 | P5 知识管理 | 支持后续扩展与覆盖 | 知识版本、导入/导出、可选 SQLite 覆盖层 | 新增模型只改数据与测试，不改 Core/Host 逻辑 |
 
 ### 依赖顺序
@@ -509,7 +510,7 @@ Host 加载 JSON 后注入，Pack 不读文件。
 1. **Fail closed**：未知模型、未知任务、未知变量一律失败，不兜底。
 2. **数据与算法分离**：模型知识不写在 resolver/compiler 里。
 3. **稳定 ID**：逻辑只依赖 `modelId` / `recipeId`，不依赖 displayName。
-4. **版本化**：知识库、模型档案、配方都有版本。
+4. **版本化**：能力目录、模型档案、配方都有版本。
 5. **可移植**：JSON 字段可直接映射 Python/Pydantic。
 6. **纯函数优先**：resolver/compiler 不读环境变量、不读文件、不发请求。
 7. **最小信任**：LLM 只填参数，不生成拓扑。
@@ -543,7 +544,7 @@ Host 加载 JSON 后注入，Pack 不读文件。
 | 未提到任务时生成错误任务 | `needs_task` + 可点击任务候选；不静默套用 `t2i` |
 | LLM 乱生成节点 | 只允许选择 model/recipe，拓扑由 Compiler 决定 |
 | 重构导致已有模型退化 | P0 基线快照 + P3 golden diff |
-| 知识库变成第二套代码 | 数据只描述能力与节点，不写条件逻辑 |
+| 能力目录变成第二套代码 | 数据只描述能力与节点，不写条件逻辑 |
 
 ---
 
@@ -563,4 +564,4 @@ Host 加载 JSON 后注入，Pack 不读文件。
 
 一句话：
 
-> **ComfyUI 知识库负责“什么模型、什么任务、什么配方是对的”；LLM 只负责理解用户想做什么；任何不确定都必须显式提示，不能静默生成。**
+> **ComfyUI 能力目录负责“什么模型、什么任务、什么配方是对的”；LLM 只负责理解用户想做什么；任何不确定都必须显式提示，不能静默生成。**

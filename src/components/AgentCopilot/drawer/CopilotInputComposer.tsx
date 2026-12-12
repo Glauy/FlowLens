@@ -161,7 +161,7 @@ export const CopilotInputComposer: React.FC<CopilotInputComposerProps> = ({
                 ? '描述你想在当前空白画布搭建的节点链路，例如“搭建 Flux 文生图加 2x 超分”...'
                 : scopeMode === 'canvas'
                   ? '可输入指令，或直接 Ctrl+V 粘贴崩图/报错截图让副驾定位故障节点...'
-                  : '可输入指令，或粘贴截图进行视觉排查、检索/对比知识库工作流...'
+                  : '可输入指令，或粘贴截图进行视觉排查、检索/对比资产库工作流...'
           }
           className="w-full bg-transparent text-xs text-text-strong placeholder:text-text-subtle outline-none resize-none leading-relaxed"
         />

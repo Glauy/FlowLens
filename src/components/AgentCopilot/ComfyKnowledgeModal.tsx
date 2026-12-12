@@ -359,7 +359,7 @@ export const ComfyKnowledgeModal: React.FC<ComfyKnowledgeModalProps> = ({
         </div>
 
         <footer className="px-4 py-2.5 border-t border-border-subtle bg-surface-sidebar text-[10px] text-text-subtle flex items-center justify-between gap-3 shrink-0">
-          <span>只读目录：修改模型或配方需要更新知识库数据并通过校验。</span>
+          <span>只读目录：修改模型或配方需要更新能力目录数据并通过校验。</span>
           <span className="font-mono">schema v{catalog?.schemaVersion ?? 2}</span>
         </footer>
       </div>

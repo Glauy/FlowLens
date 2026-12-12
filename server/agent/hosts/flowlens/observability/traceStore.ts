@@ -246,7 +246,7 @@ export class AgentTraceRecorder {
         runtimeId: params.runtimeId,
         profileId: params.profileId,
         taskType: params.taskType,
-        workflowScope: params.workflowName || '全局工作流知识库',
+        workflowScope: params.workflowName || '全局工作流资产库',
         catalogWorkflows: params.catalogWorkflows ?? 0,
         catalogAssets: params.catalogAssets ?? 0,
         ...(params.replayedFromTraceId ? { replayedFromTraceId: params.replayedFromTraceId } : {})

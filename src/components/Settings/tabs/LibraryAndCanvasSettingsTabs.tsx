@@ -35,7 +35,7 @@ export const LibrarySettingsTab: React.FC<LibrarySettingsTabProps> = ({
         <div>
           <h3 className="text-xs font-semibold text-text-strong">工作流卡片默认展示内容</h3>
           <p className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
-            设置知识库卡片顶部预览区域的全局默认行为；如果某个工作流单独设置了「优先封面」或「始终节点拓扑」，将优先执行该工作流的独立设置。
+            设置资产库卡片顶部预览区域的全局默认行为；如果某个工作流单独设置了「优先封面」或「始终节点拓扑」，将优先执行该工作流的独立设置。
           </p>
         </div>
 
@@ -83,12 +83,12 @@ export const LibrarySettingsTab: React.FC<LibrarySettingsTabProps> = ({
       <div className="border-t border-border-subtle" />
 
       <section className="space-y-4">
-        <h3 className="text-xs font-semibold text-text-strong">知识库默认视图与排序</h3>
+        <h3 className="text-xs font-semibold text-text-strong">资产库默认视图与排序</h3>
 
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-text-strong">默认列表视图</div>
-            <div className="text-[11px] text-text-muted">进入工作流知识库时的初始排版形态</div>
+            <div className="text-[11px] text-text-muted">进入工作流资产库时的初始排版形态</div>
           </div>
           <div className="flex items-center bg-surface-sunken border border-border-subtle rounded-md p-0.5 text-xs">
             {(
@@ -116,7 +116,7 @@ export const LibrarySettingsTab: React.FC<LibrarySettingsTabProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-xs font-medium text-text-strong">默认排序方式</div>
-            <div className="text-[11px] text-text-muted">新建会话打开知识库时的默认排序依据</div>
+            <div className="text-[11px] text-text-muted">新建会话打开资产库时的默认排序依据</div>
           </div>
           <select
             value={`${preferences.defaultSortField}-${preferences.defaultSortOrder}`}

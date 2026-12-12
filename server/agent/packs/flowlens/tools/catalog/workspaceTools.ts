@@ -10,7 +10,7 @@ import type { FlowLensToolContext, RegisteredAgentTool } from './toolTypes.ts';
 
 export const searchWorkspaceWorkflowsTool: RegisteredAgentTool = {
   name: 'search_workspace_workflows',
-  label: '按条件检索工作流知识库',
+  label: '按条件检索工作流资产库',
   description: '按关键词、模型家族（如 Flux / SDXL / Qwen / Wan）、标签或收藏状态检索当前工作区的工作流列表。',
   inputHint: '{"query"?: string, "modelFamily"?: string, "onlyFavorite"?: boolean}',
   readonlyTool: true,
@@ -61,7 +61,7 @@ export const readWorkflowNoteTool: RegisteredAgentTool = {
     if (!workflowId) {
       return {
         available: false,
-        message: '当前处于全局知识库视图，未打开具体工作流。'
+        message: '当前处于全局资产库视图，未打开具体工作流。'
       };
     }
 
@@ -190,7 +190,7 @@ export const compareWorkflowsTool: RegisteredAgentTool = {
 
     return {
       available: false,
-      message: '未找到两个可供对比的不同工作流，请指定具体工作流 ID 或在知识库勾选两个工作流。',
+      message: '未找到两个可供对比的不同工作流，请指定具体工作流 ID 或在资产库勾选两个工作流。',
       availableWorkflowIds: catalogWfs.slice(0, 15).map(w => ({ id: w.id, name: w.name }))
     };
   }

@@ -251,7 +251,7 @@ function unsupportedModelMessage(
   taskName: string
 ): string {
   return [
-    `当前知识库仅支持「${model.displayName}」，未收录「${mention}」，因此没有创建任何内容。`,
+    `当前能力目录仅支持「${model.displayName}」，未收录「${mention}」，因此没有创建任何内容。`,
     '',
     `已支持：${allCapabilities(catalog)}。`,
     '',
@@ -290,7 +290,7 @@ export function resolveWorkflowIntent(
       requestedModel: explicitModelId,
       candidates: candidatesForTask(catalog, task),
       message: [
-        `当前知识库未收录模型 ID「${explicitModelId}」，因此没有创建任何内容。`,
+        `当前能力目录未收录模型 ID「${explicitModelId}」，因此没有创建任何内容。`,
         '',
         `已支持：${allCapabilities(catalog)}。`,
         '',
@@ -305,7 +305,7 @@ export function resolveWorkflowIntent(
       code: 'UNSUPPORTED_TASK',
       candidates: candidatesForTask(catalog, undefined),
       message: [
-        `当前知识库不支持任务「${explicitTaskValue}」，因此没有创建任何内容。`,
+        `当前能力目录不支持任务「${explicitTaskValue}」，因此没有创建任何内容。`,
         '',
         `当前支持：${catalog.tasks.map(task => task.label).join('/')}。`,
         '',
@@ -366,7 +366,7 @@ export function resolveWorkflowIntent(
         requestedModel: model?.displayName,
         candidates,
         message: [
-          `当前知识库不支持「${unsupportedTask.mention}」，仅支持「${taskDefinition.label}」，因此没有创建任何内容。`,
+          `当前能力目录不支持「${unsupportedTask.mention}」，仅支持「${taskDefinition.label}」，因此没有创建任何内容。`,
           '',
           model
             ? `当前模型「${model.displayName}」支持：${model.tasks

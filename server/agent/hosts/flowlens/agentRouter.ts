@@ -81,7 +81,7 @@ export function createAgentRouter(): express.Router {
       });
     } catch (error: unknown) {
       console.error('[comfy-knowledge] failed to serve catalog:', error);
-      res.status(500).json({ error: '读取 ComfyUI 知识库失败' });
+      res.status(500).json({ error: '读取 ComfyUI 能力目录失败' });
     }
   });
 

@@ -111,7 +111,7 @@ export function handleMatchWorkflow(
   const assets = catalog.assets || [];
   if (workflows.length === 0) {
     return [
-      { event: 'delta_text', text: '知识库尚无可用工作流，请先收录工作流。' },
+      { event: 'delta_text', text: '资产库尚无可用工作流，请先收录工作流。' },
       { event: 'stage', stage: 'completed' },
       { event: 'done', requestId: request.requestId }
     ];

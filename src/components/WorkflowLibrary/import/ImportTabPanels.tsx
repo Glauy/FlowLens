@@ -192,7 +192,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({
       <div className="min-w-0">
         <div className="text-xs font-semibold text-text-strong flex items-center gap-1.5">
           <Download className="w-3.5 h-3.5 text-primary-text" />
-          <span>导出完整知识库备份</span>
+          <span>导出完整资产库备份</span>
         </div>
         <p className="text-[11px] text-text-muted mt-1 leading-relaxed">
           包含全部工作流、多维标签、整理布局、心得笔记与关联素材。

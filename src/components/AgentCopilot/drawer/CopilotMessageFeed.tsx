@@ -112,7 +112,7 @@ export const CopilotMessageFeed: React.FC<CopilotMessageFeedProps> = ({
               面向复杂工作流的阅读理解与工程体检
             </p>
             <p className="text-[11px] text-text-muted leading-relaxed">
-              支持画布聚光灯导览、参数控制面、视觉崩图/报错截图排查与版本差异对比；所有对画布与知识库的写入均支持预览确认与一键撤回。
+              支持画布聚光灯导览、参数控制面、视觉崩图/报错截图排查与版本差异对比；所有对画布与资产库的写入均支持预览确认与一键撤回。
             </p>
           </div>
 

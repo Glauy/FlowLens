@@ -121,7 +121,7 @@ export function handleCreateWorkflow(
       {
         event: 'error',
         code: 'KNOWLEDGE_UNAVAILABLE',
-        message: 'ComfyUI 能力知识库未加载，已拒绝创建工作流。'
+        message: 'ComfyUI 能力目录未加载，已拒绝创建工作流。'
       },
       { event: 'done', requestId: request.requestId }
     ];
@@ -141,7 +141,7 @@ export function handleCreateWorkflow(
       {
         event: 'error',
         code: 'WORKFLOW_COMPILE_ERROR',
-        message: `ComfyUI 知识库缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
+        message: `ComfyUI 能力目录缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
       },
       { event: 'done', requestId: request.requestId }
     ];
@@ -442,7 +442,7 @@ export function handleModifyWorkflow(
         {
           event: 'error',
           code: 'KNOWLEDGE_UNAVAILABLE',
-          message: 'ComfyUI 能力知识库未加载，已拒绝在空白画布构建工作流。'
+          message: 'ComfyUI 能力目录未加载，已拒绝在空白画布构建工作流。'
         },
         { event: 'done', requestId: request.requestId }
       ];
@@ -462,7 +462,7 @@ export function handleModifyWorkflow(
         {
           event: 'error',
           code: 'WORKFLOW_COMPILE_ERROR',
-          message: `ComfyUI 知识库缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
+          message: `ComfyUI 能力目录缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
         },
         { event: 'done', requestId: request.requestId }
       ];
@@ -496,7 +496,7 @@ export function handleModifyWorkflow(
       patchedRaw: compiled.raw,
       summaryTitle: `在空白画布构建「${compiled.workflowName}」`,
       operationsSummary: [
-        `按知识库配方装配 ${resolution.model.family} 核心链路（共 ${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线）`,
+        `按能力目录配方装配 ${resolution.model.family} 核心链路（共 ${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线）`,
         `节点拓扑：${chainSummary}`
       ],
       highlightedNodeIds: compiled.raw.nodes.map(node => String(node.id))

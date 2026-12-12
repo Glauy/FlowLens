@@ -176,7 +176,7 @@ export const extractDeploymentBomTool: RegisteredAgentTool = {
     if (!snap) {
       return {
         available: false,
-        message: '当前处于全局知识库视图，请先打开某个具体工作流画布后再提取其模型与插件清单。'
+        message: '当前处于全局资产库视图，请先打开某个具体工作流画布后再提取其模型与插件清单。'
       };
     }
     return computeDeploymentBom(snap);

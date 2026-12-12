@@ -175,7 +175,7 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
       <div className="flex-1 overflow-y-auto p-3 space-y-4">
         <div className="space-y-0.5">
           <div className="px-2 text-[11px] font-semibold text-text-subtle mb-1">
-            知识库视图
+            资产库视图
           </div>
 
           <button

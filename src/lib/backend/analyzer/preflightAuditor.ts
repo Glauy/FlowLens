@@ -196,7 +196,7 @@ export function runPreflightAudit(
       id: 'diag_unbound_assets',
       severity: 'warning',
       title: `${inputMediaNodes.length} 个素材输入槽尚未关联测试素材`,
-      detail: `节点 ${inputMediaNodes.map(n => `#${n.id} ${getNodeLabel(n)}`).join('、')} 当前未在知识库中关联本地参考素材。`,
+      detail: `节点 ${inputMediaNodes.map(n => `#${n.id} ${getNodeLabel(n)}`).join('、')} 当前未在资产库中关联本地参考素材。`,
       suggestion: '可直接让助手从「素材资产中心」匹配合适图片/视频并绑定到槽位预览。',
       nodeIds: inputMediaNodes.map(n => String(n.id))
     });

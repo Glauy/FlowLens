@@ -164,13 +164,13 @@ export function buildCopilotPresets(
     {
       title: '全库文档盲区巡检与素材槽位匹配',
       subtitle: '扫描缺少工程备忘的工作流与未绑定素材的输入节点，一键补齐',
-      prompt: '请巡检知识库里所有工作流，找出缺少工程文档或未绑定输入素材的条目',
+      prompt: '请巡检资产库里所有工作流，找出缺少工程文档或未绑定输入素材的条目',
       taskType: 'audit_library'
     },
     {
       title: '语义对比两个工作流版本差异',
       subtitle: '生成节点规模、模型精度、LoRA 与采样参数对照表及选型结论',
-      prompt: '语义对比知识库中两个相似工作流的节点、模型和采样参数差异',
+      prompt: '语义对比资产库中两个相似工作流的节点、模型和采样参数差异',
       taskType: 'compare_workflows'
     },
     {

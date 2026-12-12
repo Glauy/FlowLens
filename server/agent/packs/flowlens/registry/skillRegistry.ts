@@ -84,11 +84,11 @@ const SKILL_BLUEPRINTS: SkillBlueprint[] = [
   },
   {
     id: 'comfy-library-curation',
-    name: '知识库检索与版本选型',
+    name: '资产库检索与版本选型',
     category: 'curation',
     description:
-      '跨工作流知识库检索候选流、按显存/模型家族/标签筛选匹配、对比多版本差异并生成结构化检索标签。',
-    defaultTriggers: ['库里', '知识库', '哪些工作流', '推荐', '选型', '对比', '差异', '标签', '检索', '匹配'],
+      '跨工作流资产库检索候选流、按显存/模型家族/标签筛选匹配、对比多版本差异并生成结构化检索标签。',
+    defaultTriggers: ['库里', '资产库', '知识库', '哪些工作流', '推荐', '选型', '对比', '差异', '标签', '检索', '匹配'],
     toolNames: ['search_workspace_workflows', 'compare_workflows', 'read_workflow_note', 'inspect_workflow_graph'],
     defaultInstructions: [
       '1. 回答“库里有哪些/推荐哪个/按模型或显存找流”时，先调用 search_workspace_workflows 执行结构化检索。',

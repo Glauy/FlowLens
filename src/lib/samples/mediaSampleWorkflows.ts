@@ -206,7 +206,7 @@ const rawWfIndexTTS: ComfyWorkflowRaw = {
       ],
       outputs: [{ name: 'AUDIO', type: 'AUDIO', links: [3], slot_index: 0 }],
       widgets_values: [
-        'FlowLens 智能工作流知识库：让每一次生成与架构沉淀都清晰可见。',
+        'FlowLens 智能工作流资产库：让每一次生成与架构沉淀都清晰可见。',
         'zh-CN',
         1.0,
         0.85

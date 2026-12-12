@@ -135,7 +135,7 @@ export function pinTraceAsEvalCase(
     name,
     description:
       (options?.description || '').trim().slice(0, 200) ||
-      `固化自 Trace ${trace.traceId} (${trace.workflowName || '全局知识库'})`,
+      `固化自 Trace ${trace.traceId} (${trace.workflowName || '全局资产库'})`,
     source: 'trace',
     sourceTraceId: trace.traceId,
     taskType: trace.taskType,

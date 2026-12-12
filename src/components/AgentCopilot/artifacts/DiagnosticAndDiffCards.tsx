@@ -26,7 +26,7 @@ export const TaskMatchCard: React.FC<{
       <div className="divide-y divide-border-subtle">
         {artifact.candidates.length === 0 ? (
           <div className="px-3 py-2.5 text-[11px] text-text-subtle">
-            知识库中暂未匹配到兼容该任务的工作流。
+            资产库中暂未匹配到兼容该任务的工作流。
           </div>
         ) : (
           artifact.candidates.map((cand, idx) => {

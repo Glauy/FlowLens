@@ -489,7 +489,7 @@ export const DataBackupSettingsTab: React.FC<DataBackupSettingsTabProps> = ({
 
       <section className="space-y-3">
         <div>
-          <h3 className="text-xs font-semibold text-text-strong">知识库与资产全量备份</h3>
+          <h3 className="text-xs font-semibold text-text-strong">工作流与素材全量备份</h3>
           <p className="text-[11px] text-text-muted mt-0.5 leading-relaxed">
             所有工作流、自定义布局、多维标签、工程备忘与素材库均遵循统一 Repository 契约持久化，支持随时导出全量 JSON 或跨引擎迁移恢复。
           </p>

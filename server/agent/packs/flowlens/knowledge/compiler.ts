@@ -318,7 +318,7 @@ function buildNote(
     `- **分组阶段**：${groupTitles || '无'}`,
     `- **采样配置**：${sampling}${upscaleNote}`,
     '',
-    '> 由 ComfyUI 知识库配方编译生成，可在画布中调整布局或编辑备忘。'
+    '> 由 ComfyUI 能力目录配方编译生成，可在画布中调整布局或编辑备忘。'
   ].join('\n');
 }
 

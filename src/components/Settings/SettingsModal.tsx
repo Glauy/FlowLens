@@ -80,7 +80,7 @@ interface SettingsModalProps {
 const TABS: { id: SettingsTabId; label: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'appearance', label: '外观与主题', icon: Palette },
   { id: 'node_colors', label: '节点配色', icon: Paintbrush },
-  { id: 'library', label: '卡片与知识库', icon: LayoutGrid },
+  { id: 'library', label: '卡片与资产库', icon: LayoutGrid },
   { id: 'canvas', label: '画布与导览', icon: Sliders },
   { id: 'assistant', label: '助手与大模型', icon: Bot },
   { id: 'data', label: '数据与备份', icon: Database }

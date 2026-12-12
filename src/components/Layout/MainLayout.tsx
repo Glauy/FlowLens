@@ -110,7 +110,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
       ? '素材资产中心'
       : activeNav === 'starred'
       ? '标星工作流'
-      : '工作流知识库';
+      : '工作流资产库';
 
   return (
     <div className="flex flex-row h-screen w-screen bg-surface-canvas text-text-base overflow-hidden select-none">
@@ -315,7 +315,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ onOpenWorkflow }) => {
                   scopeLabel={
                     activeNav === 'assets'
                       ? '当前范围：素材资产中心 · 全局工作流'
-                      : '当前范围：工作流知识库与资产池'
+                      : '当前范围：工作流资产库与素材库'
                   }
                   scopeMode="library"
                   profiles={agent.profiles}

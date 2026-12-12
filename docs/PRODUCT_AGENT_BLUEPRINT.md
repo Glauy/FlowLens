@@ -1,6 +1,6 @@
 # FlowLens 全产品 Agent 能力全景与架构演进蓝图
 
-> **文档定位**：本文档立足 FlowLens（面向 ComfyUI 工程师与创作者的工作流知识库、可视化读图器与素材资产池）的产品全局视角，系统审查当前 Agent 架构的根本局限，定义全产品 8 大模块的 AI/Agent 扩展矩阵与克制边界，并规划 P0 / P1 / P2 三阶段最佳实践落地路线。  
+> **文档定位**：本文档立足 FlowLens（面向 ComfyUI 工程师与创作者的工作流资产库、可视化读图器与素材资产池）的产品全局视角，系统审查当前 Agent 架构的根本局限，定义全产品 8 大模块的 AI/Agent 扩展矩阵与克制边界，并规划 P0 / P1 / P2 三阶段最佳实践落地路线。  
 > **配套底层规范**：关于 Prompt 分层治理、Skill 渐进披露、ReAct 协议、Trace DAG 与 Python FastAPI 迁移接口，请参阅 `docs/AGENT_PROMPT_SKILL_WORKFLOW_SPEC.md`。
 
 ---
@@ -26,7 +26,7 @@
 - **现状问题**：用户必须主动点开右下角副驾抽屉并手动输入指令。但 ComfyUI 工作流日常工作里 80% 的高频痛点发生在具体操作节点上：
   - 看一个陌生 Custom Node 详情时（`NodeDetailDrawer`）；
   - 在「资料与备忘」写说明或整理装机清单时（`WorkflowSheet`）；
-  - 在知识库里勾选 2 个版本工作流想看策略差异时（`BatchActionBar`）；
+  - 在资产库里勾选 2 个版本工作流想看策略差异时（`BatchActionBar`）；
   - 在 `⌘K` 全局命令面板搜不到字面匹配项时（`CommandPaletteModal`）；
   - 导入一个新工作流 JSON 或 PNG 成果图时（`ImportModal`）。
 - **架构目标**：把 Agent 能力“嵌入”产品高频交互点，点击原生上下文按钮即可自动携带当前节点/工作流/选区上下文唤起统一副驾，而非另起多套割裂的 AI 弹窗。
@@ -46,7 +46,7 @@
 | **2** | **精准调参、提示词调优与统一提案**<br>`domainTools` / `skillRegistry` / `PiEmbeddedAdapter` | 仅 5 个只读工具，改图锁死在正则模板 | ① 新增 `read_workflow_note`（读取工作流备忘录与关联素材）；<br>② 新增 `compare_workflows`（结构化跨流对比工具）；<br>③ 新增 `inspect_prompt_nodes`（抽取所有提示词节点与精确 `widgetIndex`）；<br>④ 新增 `comfy-prompt-engineering` 领域 Skill（适配 SDXL / Flux / Qwen / Wan 不同提示词范式）；<br>⑤ ReAct 输出支持声明式 `paramPatches` → 经服务端严格校验后产出可预览、可一键撤销的 `MODIFY_WORKFLOW_GRAPH` 提案，以及 `openWorkflowId` → `OPEN_WORKFLOW` 提案。 | **Skill + 原子工具 + 确定性 Patch 校验引擎** | **P0** |
 | **3** | **画布读图与节点详情嵌入式入口**<br>`NodeDetailDrawer` / `GraphCanvas` / `ComfySimulation` | 需手动开抽屉输节点 ID | ① 节点详情抽屉内置「AI 解释此节点」与「溯源上下游」快捷操作；<br>② 多选子图后一键总结子模块功能；<br>③ 结合推演状态解释被剪枝（Pruned）节点原因。 | Inline 触发 → 统一 Pi Agent | **P0** |
 | **4** | **资料与备忘面板嵌入式辅助**<br>`WorkflowSheet` | 仅能从抽屉整篇覆盖 | ① 备忘录工具栏内置「AI 生成使用说明」与「AI 提取装机清单」快捷按钮；<br>② 输出为可预览确认、可一键撤回的 `DRAFT_NOTE` 提案；<br>③ 反向通过 `read_workflow_note` 供 Agent 检索团队经验。 | Inline 触发 + `read_workflow_note` 工具 | **P0** |
-| **5** | **工作流知识库与全局命令面板**<br>`BatchActionBar` / `CommandPaletteModal` | 仅字面检索、无批量对比入口 | ① `BatchActionBar` 勾选 2 个工作流时出现「AI 深度对比」按钮，精准传入两个目标流 ID 做策略与拓扑差异解读；<br>② `⌘K` 命令面板支持自然语言兜底：“交由 AI 副驾语义检索并解答”。 | Inline 触发 + `compare_workflows` / `search_workspace_workflows` | **P0** |
+| **5** | **工作流资产库与全局命令面板**<br>`BatchActionBar` / `CommandPaletteModal` | 仅字面检索、无批量对比入口 | ① `BatchActionBar` 勾选 2 个工作流时出现「AI 深度对比」按钮，精准传入两个目标流 ID 做策略与拓扑差异解读；<br>② `⌘K` 命令面板支持自然语言兜底：“交由 AI 副驾语义检索并解答”。 | Inline 触发 + `compare_workflows` / `search_workspace_workflows` | **P0** |
 | **6** | **可观测性到治理的评测闭环**<br>`AgentTraceInspectorModal` / `AgentRegistryModal` | 只看 Trace、改完 Prompt 需回抽屉重新输入 | ① 服务端在开发环境保存可重放的精简请求快照；<br>② Trace 工作台新增「使用当前配置重放（Replay）」按钮，修改 Prompt/Skill 后一键复测同一请求，直观对比前后 DAG 与结果差异。 | Dev-Only 工程闭环（`POST /traces/:id/replay`） | **P0** |
 | **7** | **导入自动化与 PNG 反解析**<br>`ImportModal` | 仅静态解析节点数与底模 | ① 支持拖拽 ComfyUI 生成的 **PNG/WebP 成果图** 自动提取内嵌 `workflow` JSON 入库并自动设封面；<br>② 导入后提供可选「AI 自动建档」（单步生成简介、标签、装机清单与显存评估）；<br>③ 拓扑相似度查重提示。 | 确定性元数据解析 + 单步结构化 Workflow | **P1** |
 | **8** | **素材池多模态视觉排障 & 真实 ComfyUI 联动**<br>`AssetHubView` / `MediaViewer` / 外部 MCP Tool | 无视觉能力，纯离线静态分析 | ① 附带参考图/坏图（手崩、过曝、黑图）/报错截图，结合工作流参数做多模态联合诊断；<br>② 读取 `.txt` 提示词素材进行优化与双语翻译；<br>③ （P2）可选配置本地 `COMFYUI_API_URL`，调用 `/object_info` 与本地模型目录核对真实缺失节点与权重。 | 多模态 Vision Tool + 可插拔外部 Tool | **P1 / P2** |

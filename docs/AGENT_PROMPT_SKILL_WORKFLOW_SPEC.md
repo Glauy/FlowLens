@@ -1,6 +1,6 @@
 # FlowLens Agent 工程规范：Prompt 分层治理、Skill 技能包、Workflow 编排与可观测性
 
-> **文档定位**：本规范用于统一 FlowLens（ComfyUI 工作流知识库与工程工作台）在 **TS Node 过渡阶段** 与未来 **Python FastAPI 目标后端** 之间的 Agent 架构标准，消除黑盒提示词、概念混用与不可维护的规则硬编码。
+> **文档定位**：本规范用于统一 FlowLens（ComfyUI 工作流资产库与工程工作台）在 **TS Node 过渡阶段** 与未来 **Python FastAPI 目标后端** 之间的 Agent 架构标准，消除黑盒提示词、概念混用与不可维护的规则硬编码。
 
 ---
 
@@ -42,7 +42,7 @@
 
 | Prompt ID | 所属模块 | 职责 | 可配置策略重点 |
 | :--- | :--- | :--- | :--- |
-| `pi_copilot_core` | Pi 嵌入式工程副驾（Agent Loop） | 负责多步工具调用决策、结合加载的 Skill 回答工作流与知识库问题、产出结构化提案 | 回答风格、ComfyUI 工程侧重点、何时调用工具与加载 Skill 的策略 |
+| `pi_copilot_core` | Pi 嵌入式工程副驾（Agent Loop） | 负责多步工具调用决策、结合加载的 Skill 回答工作流与资产库问题、产出结构化提案 | 回答风格、ComfyUI 工程侧重点、何时调用工具与加载 Skill 的策略 |
 | `workflow_semantic_organizer` | 画布「AI 语义重建功能分组」Workflow | 将 ComfyUI 节点与连线按功能子图划分为 2~7 个有序中文模块 | 模块命名偏好、参数/桥接节点归属策略、分组数量粒度 |
 
 ---
@@ -68,7 +68,7 @@
 1. **`comfy-graph-reading`（工作流读图与信号溯源）**：按执行拓扑顺序解读链路，解释核心参数对画质与性能的影响。
 2. **`comfy-preflight-diagnostics`（运行体检与显存避坑）**：识别 Flux / SDXL / Qwen / Wan 显存档位、FP8/GGUF 量化、Lightning/Turbo 加速 LoRA 与步数/CFG 冲突、大图未启用 `VAEDecodeTiled` 等高频坑点。
 3. **`comfy-deployment-bom`（装机清单与插件溯源）**：规范化输出模型权重文件名、ComfyUI 标准落盘目录（`models/diffusion_models/`、`models/text_encoders/` 等）与 Custom Node 插件安装建议。
-4. **`comfy-library-curation`（知识库检索与版本选型）**：跨库召回匹配工作流、客观对比两个版本的节点与精度取舍、生成高价值检索标签。
+4. **`comfy-library-curation`（资产库检索与版本选型）**：跨库召回匹配工作流、客观对比两个版本的节点与精度取舍、生成高价值检索标签。
 5. **`comfy-graph-authoring`（节点改写与骨架搭建）**：局部画布改写与骨架生成时的端口兼容、可撤销边界与防破坏规范。
 
 ---
@@ -119,7 +119,7 @@
 | 端点 | 方法 | 职责 |
 | :--- | :--- | :--- |
 | `/api/v1/assistant/profiles` | `GET` | 获取当前 Agent 运行时暴露的副驾档位 |
-| `/api/v1/assistant/tasks` | `POST (SSE)` | 提交工作流/知识库任务并流式返回产品级事件 |
+| `/api/v1/assistant/tasks` | `POST (SSE)` | 提交工作流/资产库任务并流式返回产品级事件 |
 | `/api/v1/assistant/registry` | `GET` | 读取 Prompt 模板、Skill 技能包、原子 Tool 注册表全量元数据 |
 | `/api/v1/assistant/prompts/:id` | `PUT` | 更新指定 Prompt 的可编辑策略段（自动保留锁定契约） |
 | `/api/v1/assistant/prompts/:id/reset` | `POST` | 将指定 Prompt 恢复为系统出厂默认 |

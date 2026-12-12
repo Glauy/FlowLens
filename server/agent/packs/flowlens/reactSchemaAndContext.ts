@@ -88,7 +88,7 @@ export const PI_REACT_RESPONSE_SCHEMA = {
     },
     openWorkflowId: {
       type: Type.STRING,
-      description: '若向用户推荐并建议打开知识库中的某个具体工作流，请填写其真实 workflowId。'
+      description: '若向用户推荐并建议打开资产库中的某个具体工作流，请填写其真实 workflowId。'
     }
   }
 };
