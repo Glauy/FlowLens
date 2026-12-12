@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BookmarkPlus,
+  Check,
   Crosshair,
   PanelBottom,
   PanelLeft,
@@ -31,11 +32,159 @@ interface CanvasExecutionBarProps {
   onPreviewAsset?: (asset: AssetRecord) => void;
 }
 
-const POSITION_CYCLE: ExecutionBarPosition[] = ['bottom', 'top', 'left'];
 const POSITION_LABELS: Record<ExecutionBarPosition, string> = {
   bottom: '底部',
   top: '顶部',
   left: '左侧'
+};
+
+const POSITION_OPTIONS: Array<{
+  id: ExecutionBarPosition;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'bottom', label: '底部', icon: PanelBottom },
+  { id: 'top', label: '顶部', icon: PanelTop },
+  { id: 'left', label: '左侧', icon: PanelLeft }
+];
+
+/**
+ * Dock control: opening a menu is intentional. A one-click cycle hides the
+ * three possible states and moves a large overlay on every accidental click,
+ * so the floating button acts as a compact shortcut for the same explicit
+ * 底部 / 顶部 / 左侧 choice exposed in Canvas Settings.
+ */
+const PositionDockControl: React.FC<{
+  position: ExecutionBarPosition;
+  onChangePosition: (pos: ExecutionBarPosition) => void;
+  vertical: boolean;
+}> = ({ position, onChangePosition, vertical }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const CurrentIcon =
+    position === 'top' ? PanelTop : position === 'left' ? PanelLeft : PanelBottom;
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen]);
+
+  const selectPosition = (next: ExecutionBarPosition) => {
+    onChangePosition(next);
+    setIsOpen(false);
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLButtonElement>('[data-position-dock-trigger]')
+        ?.focus();
+    }, 0);
+  };
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const items = Array.from(
+      rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? []
+    );
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const startIndex = currentIndex >= 0 ? currentIndex : delta === 1 ? -1 : 0;
+    const nextIndex = (startIndex + delta + items.length) % items.length;
+    items[nextIndex]?.focus();
+  };
+
+  const menuPositionClass = vertical
+    ? 'left-full top-1/2 -translate-y-1/2 ml-2'
+    : position === 'top'
+      ? 'top-full left-0 mt-2'
+      : 'bottom-full left-0 mb-2';
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        data-position-dock-trigger
+        onClick={() => setIsOpen(open => !open)}
+        aria-label={`切换运行栏停靠位置，当前${POSITION_LABELS[position]}`}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        className={
+          vertical
+            ? `w-full h-5 flex items-center justify-center rounded border-t border-border-subtle pt-0.5 transition-colors cursor-pointer ${
+                isOpen
+                  ? 'bg-state-hover text-text-strong'
+                  : 'text-text-subtle hover:text-text-strong hover:bg-state-hover'
+              }`
+            : `h-6 w-6 flex items-center justify-center rounded transition-colors cursor-pointer ${
+                isOpen
+                  ? 'bg-state-hover text-text-strong'
+                  : 'text-text-subtle hover:text-text-strong hover:bg-state-hover'
+              }`
+        }
+        title={`停靠位置：${POSITION_LABELS[position]}（点击选择）`}
+      >
+        <CurrentIcon className={vertical ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+      </button>
+
+      {isOpen && (
+        <div
+          role="menu"
+          aria-label="运行栏停靠位置"
+          onKeyDown={handleMenuKeyDown}
+          className={`absolute z-50 w-32 p-1 rounded-md border border-border-base bg-surface-popover shadow-popover ${menuPositionClass}`}
+        >
+          <div className="px-2 py-1 mb-1 text-[10px] text-text-subtle border-b border-border-subtle">
+            停靠位置
+          </div>
+          <div className="flex flex-col gap-0.5">
+            {POSITION_OPTIONS.map(option => {
+              const Icon = option.icon;
+              const active = position === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  autoFocus={active}
+                  onClick={() => selectPosition(option.id)}
+                  className={`w-full inline-flex items-center gap-1.5 px-2 py-1.5 rounded-sm text-[11px] text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-primary-soft text-primary-text'
+                      : 'text-text-muted hover:text-text-strong hover:bg-state-hover'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{option.label}</span>
+                  {active && <Check className="w-3 h-3 ml-auto shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
@@ -51,18 +200,6 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
   const hasOutputs = runner.capturedOutputs.length > 0;
   const showOutcomeBar = runner.runPhase === 'done' || runner.runPhase === 'error';
   const isVertical = position === 'left';
-
-  const cyclePosition = () => {
-    if (!onChangePosition) return;
-    const idx = POSITION_CYCLE.indexOf(position);
-    const next = POSITION_CYCLE[(idx + 1) % POSITION_CYCLE.length];
-    onChangePosition(next);
-  };
-
-  const DockPosIcon =
-    position === 'top' ? PanelTop : position === 'left' ? PanelLeft : PanelBottom;
-  const nextPosition =
-    POSITION_CYCLE[(POSITION_CYCLE.indexOf(position) + 1) % POSITION_CYCLE.length];
 
   const containerPositionClass =
     position === 'top'
@@ -295,28 +432,25 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
       )}
 
       {onChangePosition && (
-        <button
-          type="button"
-          onClick={cyclePosition}
-          className="w-full h-5 flex items-center justify-center rounded text-text-subtle hover:text-text-strong hover:bg-state-hover border-t border-border-subtle pt-0.5 transition-colors cursor-pointer"
-          title={`停靠位置：${POSITION_LABELS[position]}（点击切换至${POSITION_LABELS[nextPosition]}）`}
-        >
-          <DockPosIcon className="w-3 h-3" />
-        </button>
+        <PositionDockControl
+          position={position}
+          onChangePosition={onChangePosition}
+          vertical
+        />
       )}
     </div>
   ) : (
     /* Top / Bottom Horizontal Dock */
     <div className={dockShellClass}>
       {onChangePosition && (
-        <button
-          type="button"
-          onClick={cyclePosition}
-          className="h-6 w-6 flex items-center justify-center rounded text-text-subtle hover:text-text-strong hover:bg-state-hover transition-colors cursor-pointer shrink-0"
-          title={`停靠位置：${POSITION_LABELS[position]}（点击切换至${POSITION_LABELS[nextPosition]}）`}
-        >
-          <DockPosIcon className="w-3.5 h-3.5" />
-        </button>
+        <>
+          <PositionDockControl
+            position={position}
+            onChangePosition={onChangePosition}
+            vertical={false}
+          />
+          <div className="w-px h-5 bg-border-subtle shrink-0" aria-hidden="true" />
+        </>
       )}
 
       {runner.isRunning ? (
