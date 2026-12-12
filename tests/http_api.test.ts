@@ -778,11 +778,10 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
     });
 
     // 2. Upload input reference image in simulated mode
-    const uploadRes = await fetch(`${apiBase}/api/v1/comfyui/upload-image`, {
+    const uploadRes = await fetch(`${apiBase}/api/v1/comfyui/upload-image?mode=sim`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        mode: 'sim',
         filename: 'ref_pose.png',
         dataUrl: `data:image/png;base64,${TINY_PNG_BYTES.toString('base64')}`
       })
@@ -834,11 +833,10 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
     await new Promise(r => setTimeout(r, 80));
 
     // 4. Queue API prompt in simulated mode (includes unused dead node #99 to exercise demand pruning)
-    const queueRes = await fetch(`${apiBase}/api/v1/comfyui/queue-prompt`, {
+    const queueRes = await fetch(`${apiBase}/api/v1/comfyui/queue-prompt?mode=sim`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        mode: 'sim',
         clientId,
         speed: 2,
         useCache: false,
@@ -876,10 +874,16 @@ test('SimulatedComfyUiGateway + /api/v1/comfyui/ws enforces auth handshake and s
     assert.equal(statusRes.status, 200);
     const statusJson = (await statusRes.json()) as {
       status: string;
-      outputs: Array<{ filename: string; subfolder: string; type: string }>;
+      outputs: Array<{
+        filename: string;
+        subfolder: string;
+        type: string;
+        nodeId?: string;
+      }>;
     };
     assert.equal(statusJson.status, 'completed');
     assert.equal(statusJson.outputs.length, 1);
+    assert.equal(statusJson.outputs[0].nodeId, '3');
 
     const out = statusJson.outputs[0];
     const pngRes = await fetch(

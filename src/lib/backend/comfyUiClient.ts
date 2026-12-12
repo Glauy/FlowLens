@@ -33,6 +33,58 @@ export type {
   LiveComfyExecutionState
 } from './comfyProtocol';
 
+const ENV = (import.meta as unknown as { env?: Record<string, string> }).env || {};
+
+function sanitizeApiBase(raw: string | undefined, fallback: string): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/')) return trimmed;
+  if (/^https?:\/\/[^/\s]+/i.test(trimmed)) return trimmed;
+  return fallback;
+}
+
+/**
+ * All ComfyUI connector calls carry the execution mode in the URL. The frontend
+ * only chooses `sim` or `live`; the server decides which gateway implements it.
+ * VITE_COMFY_API_BASE can point development builds at a different gateway.
+ */
+const COMFY_API_BASE = sanitizeApiBase(ENV.VITE_COMFY_API_BASE, '/api/v1/comfyui');
+
+function withComfyMode(
+  path: string,
+  mode: ComfyExecutionMode,
+  params?: Record<string, string | undefined>
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== '') query.set(key, value);
+  }
+  query.set('mode', mode);
+  return `${COMFY_API_BASE}${path}?${query.toString()}`;
+}
+
+function comfyWsUrl(
+  mode: ComfyExecutionMode,
+  params: Record<string, string | undefined>
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, value);
+  }
+  query.set('mode', mode);
+
+  if (/^https?:\/\//i.test(COMFY_API_BASE)) {
+    const url = new URL(COMFY_API_BASE);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/ws`;
+    url.search = query.toString();
+    return url.toString();
+  }
+
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}${COMFY_API_BASE}/ws?${query.toString()}`;
+}
+
 export function createComfyClientId(): string {
   const rand =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -46,11 +98,10 @@ export async function probeLocalComfyUiStatus(
   forceRefresh = false,
   mode: ComfyExecutionMode = 'live'
 ): Promise<ComfyUiStatusPayload> {
-  const res = await apiFetch('/api/v1/comfyui/status', {
+  const res = await apiFetch(withComfyMode('/status', mode), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      mode,
       ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {}),
       forceRefresh
     })
@@ -73,17 +124,13 @@ export async function fetchComfyUiObjectInfoSummary(
   forceRefresh = false,
   mode: ComfyExecutionMode = 'live'
 ): Promise<ComfyObjectInfoSummaryPayload> {
-  const query = new URLSearchParams();
-  query.set('mode', mode);
-  if (comfyUrl && comfyUrl.trim()) {
-    query.set('comfyUrl', comfyUrl.trim());
-  }
-  if (forceRefresh) {
-    query.set('forceRefresh', '1');
-  }
-  const res = await apiFetch(`/api/v1/comfyui/object-info/summary?${query.toString()}`, {
-    method: 'GET'
-  });
+  const res = await apiFetch(
+    withComfyMode('/object-info/summary', mode, {
+      ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {}),
+      ...(forceRefresh ? { forceRefresh: '1' } : {})
+    }),
+    { method: 'GET' }
+  );
   const data = (await res.json()) as ComfyObjectInfoSummaryPayload & { error?: string };
   if (!res.ok) {
     return {
@@ -103,11 +150,10 @@ export async function verifyWorkflowWithLocalComfyUi(
   comfyUrl?: string,
   mode: ComfyExecutionMode = 'live'
 ): Promise<ComfyUiVerificationPayload> {
-  const res = await apiFetch('/api/v1/comfyui/verify-workflow', {
+  const res = await apiFetch(withComfyMode('/verify-workflow', mode), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      mode,
       rawWorkflow,
       ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
     })
@@ -139,11 +185,10 @@ export async function uploadInputImageToLocalComfyUi(params: {
   signal?: AbortSignal;
 }): Promise<ComfyUploadImageResult> {
   const mode = params.mode ?? 'live';
-  const res = await apiFetch('/api/v1/comfyui/upload-image', {
+  const res = await apiFetch(withComfyMode('/upload-image', mode), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      mode,
       filename: params.filename,
       dataUrl: params.dataUrl,
       ...(params.subfolder ? { subfolder: params.subfolder } : {}),
@@ -176,11 +221,10 @@ export async function queuePromptToLocalComfyUi(
   }
 ): Promise<ComfyUiQueuePromptPayload> {
   const mode = options?.mode ?? 'live';
-  const res = await apiFetch('/api/v1/comfyui/queue-prompt', {
+  const res = await apiFetch(withComfyMode('/queue-prompt', mode), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      mode,
       prompt,
       ...(clientId ? { clientId } : {}),
       ...(options?.speed !== undefined ? { speed: options.speed } : {}),
@@ -208,11 +252,10 @@ export async function interruptLocalComfyUi(
   options?: { mode?: ComfyExecutionMode; promptId?: string }
 ): Promise<ComfyInterruptResult> {
   const mode = options?.mode ?? 'live';
-  const res = await apiFetch('/api/v1/comfyui/interrupt', {
+  const res = await apiFetch(withComfyMode('/interrupt', mode), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      mode,
       ...(options?.promptId ? { promptId: options.promptId } : {}),
       ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
     }),
@@ -236,17 +279,11 @@ export async function getLocalComfyUiPromptStatus(
   signal?: AbortSignal,
   mode: ComfyExecutionMode = 'live'
 ): Promise<ComfyUiPromptStatusPayload> {
-  const query = new URLSearchParams();
-  query.set('mode', mode);
-  if (comfyUrl && comfyUrl.trim()) {
-    query.set('comfyUrl', comfyUrl.trim());
-  }
   const res = await apiFetch(
-    `/api/v1/comfyui/prompt-status/${encodeURIComponent(promptId)}?${query.toString()}`,
-    {
-      method: 'GET',
-      signal
-    }
+    withComfyMode(`/prompt-status/${encodeURIComponent(promptId)}`, mode, {
+      ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
+    }),
+    { method: 'GET', signal }
   );
   const data = (await res.json()) as ComfyUiPromptStatusPayload & { error?: string };
   if (!res.ok) {
@@ -305,19 +342,18 @@ export async function fetchLocalComfyUiOutputDataUrl(
   dataUrl: string;
   nodeId?: string;
 }> {
-  const query = new URLSearchParams({
-    mode,
-    filename: output.filename,
-    subfolder: output.subfolder || '',
-    type: output.type || 'output'
-  });
-  if (comfyUrl && comfyUrl.trim()) {
-    query.set('comfyUrl', comfyUrl.trim());
-  }
-  const res = await apiFetch(`/api/v1/comfyui/output-image?${query.toString()}`, {
-    method: 'GET',
-    signal
-  });
+  const res = await apiFetch(
+    withComfyMode('/output-image', mode, {
+      filename: output.filename,
+      subfolder: output.subfolder || '',
+      type: output.type || 'output',
+      ...(comfyUrl && comfyUrl.trim() ? { comfyUrl: comfyUrl.trim() } : {})
+    }),
+    {
+      method: 'GET',
+      signal
+    }
+  );
   if (!res.ok) {
     let errMsg = `拉取出图失败 (HTTP ${res.status})`;
     try {
@@ -340,13 +376,13 @@ export async function fetchLocalComfyUiOutputDataUrl(
 }
 
 async function subscribeViaSseFallback(params: {
-  query: URLSearchParams;
+  url: string;
   signal: AbortSignal;
   onEvent: (ev: ComfyExecutionSseEvent) => void;
   onError?: (err: Error) => void;
 }): Promise<void> {
   try {
-    const res = await apiFetch(`/api/v1/comfyui/events?${params.query.toString()}`, {
+    const res = await apiFetch(params.url, {
       method: 'GET',
       headers: { Accept: 'text/event-stream' },
       signal: params.signal
@@ -409,16 +445,18 @@ export async function subscribeComfyUiExecutionEvents(params: {
   onError?: (err: Error) => void;
 }): Promise<void> {
   const mode = params.mode ?? 'live';
-  const query = new URLSearchParams({ clientId: params.clientId, mode });
-  if (params.promptId) query.set('promptId', params.promptId);
-  if (params.comfyUrl && params.comfyUrl.trim()) {
-    query.set('comfyUrl', params.comfyUrl.trim());
-  }
+  const eventParams = {
+    clientId: params.clientId,
+    promptId: params.promptId,
+    ...(params.comfyUrl && params.comfyUrl.trim()
+      ? { comfyUrl: params.comfyUrl.trim() }
+      : {})
+  };
+  const sseUrl = withComfyMode('/events', mode, eventParams);
 
   // Prefer real WebSocket push (`/api/v1/comfyui/ws`), transparently falling back to SSE if WS upgrade fails
   if (typeof window !== 'undefined' && typeof WebSocket !== 'undefined' && window.location?.host) {
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProtocol}//${window.location.host}/api/v1/comfyui/ws?${query.toString()}`;
+    const wsUrl = comfyWsUrl(mode, eventParams);
 
     const wsCompletedCleanly = await new Promise<boolean>(resolve => {
       let opened = false;
@@ -483,7 +521,7 @@ export async function subscribeComfyUiExecutionEvents(params: {
   }
 
   await subscribeViaSseFallback({
-    query,
+    url: sseUrl,
     signal: params.signal,
     onEvent: params.onEvent,
     onError: params.onError

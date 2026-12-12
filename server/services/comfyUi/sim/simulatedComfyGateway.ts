@@ -560,7 +560,9 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
         const pngBuffer = renderSimulatedOutputPng({
           seed: firstSamplerSeed ?? job.number * 97,
           nodeCount: plan.orderedNodes.length,
-          labelSeed: `${promptId}_${node.nodeId}`
+          labelSeed: `${promptId}_${node.nodeId}_${plan.promptHash}`,
+          width: plan.outputWidth,
+          height: plan.outputHeight
         });
         setBoundedMap(
           this.outputImages,

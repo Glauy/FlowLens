@@ -28,6 +28,11 @@ export interface SimExecutionPlan {
   orderedNodes: PlannedSimNode[];
   outputNodeIds: string[];
   prunedNodeIds: string[];
+  /** Deterministic hash of the submitted API prompt (for preview variation). */
+  promptHash: string;
+  /** Best-effort output dimensions inferred from latent nodes. */
+  outputWidth?: number;
+  outputHeight?: number;
 }
 
 const OUTPUT_CLASS_HINTS = [
@@ -96,10 +101,37 @@ export function buildSimExecutionPlan(
 ): SimExecutionPlan {
   const nodeIds = Object.keys(prompt);
   if (nodeIds.length === 0) {
-    return { orderedNodes: [], outputNodeIds: [], prunedNodeIds: [] };
+    return {
+      orderedNodes: [],
+      outputNodeIds: [],
+      prunedNodeIds: [],
+      promptHash: crypto.createHash('sha1').update('{}').digest('hex').slice(0, 12)
+    };
   }
 
   const nodeIdSet = new Set(nodeIds);
+  const promptHash = crypto
+    .createHash('sha1')
+    .update(JSON.stringify(prompt))
+    .digest('hex')
+    .slice(0, 12);
+
+  let outputWidth: number | undefined;
+  let outputHeight: number | undefined;
+  for (const id of nodeIds) {
+    const def = prompt[id];
+    const inputs = isPlainObject(def.inputs) ? def.inputs : {};
+    const type = def.class_type.toLowerCase();
+    if (!type.includes('latent') && !type.includes('empty')) continue;
+    const width = typeof inputs.width === 'number' ? inputs.width : undefined;
+    const height = typeof inputs.height === 'number' ? inputs.height : undefined;
+    if (width && height && width > 0 && height > 0) {
+      outputWidth = Math.round(width);
+      outputHeight = Math.round(height);
+      break;
+    }
+  }
+
   const incomingDeps = new Map<string, string[]>();
   const outgoingDeps = new Map<string, string[]>();
   for (const id of nodeIds) {
@@ -230,6 +262,9 @@ export function buildSimExecutionPlan(
   return {
     orderedNodes,
     outputNodeIds,
-    prunedNodeIds
+    prunedNodeIds,
+    promptHash,
+    outputWidth,
+    outputHeight
   };
 }

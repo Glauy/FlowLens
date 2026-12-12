@@ -25,6 +25,7 @@ export function createComfyUiRouter(
     if (gatewayOverrides && typeof (gatewayOverrides as IComfyUiGateway).queuePrompt === 'function') {
       return gatewayOverrides as IComfyUiGateway;
     }
+    // Canonical contract is ?mode=sim|live; the body fallback keeps older clients working.
     return resolveComfyUiGateway(
       rawMode,
       gatewayOverrides as Partial<Record<ComfyExecutionMode, IComfyUiGateway>> | undefined
@@ -36,7 +37,7 @@ export function createComfyUiRouter(
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
-    const gateway = pickGateway(req.body?.mode ?? req.query.mode);
+    const gateway = pickGateway(req.query.mode ?? req.body?.mode);
     const url = typeof req.body?.comfyUrl === 'string' ? req.body.comfyUrl : undefined;
     const forceRefresh = Boolean(req.body?.forceRefresh);
     const status = await gateway.probeStatus(url, { forceRefresh, signal: controller.signal });
@@ -68,7 +69,7 @@ export function createComfyUiRouter(
       res.status(400).json({ error: '缺少合法的 rawWorkflow.nodes 工作流结构。' });
       return;
     }
-    const gateway = pickGateway(req.body?.mode ?? req.query.mode);
+    const gateway = pickGateway(req.query.mode ?? req.body?.mode);
     const comfyUrl = typeof req.body?.comfyUrl === 'string' ? req.body.comfyUrl : undefined;
     const result = await gateway.verifyWorkflow(rawWorkflow, comfyUrl, controller.signal);
     res.json(result);
@@ -79,7 +80,7 @@ export function createComfyUiRouter(
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
-    const gateway = pickGateway(req.body?.mode ?? req.query.mode);
+    const gateway = pickGateway(req.query.mode ?? req.body?.mode);
     const comfyUrl = typeof req.body?.comfyUrl === 'string' ? req.body.comfyUrl : undefined;
     const { statusCode, payload } = await gateway.uploadInputImage(
       {
@@ -99,7 +100,7 @@ export function createComfyUiRouter(
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
-    const gateway = pickGateway(req.body?.mode ?? req.query.mode);
+    const gateway = pickGateway(req.query.mode ?? req.body?.mode);
     const comfyUrl = typeof req.body?.comfyUrl === 'string' ? req.body.comfyUrl : undefined;
     const clientId = typeof req.body?.clientId === 'string' ? req.body.clientId : undefined;
     const speed = typeof req.body?.speed === 'number' ? req.body.speed : undefined;
@@ -119,7 +120,7 @@ export function createComfyUiRouter(
     res.on('close', () => {
       if (!res.writableEnded) controller.abort();
     });
-    const gateway = pickGateway(req.body?.mode ?? req.query.mode);
+    const gateway = pickGateway(req.query.mode ?? req.body?.mode);
     const comfyUrl = typeof req.body?.comfyUrl === 'string' ? req.body.comfyUrl : undefined;
     const promptId = typeof req.body?.promptId === 'string' ? req.body.promptId : undefined;
     const { statusCode, payload } = await gateway.interrupt(comfyUrl, controller.signal, promptId);

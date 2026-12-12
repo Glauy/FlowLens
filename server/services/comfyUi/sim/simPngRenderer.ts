@@ -57,8 +57,11 @@ export function renderSimulatedOutputPng(params: {
   width?: number;
   height?: number;
 }): Buffer {
-  const width = Math.max(64, Math.min(512, params.width ?? 320));
-  const height = Math.max(64, Math.min(512, params.height ?? 200));
+  const rawWidth = params.width ?? 320;
+  const rawHeight = params.height ?? 200;
+  const scale = Math.min(1, 512 / Math.max(rawWidth, rawHeight, 1));
+  const width = Math.max(64, Math.min(512, Math.round(rawWidth * scale)));
+  const height = Math.max(64, Math.min(512, Math.round(rawHeight * scale)));
   const baseSeed = Math.abs(params.seed ?? 42);
   let hashAcc = baseSeed;
   for (const ch of params.labelSeed || 'flowlens') {
