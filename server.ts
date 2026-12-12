@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import 'dotenv/config';
+import { getLoadedServerEnvFiles } from './server/config/env.ts';
 import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -27,6 +27,7 @@ import {
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PRODUCTION = isProductionEnv();
+const ENV_FILES = getLoadedServerEnvFiles();
 
 async function bootstrapServer() {
   const app = express();
@@ -89,7 +90,9 @@ async function bootstrapServer() {
     console.log(
       `[FlowLens Server] http://0.0.0.0:${PORT} (${getRuntimeMode()}) | Storage=${
         wsCfg.configured ? `SQLite(${wsCfg.workspaceDir})` : 'SQLite(unavailable)'
-      } | AgentRuntime=${getActiveAgentRuntimeId()}`
+      } | AgentRuntime=${getActiveAgentRuntimeId()} | Env=${
+        ENV_FILES.length ? ENV_FILES.join(',') : 'process'
+      }`
     );
   });
 
