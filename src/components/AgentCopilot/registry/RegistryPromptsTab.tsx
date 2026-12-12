@@ -4,8 +4,12 @@
  */
 
 import React from 'react';
-import { RotateCcw, Save, Lock, Copy, Check } from 'lucide-react';
-import type { PromptTemplateId, PromptTemplateRecord } from '../../../lib/backend/agentRegistryProtocol';
+import { RotateCcw, Save, Lock, Copy, Check, GitBranch } from 'lucide-react';
+import type {
+  AgentWorkflowCatalogRecord,
+  PromptTemplateId,
+  PromptTemplateRecord
+} from '../../../lib/backend/agentRegistryProtocol';
 
 interface RegistryPromptsTabProps {
   prompts: PromptTemplateRecord[];
@@ -23,6 +27,8 @@ interface RegistryPromptsTabProps {
   showContract: boolean;
   onToggleShowContract: () => void;
   promptTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  relatedWorkflows?: AgentWorkflowCatalogRecord[];
+  onJumpToWorkflow?: (workflowId: string) => void;
   formatUpdatedTime: (ts?: number) => string;
 }
 
@@ -42,6 +48,8 @@ export const RegistryPromptsTab: React.FC<RegistryPromptsTabProps> = ({
   showContract,
   onToggleShowContract,
   promptTextareaRef,
+  relatedWorkflows = [],
+  onJumpToWorkflow,
   formatUpdatedTime
 }) => {
   return (
@@ -137,6 +145,27 @@ export const RegistryPromptsTab: React.FC<RegistryPromptsTabProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+            {relatedWorkflows.length > 0 && (
+              <section className="space-y-1.5">
+                <div className="text-xs font-semibold text-text-strong">被哪些 Agent 工作流引用</div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {relatedWorkflows.map(workflow => (
+                    <button
+                      key={workflow.id}
+                      type="button"
+                      onClick={() => onJumpToWorkflow?.(workflow.id)}
+                      className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:border-primary-border hover:text-primary-text text-[11px] text-text-base transition-colors cursor-pointer"
+                      title={`查看 Agent 工作流 ${workflow.title}`}
+                    >
+                      <GitBranch className="w-3 h-3 text-text-subtle" />
+                      <span>{workflow.title}</span>
+                      <span className="font-mono text-[10px] text-text-subtle">{workflow.id}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div>

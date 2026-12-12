@@ -173,6 +173,8 @@
 - [x] `/assistant/registry` 返回 workflows + product；
 - [x] 治理中心新增「Agent 工作流」查看页；
 - [x] Trace 记录并展示 agentWorkflowId / Name / Version / skillIds / promptIds；
+- [x] Trace 支持按 Agent 工作流筛选，搜索覆盖 Skill / Prompt；
+- [x] Skill / Prompt 详情可反查关联 Agent 工作流；
 - [ ] 当前发布版本与回滚版本；
 - [ ] 观测配置：采样、脱敏、保留、告警；
 - [ ] Eval 套件与最近结果；

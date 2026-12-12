@@ -69,6 +69,7 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
   const [pinnedSpanId, setPinnedSpanId] = useState<string | null>(null);
   const [autoFollowLatest, setAutoFollowLatest] = useState(true);
   const [statusFilter, setStatusFilter] = useState<TraceFilterStatus>('all');
+  const [workflowFilter, setWorkflowFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visualMode, setVisualMode] = useState<TraceVisualMode>('graph');
   const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('traces');
@@ -86,11 +87,21 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
+  const workflowOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const trace of traces) {
+      if (!trace.agentWorkflowId) continue;
+      map.set(trace.agentWorkflowId, trace.agentWorkflowName || trace.agentWorkflowId);
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN'));
+  }, [traces]);
+
   const filteredTraces = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return traces.filter(t => {
       if (statusFilter === 'running' && t.status !== 'running') return false;
       if (statusFilter === 'error' && t.status !== 'error') return false;
+      if (workflowFilter !== 'all' && t.agentWorkflowId !== workflowFilter) return false;
       if (!q) return true;
       return (
         (t.userIntent || '').toLowerCase().includes(q) ||
@@ -98,10 +109,14 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
         t.runtimeId.toLowerCase().includes(q) ||
         (t.providerId || '').toLowerCase().includes(q) ||
         (t.model || '').toLowerCase().includes(q) ||
-        (t.workflowName || '').toLowerCase().includes(q)
+        (t.workflowName || '').toLowerCase().includes(q) ||
+        (t.agentWorkflowId || '').toLowerCase().includes(q) ||
+        (t.agentWorkflowName || '').toLowerCase().includes(q) ||
+        (t.skillIds || []).some(skillId => skillId.toLowerCase().includes(q)) ||
+        (t.promptIds || []).some(promptId => promptId.toLowerCase().includes(q))
       );
     });
-  }, [traces, statusFilter, searchQuery]);
+  }, [traces, statusFilter, workflowFilter, searchQuery]);
 
   useEffect(() => {
     if (!isOpen || traces.length === 0) return;
@@ -361,6 +376,9 @@ export const AgentTraceInspectorModal: React.FC<AgentTraceInspectorModalProps> =
                 onChangeSearchQuery={setSearchQuery}
                 statusFilter={statusFilter}
                 onChangeStatusFilter={setStatusFilter}
+                workflowFilter={workflowFilter}
+                onChangeWorkflowFilter={setWorkflowFilter}
+                workflowOptions={workflowOptions}
                 filteredTraces={filteredTraces}
                 activeTraceId={activeTrace?.traceId || null}
                 onSelectTrace={traceId => {

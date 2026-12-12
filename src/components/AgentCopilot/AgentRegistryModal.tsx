@@ -154,6 +154,20 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
     return snapshot.skills.find(s => s.id === selectedSkillId) || snapshot.skills[0];
   }, [snapshot, selectedSkillId]);
 
+  const workflowsForSkill = useMemo(() => {
+    if (!activeSkill) return [];
+    return (snapshot?.workflows ?? []).filter(workflow =>
+      workflow.skills.includes(activeSkill.id)
+    );
+  }, [snapshot, activeSkill]);
+
+  const workflowsForPrompt = useMemo(() => {
+    if (!activePrompt) return [];
+    return (snapshot?.workflows ?? []).filter(workflow =>
+      workflow.prompts.includes(activePrompt.id)
+    );
+  }, [snapshot, activePrompt]);
+
   useEffect(() => {
     if (activeWorkflow) {
       setSelectedWorkflowId(activeWorkflow.id);
@@ -482,6 +496,11 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
             showContract={showContract}
             onToggleShowContract={() => setShowContract(prev => !prev)}
             promptTextareaRef={promptTextareaRef}
+            relatedWorkflows={workflowsForPrompt}
+            onJumpToWorkflow={workflowId => {
+              setSelectedWorkflowId(workflowId);
+              setActiveTab('workflows');
+            }}
             formatUpdatedTime={formatUpdatedTime}
           />
         ) : activeTab === 'skills' ? (
@@ -506,6 +525,11 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
             onJumpToTool={toolName => {
               setHighlightedToolName(toolName);
               setActiveTab('tools');
+            }}
+            relatedWorkflows={workflowsForSkill}
+            onJumpToWorkflow={workflowId => {
+              setSelectedWorkflowId(workflowId);
+              setActiveTab('workflows');
             }}
             formatUpdatedTime={formatUpdatedTime}
           />

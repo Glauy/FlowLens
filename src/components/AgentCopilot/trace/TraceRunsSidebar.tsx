@@ -15,6 +15,9 @@ interface TraceRunsSidebarProps {
   onChangeSearchQuery: (q: string) => void;
   statusFilter: TraceFilterStatus;
   onChangeStatusFilter: (s: TraceFilterStatus) => void;
+  workflowFilter: string;
+  onChangeWorkflowFilter: (workflowId: string) => void;
+  workflowOptions: Array<[string, string]>;
   filteredTraces: AgentTraceRecord[];
   activeTraceId: string | null;
   onSelectTrace: (traceId: string) => void;
@@ -25,6 +28,9 @@ export const TraceRunsSidebar: React.FC<TraceRunsSidebarProps> = ({
   onChangeSearchQuery,
   statusFilter,
   onChangeStatusFilter,
+  workflowFilter,
+  onChangeWorkflowFilter,
+  workflowOptions,
   filteredTraces,
   activeTraceId,
   onSelectTrace
@@ -38,7 +44,7 @@ export const TraceRunsSidebar: React.FC<TraceRunsSidebarProps> = ({
             type="text"
             value={searchQuery}
             onChange={e => onChangeSearchQuery(e.target.value)}
-            placeholder="筛选指令、模型或任务..."
+            placeholder="筛选指令、Agent 工作流、Skill..."
             className="w-full h-7 pl-8 pr-2.5 rounded-md bg-surface-card border border-border-base focus:border-primary-border text-xs text-text-strong placeholder:text-text-subtle outline-none"
           />
         </div>
@@ -65,6 +71,21 @@ export const TraceRunsSidebar: React.FC<TraceRunsSidebarProps> = ({
             </button>
           ))}
         </div>
+
+        <select
+          value={workflowFilter}
+          onChange={e => onChangeWorkflowFilter(e.target.value)}
+          className="w-full h-7 px-2 rounded-md bg-surface-card border border-border-base focus:border-primary-border text-[11px] text-text-base outline-none cursor-pointer"
+          title="按 Agent 工作流筛选"
+          aria-label="按 Agent 工作流筛选"
+        >
+          <option value="all">全部 Agent 工作流</option>
+          {workflowOptions.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name} · {id}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
