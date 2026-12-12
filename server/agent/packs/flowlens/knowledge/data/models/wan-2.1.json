@@ -3,6 +3,7 @@
   "family": "Wan 2.1",
   "displayName": "Wan 2.1",
   "aliases": ["Wan 2.1", "Wan", "万象", "万相"],
+  "unsupportedAliases": ["Wan 2.2", "Wan 2.1 Turbo"],
   "tasks": ["video"],
   "loaders": {
     "mode": "split",

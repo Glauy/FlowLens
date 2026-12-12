@@ -83,7 +83,7 @@ test('resolver requires an explicit task instead of silently defaulting to t2i',
     assert.match(unspecified.message, /请指定/);
   }
 
-  const unsupportedTask = resolveWorkflowIntent('用 SDXL 做一个换脸工作流', catalog);
+  const unsupportedTask = resolveWorkflowIntent('用 SDXL 做一个封面工作流', catalog);
   assert.equal(unsupportedTask.status, 'needs_task');
   if (unsupportedTask.status === 'needs_task') {
     assert.equal(unsupportedTask.requestedModel?.id, 'sdxl');
@@ -124,14 +124,33 @@ test('resolver uses an explicit task policy only when configured', () => {
   assert.equal(incompatible.status, 'needs_task');
 });
 
-test('resolver rejects unsupported model versions instead of reusing a supported one', () => {
-  const cases = [
-    ['创建一个 Wan 2.2 图生视频工作流', 'Wan 2.2'],
-    ['创建一个 Flux.2 文生图工作流', 'Flux.2'],
-    ['创建一个 Qwen Image 3 文生图工作流', 'Qwen Image 3']
+test('resolver rejects unsupported model variants and versions instead of reusing a supported one', () => {
+  const variantCases = [
+    ['创建一个 SDXL Turbo 文生图工作流', 'SDXL Turbo'],
+    ['创建一个 Flux Schnell 文生图工作流', 'Flux Schnell'],
+    ['创建一个 SDXL Refiner 图生图工作流', 'SDXL Refiner'],
+    ['创建一个 Qwen Image Plus 文生图工作流', 'Qwen Image Plus'],
+    ['创建一个 Wan 2.2 图生视频工作流', 'Wan 2.2']
   ] as const;
 
-  for (const [intent, mention] of cases) {
+  for (const [intent, mention] of variantCases) {
+    const result = resolveWorkflowIntent(intent, catalog);
+    assert.equal(result.status, 'unsupported', intent);
+    if (result.status === 'unsupported') {
+      assert.equal(result.code, 'UNSUPPORTED_MODEL_VARIANT', intent);
+      assert.equal(result.requestedModel, mention);
+      assert.match(result.message, new RegExp(mention.replace('.', '\\.')));
+    }
+  }
+
+  const versionCases = [
+    ['创建一个 Wan 2.3 图生视频工作流', 'Wan 2.3'],
+    ['创建一个 Flux.2 文生图工作流', 'Flux.2'],
+    ['创建一个 Qwen Image 3 文生图工作流', 'Qwen Image 3'],
+    ['创建一个 SDXL 2.0 文生图工作流', 'SDXL 2.0']
+  ] as const;
+
+  for (const [intent, mention] of versionCases) {
     const result = resolveWorkflowIntent(intent, catalog);
     assert.equal(result.status, 'unsupported', intent);
     if (result.status === 'unsupported') {
@@ -146,10 +165,74 @@ test('resolver rejects unsupported model versions instead of reusing a supported
     '创建一个 Flux.1 Dev 文生图工作流',
     '创建一个 Flux 1.0 文生图工作流',
     '创建一个 SDXL 1.0 文生图工作流',
+    '创建一个 SDXL Base 1.0 文生图工作流',
+    '创建一个 Z-Image Turbo 文生图工作流',
     '创建一个 Flux.1 Dev 8 steps 文生图工作流',
     '创建一个 Flux.1 Dev 8-step 文生图工作流'
   ]) {
     assert.equal(resolveWorkflowIntent(intent, catalog).status, 'ready', intent);
+  }
+});
+
+test('resolver rejects unsupported task variants with an explicit alternative', () => {
+  const video = resolveWorkflowIntent('创建一个 Wan 2.1 文生视频工作流', catalog);
+  assert.equal(video.status, 'unsupported');
+  if (video.status === 'unsupported') {
+    assert.equal(video.code, 'UNSUPPORTED_TASK_VARIANT');
+    assert.equal(video.task, 'video');
+    assert.match(video.message, /不支持「文生视频」/);
+    assert.match(video.message, /仅支持「图生视频」/);
+    assert.ok(video.candidates.some(model => model.id === 'wan-2-1'));
+  }
+
+  const faceSwap = resolveWorkflowIntent('用 SDXL 做一个换脸工作流', catalog);
+  assert.equal(faceSwap.status, 'unsupported');
+  if (faceSwap.status === 'unsupported') {
+    assert.equal(faceSwap.code, 'UNSUPPORTED_TASK_VARIANT');
+    assert.equal(faceSwap.task, 'i2i');
+  }
+
+  const threeD = resolveWorkflowIntent('用 Flux 做一个 3D 生成工作流', catalog);
+  assert.equal(threeD.status, 'unsupported');
+  if (threeD.status === 'unsupported') {
+    assert.equal(threeD.code, 'UNSUPPORTED_TASK_VARIANT');
+    assert.equal(threeD.task, 't2i');
+  }
+});
+
+test('resolver honors canonical retry hints from clickable candidates', () => {
+  const ready = resolveWorkflowIntent('创建一个工作流', catalog, {
+    explicitModelId: 'z-image-turbo',
+    explicitTask: 't2i'
+  });
+  assert.equal(ready.status, 'ready');
+  if (ready.status === 'ready') {
+    assert.equal(ready.model.id, 'z-image-turbo');
+    assert.equal(ready.task, 't2i');
+  }
+
+  const taskOnly = resolveWorkflowIntent('创建一个工作流', catalog, {
+    explicitTask: 'video'
+  });
+  assert.equal(taskOnly.status, 'needs_model');
+  if (taskOnly.status === 'needs_model') {
+    assert.equal(taskOnly.task, 'video');
+  }
+
+  const outranksText = resolveWorkflowIntent(
+    '创建一个 Wan 2.2 文生图工作流',
+    catalog,
+    { explicitModelId: 'z-image-turbo', explicitTask: 't2i' }
+  );
+  assert.equal(outranksText.status, 'ready');
+
+  const missingModel = resolveWorkflowIntent('创建一个工作流', catalog, {
+    explicitModelId: 'missing-model',
+    explicitTask: 't2i'
+  });
+  assert.equal(missingModel.status, 'unsupported');
+  if (missingModel.status === 'unsupported') {
+    assert.equal(missingModel.code, 'UNKNOWN_MODEL');
   }
 });
 

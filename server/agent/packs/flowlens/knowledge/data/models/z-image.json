@@ -3,6 +3,7 @@
   "family": "Z-Image",
   "displayName": "Z-Image Turbo",
   "aliases": ["Z-Image", "ZImage", "Z Image", "智象"],
+  "unsupportedAliases": ["Z-Image Base", "Z-Image Edit"],
   "tasks": ["t2i"],
   "loaders": {
     "mode": "split",

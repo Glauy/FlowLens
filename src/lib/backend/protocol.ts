@@ -162,6 +162,11 @@ export interface WorkflowAssistRequest {
   comfyUiUrl?: string;
   /** Explicit target workflow IDs (e.g. 2 workflows selected in BatchActionBar for comparison) */
   targetWorkflowIds?: string[];
+  /** Canonical retry hint from clickable model/task candidates. */
+  workflowOverride?: {
+    modelId?: string;
+    task?: string;
+  };
   llmPreference?: {
     providerId?: string;
     model?: string;
@@ -433,6 +438,8 @@ export type BackendStreamEvent =
       taskCandidates?: AgentTaskCandidate[];
       /** Requested task kind for candidate prompts. */
       task?: string;
+      /** Known model id to combine with a task choice. */
+      modelId?: string;
       /** Known model name to combine with a task choice. */
       modelName?: string;
     }

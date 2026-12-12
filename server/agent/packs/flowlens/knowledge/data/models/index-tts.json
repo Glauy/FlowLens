@@ -3,6 +3,7 @@
   "family": "Index-TTS",
   "displayName": "Index-TTS",
   "aliases": ["Index-TTS", "IndexTTS", "Index TTS"],
+  "unsupportedAliases": ["IndexTTS2", "Index-TTS 2"],
   "tasks": ["tts"],
   "loaders": {
     "mode": "custom",

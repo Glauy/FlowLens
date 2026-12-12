@@ -475,6 +475,9 @@ export function useProductAgent({
               : {}),
             ...(options?.targetWorkflowIds && options.targetWorkflowIds.length > 0
               ? { targetWorkflowIds: options.targetWorkflowIds }
+              : {}),
+            ...(options?.workflowOverride
+              ? { workflowOverride: options.workflowOverride }
               : {})
           },
           controller.signal

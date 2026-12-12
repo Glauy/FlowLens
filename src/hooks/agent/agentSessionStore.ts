@@ -109,6 +109,7 @@ export function sanitizeMessageForStorage(msg: AgentMessage): AgentMessage {
     errorCandidates: msg.errorCandidates,
     errorTaskCandidates: msg.errorTaskCandidates,
     errorTask: msg.errorTask,
+    errorModelId: msg.errorModelId,
     errorModelName: msg.errorModelName,
     profileName: msg.profileName,
     createdAt: msg.createdAt

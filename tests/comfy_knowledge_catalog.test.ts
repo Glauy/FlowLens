@@ -12,13 +12,21 @@ import type { ComfyModelProfile } from '../server/agent/packs/flowlens/knowledge
 const catalog = loadComfyKnowledge();
 
 test('Comfy knowledge catalog loads and validates the builtin data', () => {
-  assert.equal(catalog.schemaVersion, 1);
-  assert.equal(catalog.knowledgeVersion, '2026.12.12.3');
+  assert.equal(catalog.schemaVersion, 2);
+  assert.equal(catalog.knowledgeVersion, '2026.12.12.4');
   assert.equal(catalog.models.length, 6);
   assert.deepEqual(
     catalog.tasks.map(task => task.id),
     ['t2i', 'i2i', 'inpaint', 'video', 'tts']
   );
+  const video = catalog.taskById.get('video');
+  assert.ok(video);
+  assert.equal(video.workflowName, '图生视频工作流');
+  assert.equal(video.tagName, '视频生成');
+  assert.equal(video.supportsLora, true);
+  assert.equal(video.supportsUpscale, false);
+  assert.match(video.defaultPositivePrompt, /cinematic/);
+  assert.deepEqual(video.unsupportedAliases, ['文生视频', 'text to video', 't2v']);
 });
 
 test('Comfy knowledge catalog exposes the expected task capability matrix', () => {
@@ -32,6 +40,8 @@ test('Comfy knowledge catalog exposes the expected task capability matrix', () =
   assert.deepEqual(catalog.modelById.get('wan-2-1')?.tasks, ['video']);
   assert.deepEqual(catalog.modelById.get('sdxl')?.tasks, ['t2i', 'i2i', 'inpaint']);
   assert.deepEqual(catalog.modelById.get('index-tts')?.tasks, ['tts']);
+  assert.ok(catalog.modelById.get('sdxl')?.unsupportedAliases?.includes('SDXL Turbo'));
+  assert.ok(catalog.modelById.get('flux-1-dev')?.unsupportedAliases?.includes('Flux Schnell'));
 });
 
 test('Comfy knowledge aliases resolve case-insensitively', () => {
@@ -70,7 +80,7 @@ test('Comfy knowledge catalog rejects duplicate aliases across models', () => {
   assert.throws(
     () =>
       createComfyKnowledgeCatalog({
-        schemaVersion: 1,
+        schemaVersion: 2,
         knowledgeVersion: 'test',
         tasks: [...catalog.tasks],
         models: [first, conflict, ...catalog.models.slice(2)],
@@ -91,7 +101,7 @@ test('Comfy knowledge catalog rejects models referencing unknown tasks', () => {
   assert.throws(
     () =>
       createComfyKnowledgeCatalog({
-        schemaVersion: 1,
+        schemaVersion: 2,
         knowledgeVersion: 'test',
         tasks: [...catalog.tasks],
         models: [bad, ...catalog.models.slice(1)],
@@ -111,7 +121,7 @@ test('Comfy knowledge catalog rejects task aliases shared across tasks', () => {
   assert.throws(
     () =>
       createComfyKnowledgeCatalog({
-        schemaVersion: 1,
+        schemaVersion: 2,
         knowledgeVersion: 'test',
         tasks,
         models: [...catalog.models],
@@ -125,12 +135,82 @@ test('Comfy knowledge catalog rejects a model task without a recipe', () => {
   assert.throws(
     () =>
       createComfyKnowledgeCatalog({
-        schemaVersion: 1,
+        schemaVersion: 2,
         knowledgeVersion: 'test',
         tasks: [...catalog.tasks],
         models: [...catalog.models],
         recipes: catalog.recipes.filter(recipe => recipe.id !== 'z-image-turbo.t2i')
       }),
     /declares task t2i but has no workflow recipe/
+  );
+});
+
+test('Comfy knowledge catalog rejects identifiers shared across models and tasks', () => {
+  const [first, second, ...restModels] = catalog.models;
+  const conflictingModel: ComfyModelProfile = {
+    ...second,
+    displayName: first.id
+  };
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 2,
+        knowledgeVersion: 'test',
+        tasks: [...catalog.tasks],
+        models: [first, conflictingModel, ...restModels],
+        recipes: [...catalog.recipes]
+      }),
+    /Model identifier .* is shared/
+  );
+
+  const conflictingTasks = catalog.tasks.map(task =>
+    task.id === 'i2i' ? { ...task, label: '文生图' } : task
+  );
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 2,
+        knowledgeVersion: 'test',
+        tasks: conflictingTasks,
+        models: [...catalog.models],
+        recipes: [...catalog.recipes]
+      }),
+    /Task identifier .* is shared/
+  );
+});
+
+test('Comfy knowledge catalog rejects unsupported aliases that are actually supported', () => {
+  const first = catalog.models[0];
+  const bad: ComfyModelProfile = {
+    ...first,
+    unsupportedAliases: [...(first.unsupportedAliases ?? []), first.aliases[0]]
+  };
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 2,
+        knowledgeVersion: 'test',
+        tasks: [...catalog.tasks],
+        models: [bad, ...catalog.models.slice(1)],
+        recipes: [...catalog.recipes]
+      }),
+    /is also a supported model identifier/
+  );
+
+  const tasks = catalog.tasks.map(task =>
+    task.id === 'video'
+      ? { ...task, unsupportedAliases: [...(task.unsupportedAliases ?? []), task.aliases[0]] }
+      : task
+  );
+  assert.throws(
+    () =>
+      createComfyKnowledgeCatalog({
+        schemaVersion: 2,
+        knowledgeVersion: 'test',
+        tasks,
+        models: [...catalog.models],
+        recipes: [...catalog.recipes]
+      }),
+    /is also a supported task identifier/
   );
 });

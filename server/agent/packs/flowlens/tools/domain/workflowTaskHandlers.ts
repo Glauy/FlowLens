@@ -55,6 +55,7 @@ function toResolutionErrorEvents(
         code: 'TASK_REQUIRED',
         message: resolution.message,
         taskCandidates: toErrorTaskCandidates(resolution.candidates),
+        modelId: resolution.requestedModel?.id,
         modelName: resolution.requestedModel?.displayName
       },
       { event: 'done', requestId }
@@ -126,22 +127,31 @@ export function handleCreateWorkflow(
     ];
   }
 
-  const resolution = resolveWorkflowIntent(normalizedIntent, knowledge);
+  const resolution = resolveWorkflowIntent(normalizedIntent, knowledge, {
+    explicitModelId: request.workflowOverride?.modelId,
+    explicitTask: request.workflowOverride?.task
+  });
   if (resolution.status !== 'ready') {
     return toResolutionErrorEvents(resolution, request.requestId);
   }
 
-  const params = buildWorkflowParamsFromIntent(normalizedIntent, resolution.task);
+  const taskDefinition = knowledge.taskById.get(resolution.task);
+  if (!taskDefinition) {
+    return [
+      {
+        event: 'error',
+        code: 'WORKFLOW_COMPILE_ERROR',
+        message: `ComfyUI 知识库缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
+      },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
+  const params = buildWorkflowParamsFromIntent(normalizedIntent, taskDefinition);
 
   let compiled: ReturnType<typeof compileWorkflow>;
   try {
     const recipe = findRecipeForModelTask(knowledge, resolution.model.id, resolution.task);
-    compiled = compileWorkflow(
-      recipe,
-      resolution.model,
-      params,
-      knowledge.knowledgeVersion
-    );
+    compiled = compileWorkflow(recipe, resolution.model, params, knowledge);
   } catch (error) {
     return [
       {
@@ -412,6 +422,18 @@ export function handleModifyWorkflow(
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw } = ctx;
   let mutation: ReturnType<typeof planWorkflowMutationFromIntent>;
+  const trimmedIntent = intent.trim();
+
+  if (!trimmedIntent) {
+    return [
+      {
+        event: 'error',
+        code: 'INTENT_REQUIRED',
+        message: '请描述要修改或构建的内容，因此没有修改任何画布。'
+      },
+      { event: 'done', requestId: request.requestId }
+    ];
+  }
 
   if (targetRaw.nodes.length === 0) {
     const knowledge = services?.knowledge;
@@ -426,9 +448,24 @@ export function handleModifyWorkflow(
       ];
     }
 
-    const resolution = resolveWorkflowIntent(intent, knowledge);
+    const resolution = resolveWorkflowIntent(trimmedIntent, knowledge, {
+      explicitModelId: request.workflowOverride?.modelId,
+      explicitTask: request.workflowOverride?.task
+    });
     if (resolution.status !== 'ready') {
       return toResolutionErrorEvents(resolution, request.requestId);
+    }
+
+    const taskDefinition = knowledge.taskById.get(resolution.task);
+    if (!taskDefinition) {
+      return [
+        {
+          event: 'error',
+          code: 'WORKFLOW_COMPILE_ERROR',
+          message: `ComfyUI 知识库缺少任务定义「${resolution.task}」，因此没有创建任何内容。`
+        },
+        { event: 'done', requestId: request.requestId }
+      ];
     }
 
     let compiled: ReturnType<typeof compileWorkflow>;
@@ -436,8 +473,8 @@ export function handleModifyWorkflow(
       compiled = compileWorkflow(
         findRecipeForModelTask(knowledge, resolution.model.id, resolution.task),
         resolution.model,
-        buildWorkflowParamsFromIntent(intent, resolution.task),
-        knowledge.knowledgeVersion
+        buildWorkflowParamsFromIntent(trimmedIntent, taskDefinition),
+        knowledge
       );
     } catch (error) {
       return [
@@ -468,7 +505,7 @@ export function handleModifyWorkflow(
     mutation = planWorkflowMutationFromIntent(
       targetRaw,
       targetModelInfo,
-      intent || '追加 2x 超分放大分支'
+      trimmedIntent
     );
   }
   const events: BackendStreamEvent[] = [];

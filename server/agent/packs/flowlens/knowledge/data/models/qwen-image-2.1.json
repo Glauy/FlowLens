@@ -3,6 +3,7 @@
   "family": "Qwen Image 2.1",
   "displayName": "Qwen Image 2.1",
   "aliases": ["Qwen Image 2.1", "Qwen Image", "Qwen", "千问"],
+  "unsupportedAliases": ["Qwen Image Plus", "Qwen Image Edit", "Qwen Image 2.0"],
   "tasks": ["t2i"],
   "loaders": {
     "mode": "split",

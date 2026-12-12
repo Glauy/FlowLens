@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "knowledgeVersion": "2026.12.12.3",
+  "schemaVersion": 2,
+  "knowledgeVersion": "2026.12.12.4",
   "tasksFile": "tasks.json",
   "models": [
     "flux-1-dev.json",

@@ -92,7 +92,14 @@ export const taskDefinitionSchema = z
     id: z.enum(TASK_KINDS),
     label: z.string().min(1),
     aliases: z.array(z.string().min(1)).min(1),
-    description: z.string().optional()
+    unsupportedAliases: z.array(z.string().min(1)).optional(),
+    description: z.string().optional(),
+    workflowName: z.string().min(1),
+    tagName: z.string().min(1),
+    defaultPositivePrompt: z.string().min(1),
+    defaultNegativePrompt: z.string(),
+    supportsLora: z.boolean(),
+    supportsUpscale: z.boolean()
   })
   .strict();
 
@@ -102,6 +109,7 @@ export const modelProfileSchema = z
     family: z.string().min(1),
     displayName: z.string().min(1),
     aliases: z.array(z.string().min(1)).min(1),
+    unsupportedAliases: z.array(z.string().min(1)).optional(),
     tasks: z.array(z.enum(TASK_KINDS)).min(1),
     loaders: loaderProfileSchema,
     sampling: samplingProfileSchema.optional(),
@@ -185,7 +193,7 @@ export const workflowRecipeSchema = z
 
 export const knowledgeCatalogManifestSchema = z
   .object({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.literal(2),
     knowledgeVersion: z.string().min(1),
     tasksFile: z.string().min(1),
     models: z.array(z.string().min(1)).min(1),

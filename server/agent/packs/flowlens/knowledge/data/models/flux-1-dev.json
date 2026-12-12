@@ -3,6 +3,14 @@
   "family": "Flux.1 Dev",
   "displayName": "Flux.1 Dev",
   "aliases": ["Flux.1 Dev", "Flux.1", "Flux 1.0", "Flux 1", "Flux"],
+  "unsupportedAliases": [
+    "Flux Schnell",
+    "FLUX.1 Schnell",
+    "Flux Pro",
+    "FLUX.1 Pro",
+    "Flux Krea",
+    "FLUX.1 Krea"
+  ],
   "tasks": ["t2i", "i2i", "inpaint"],
   "loaders": {
     "mode": "split",

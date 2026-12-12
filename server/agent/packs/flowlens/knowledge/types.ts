@@ -80,7 +80,9 @@ export type WorkflowResolution =
       code:
         | 'UNKNOWN_MODEL'
         | 'UNSUPPORTED_MODEL_VERSION'
+        | 'UNSUPPORTED_MODEL_VARIANT'
         | 'UNSUPPORTED_TASK'
+        | 'UNSUPPORTED_TASK_VARIANT'
         | 'AMBIGUOUS_MODEL';
       task?: ComfyKnowledgeTaskKind;
       requestedModel?: string;

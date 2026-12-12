@@ -18,6 +18,7 @@ import type {
 import type {
   ComfyKnowledgeCatalog,
   ComfyModelProfile,
+  ComfyTaskDefinition,
   ComfyWorkflowRecipe
 } from './types.ts';
 
@@ -45,36 +46,6 @@ export interface CompiledWorkflow {
   modelId: string;
   recipeId: string;
   knowledgeVersion: string;
-}
-
-const TASK_WORKFLOW_NAMES: Record<ComfyWorkflowRecipe['task'], string> = {
-  t2i: '文生图',
-  i2i: '图生图参考生成',
-  inpaint: '局部遮罩重绘',
-  video: '图生视频工作流',
-  tts: '零样本语音克隆'
-};
-
-const TASK_TAG_NAMES: Record<ComfyWorkflowRecipe['task'], string> = {
-  t2i: '文生图',
-  i2i: '图生图',
-  inpaint: '局部重绘',
-  video: '视频生成',
-  tts: '语音合成 (TTS)'
-};
-
-function shouldApplyLora(
-  task: ComfyWorkflowRecipe['task'],
-  params: CompileWorkflowParams
-): boolean {
-  return Boolean(params.includeLora) && task !== 'tts';
-}
-
-function shouldApplyUpscale(
-  task: ComfyWorkflowRecipe['task'],
-  params: CompileWorkflowParams
-): boolean {
-  return Boolean(params.includeUpscale) && task !== 'video' && task !== 'tts';
 }
 
 function getPath(source: unknown, path: string): unknown {
@@ -326,13 +297,14 @@ function buildGroups(recipe: ComfyWorkflowRecipe): ComfyGroup[] {
 
 function buildNote(
   recipe: ComfyWorkflowRecipe,
+  task: ComfyTaskDefinition,
   model: ComfyModelProfile,
   raw: ComfyWorkflowRaw,
   params: CompileWorkflowParams
 ): string {
   const groupTitles = (raw.groups || []).map(group => group.title).join(' → ');
-  const loraApplied = shouldApplyLora(recipe.task, params);
-  const upscaleApplied = shouldApplyUpscale(recipe.task, params);
+  const loraApplied = Boolean(params.includeLora && task.supportsLora);
+  const upscaleApplied = Boolean(params.includeUpscale && task.supportsUpscale);
   const sampling = model.sampling
     ? `${loraApplied ? 8 : model.sampling.steps} 步 · CFG ${model.sampling.cfg} · ${model.sampling.sampler}/${model.sampling.scheduler}`
     : '非扩散采样任务';
@@ -366,7 +338,7 @@ export function compileWorkflow(
   recipe: ComfyWorkflowRecipe,
   model: ComfyModelProfile,
   params: CompileWorkflowParams,
-  knowledgeVersion: string
+  catalog: ComfyKnowledgeCatalog
 ): CompiledWorkflow {
   if (recipe.modelId !== model.id) {
     throw new Error(
@@ -375,6 +347,10 @@ export function compileWorkflow(
   }
   if (!model.tasks.includes(recipe.task)) {
     throw new Error(`Recipe ${recipe.id} task ${recipe.task} is not supported by ${model.id}`);
+  }
+  const task = catalog.taskById.get(recipe.task);
+  if (!task) {
+    throw new Error(`Recipe ${recipe.id} references unknown task: ${recipe.task}`);
   }
 
   const resolvedParams = {
@@ -412,15 +388,16 @@ export function compileWorkflow(
     version: 0.4
   };
 
-  if (shouldApplyLora(recipe.task, params)) {
+  const loraApplied = Boolean(params.includeLora && task.supportsLora);
+  const upscaleApplied = Boolean(params.includeUpscale && task.supportsUpscale);
+
+  if (loraApplied) {
     applyLora(raw);
   }
-  if (shouldApplyUpscale(recipe.task, params)) {
+  if (upscaleApplied) {
     applyUpscale(raw);
   }
 
-  const loraApplied = shouldApplyLora(recipe.task, params);
-  const upscaleApplied = shouldApplyUpscale(recipe.task, params);
   const modifierSuffix = loraApplied
     ? upscaleApplied
       ? ' (LoRA+超分放大)'
@@ -428,10 +405,10 @@ export function compileWorkflow(
     : upscaleApplied
       ? ' (超分放大)'
       : '';
-  const workflowName = `${model.family} ${TASK_WORKFLOW_NAMES[recipe.task]}${modifierSuffix}`;
+  const workflowName = `${model.family} ${task.workflowName}${modifierSuffix}`;
   const tags: { category: string; name: string }[] = [
     { category: 'model', name: model.family },
-    { category: 'task', name: TASK_TAG_NAMES[recipe.task] },
+    { category: 'task', name: task.tagName },
     { category: 'type', name: '完整工作流' }
   ];
   if (loraApplied) {
@@ -441,11 +418,11 @@ export function compileWorkflow(
   return {
     raw,
     workflowName,
-    description: `包含 ${raw.nodes.length} 个节点与 ${raw.groups?.length || 0} 个语义分组的 ${model.family} ${TASK_TAG_NAMES[recipe.task]}工作流。`,
-    noteMarkdown: buildNote(recipe, model, raw, params),
+    description: `包含 ${raw.nodes.length} 个节点与 ${raw.groups?.length || 0} 个语义分组的 ${model.family} ${task.tagName}工作流。`,
+    noteMarkdown: buildNote(recipe, task, model, raw, params),
     tags,
     modelId: model.id,
     recipeId: recipe.id,
-    knowledgeVersion
+    knowledgeVersion: catalog.knowledgeVersion
   };
 }

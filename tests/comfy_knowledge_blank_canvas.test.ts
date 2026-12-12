@@ -21,11 +21,12 @@ const emptyRaw: ComfyWorkflowRaw = {
   version: 0.4
 };
 
-function request(intent: string) {
+function request(intent: string, workflowOverride?: { modelId?: string; task?: string }) {
   return {
     requestId: 'req_blank',
     taskType: 'modify_workflow' as const,
-    userIntent: intent
+    userIntent: intent,
+    ...(workflowOverride ? { workflowOverride } : {})
   };
 }
 
@@ -76,4 +77,27 @@ test('blank canvas modification rejects a model that is not in the knowledge cat
   assert.ok(error && error.event === 'error');
   assert.equal(error.code, 'UNSUPPORTED_MODEL');
   assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('blank canvas modification rejects an empty instruction', () => {
+  const events = handleModifyWorkflow(request('   '), context(), '   ', {
+    knowledge
+  });
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'INTENT_REQUIRED');
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('blank canvas modification honors canonical retry hints', () => {
+  const intent = '创建一个工作流';
+  const events = handleModifyWorkflow(
+    request(intent, { modelId: 'z-image-turbo', task: 't2i' }),
+    context(),
+    intent,
+    { knowledge }
+  );
+  const proposal = events.find(event => event.event === 'proposal');
+  assert.ok(proposal);
+  assert.equal(events.some(event => event.event === 'error'), false);
 });

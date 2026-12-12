@@ -118,6 +118,7 @@ export function applyAgentStreamEventToMessage(
         errorCandidates: ev.candidates,
         errorTaskCandidates: ev.taskCandidates,
         errorTask: ev.task,
+        errorModelId: ev.modelId,
         errorModelName: ev.modelName
       };
     case 'done':

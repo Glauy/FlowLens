@@ -315,7 +315,13 @@ export const CopilotMessageFeed: React.FC<CopilotMessageFeedProps> = ({
                       onClick={() =>
                         onSendMessage(
                           buildModelCandidatePrompt(candidate, msg.errorTask),
-                          'product_command'
+                          'product_command',
+                          {
+                            workflowOverride: {
+                              modelId: candidate.id,
+                              task: msg.errorTask
+                            }
+                          }
                         )
                       }
                       className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-primary-border text-[11px] font-medium text-text-strong transition-colors cursor-pointer"
@@ -337,7 +343,13 @@ export const CopilotMessageFeed: React.FC<CopilotMessageFeedProps> = ({
                       onClick={() =>
                         onSendMessage(
                           buildTaskCandidatePrompt(candidate.label, msg.errorModelName),
-                          'product_command'
+                          'product_command',
+                          {
+                            workflowOverride: {
+                              modelId: msg.errorModelId,
+                              task: candidate.id
+                            }
+                          }
                         )
                       }
                       className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-border-base bg-surface-card hover:bg-state-hover hover:border-primary-border text-[11px] font-medium text-text-strong transition-colors cursor-pointer"

@@ -32,6 +32,15 @@ export interface ResolveWorkflowOptions {
    * Default is null: the resolver asks for a task instead of assuming t2i.
    */
   defaultTaskId?: ComfyKnowledgeTaskKind | null;
+  /**
+   * Canonical retry hint from a clickable error candidate. When present, the
+   * selected model id wins over free-text model detection.
+   */
+  explicitModelId?: string | null;
+  /**
+   * Canonical retry hint from a clickable task candidate.
+   */
+  explicitTask?: string | null;
 }
 
 interface Match<T> {
@@ -125,6 +134,46 @@ function detectModel(
   return { match: best, ambiguous };
 }
 
+interface UnsupportedAliasMatch<T> {
+  value: T;
+  mention: string;
+  matchLength: number;
+}
+
+function detectUnsupportedModelAlias(
+  intent: string,
+  catalog: ComfyKnowledgeCatalog
+): UnsupportedAliasMatch<ComfyModelProfile> | undefined {
+  let best: UnsupportedAliasMatch<ComfyModelProfile> | undefined;
+  for (const model of catalog.models) {
+    for (const alias of model.unsupportedAliases ?? []) {
+      if (!matchesAlias(intent, alias)) continue;
+      const length = normalize(alias).length;
+      if (!best || length > best.matchLength) {
+        best = { value: model, mention: alias, matchLength: length };
+      }
+    }
+  }
+  return best;
+}
+
+function detectUnsupportedTaskAlias(
+  intent: string,
+  catalog: ComfyKnowledgeCatalog
+): UnsupportedAliasMatch<ComfyTaskDefinition> | undefined {
+  let best: UnsupportedAliasMatch<ComfyTaskDefinition> | undefined;
+  for (const task of catalog.tasks) {
+    for (const alias of task.unsupportedAliases ?? []) {
+      if (!matchesAlias(intent, alias)) continue;
+      const length = normalize(alias).length;
+      if (!best || length > best.matchLength) {
+        best = { value: task, mention: alias, matchLength: length };
+      }
+    }
+  }
+  return best;
+}
+
 function summarize(model: ComfyModelProfile): ComfyModelSummary {
   return {
     id: model.id,
@@ -195,6 +244,23 @@ function candidatesForTask(
   return (task ? listModelsForTask(catalog, task) : [...catalog.models]).map(summarize);
 }
 
+function unsupportedModelMessage(
+  model: ComfyModelProfile,
+  mention: string,
+  catalog: ComfyKnowledgeCatalog,
+  taskName: string
+): string {
+  return [
+    `当前知识库仅支持「${model.displayName}」，未收录「${mention}」，因此没有创建任何内容。`,
+    '',
+    `已支持：${allCapabilities(catalog)}。`,
+    '',
+    taskName
+      ? `如需「${taskName}」，请改用已支持的模型或版本后重试。`
+      : '请改用已支持的模型或版本后重试。'
+  ].join('\n');
+}
+
 export function resolveWorkflowIntent(
   intent: string,
   catalog: ComfyKnowledgeCatalog,
@@ -203,31 +269,121 @@ export function resolveWorkflowIntent(
   const text = intent.trim();
   const taskDetection = detectTask(text, catalog);
   const detection = detectModel(text, catalog);
-  const versionMismatch = extractUnsupportedModelVersionMention(text, catalog);
 
-  if (versionMismatch) {
-    const task = taskDetection.match;
-    const taskName = task ? taskLabel(catalog, task) : '';
+  const explicitModelId = options.explicitModelId?.trim() || undefined;
+  const explicitModel = explicitModelId
+    ? catalog.modelById.get(explicitModelId)
+    : undefined;
+  const explicitTaskValue = options.explicitTask?.trim() || undefined;
+  const explicitTask =
+    explicitTaskValue &&
+    catalog.taskById.has(explicitTaskValue as ComfyKnowledgeTaskKind)
+      ? (explicitTaskValue as ComfyKnowledgeTaskKind)
+      : undefined;
+
+  if (explicitModelId && !explicitModel) {
+    const task = explicitTask ?? taskDetection.match;
     return {
       status: 'unsupported',
-      code: 'UNSUPPORTED_MODEL_VERSION',
+      code: 'UNKNOWN_MODEL',
       task,
-      requestedModel: versionMismatch.mention,
+      requestedModel: explicitModelId,
       candidates: candidatesForTask(catalog, task),
       message: [
-        `当前知识库仅支持「${versionMismatch.model.displayName}」，未收录「${versionMismatch.mention}」，因此没有创建任何内容。`,
+        `当前知识库未收录模型 ID「${explicitModelId}」，因此没有创建任何内容。`,
         '',
         `已支持：${allCapabilities(catalog)}。`,
         '',
-        taskName
-          ? `如需「${taskName}」，请改用已支持的模型版本后重试。`
-          : '请改用已支持的模型版本后重试。'
+        '请重新选择已支持的模型后重试。'
       ].join('\n')
     };
   }
 
-  if (taskDetection.ambiguous) {
-    const model = detection.match?.value;
+  if (explicitTaskValue && !explicitTask) {
+    return {
+      status: 'unsupported',
+      code: 'UNSUPPORTED_TASK',
+      candidates: candidatesForTask(catalog, undefined),
+      message: [
+        `当前知识库不支持任务「${explicitTaskValue}」，因此没有创建任何内容。`,
+        '',
+        `当前支持：${catalog.tasks.map(task => task.label).join('/')}。`,
+        '',
+        '请重新选择受支持的任务后重试。'
+      ].join('\n')
+    };
+  }
+
+  const model = explicitModel ?? detection.match?.value;
+
+  if (!explicitModelId) {
+    const unsupportedModel = detectUnsupportedModelAlias(text, catalog);
+    if (unsupportedModel) {
+      const task = taskDetection.match;
+      return {
+        status: 'unsupported',
+        code: 'UNSUPPORTED_MODEL_VARIANT',
+        task,
+        requestedModel: unsupportedModel.mention,
+        candidates: candidatesForTask(catalog, task),
+        message: unsupportedModelMessage(
+          unsupportedModel.value,
+          unsupportedModel.mention,
+          catalog,
+          task ? taskLabel(catalog, task) : ''
+        )
+      };
+    }
+
+    const versionMismatch = extractUnsupportedModelVersionMention(text, catalog);
+    if (versionMismatch) {
+      const task = taskDetection.match;
+      return {
+        status: 'unsupported',
+        code: 'UNSUPPORTED_MODEL_VERSION',
+        task,
+        requestedModel: versionMismatch.mention,
+        candidates: candidatesForTask(catalog, task),
+        message: unsupportedModelMessage(
+          versionMismatch.model,
+          versionMismatch.mention,
+          catalog,
+          task ? taskLabel(catalog, task) : ''
+        )
+      };
+    }
+  }
+
+  if (!explicitTask) {
+    const unsupportedTask = detectUnsupportedTaskAlias(text, catalog);
+    if (unsupportedTask) {
+      const taskDefinition = unsupportedTask.value;
+      const candidates = listModelsForTask(catalog, taskDefinition.id).map(summarize);
+      return {
+        status: 'unsupported',
+        code: 'UNSUPPORTED_TASK_VARIANT',
+        task: taskDefinition.id,
+        requestedModel: model?.displayName,
+        candidates,
+        message: [
+          `当前知识库不支持「${unsupportedTask.mention}」，仅支持「${taskDefinition.label}」，因此没有创建任何内容。`,
+          '',
+          model
+            ? `当前模型「${model.displayName}」支持：${model.tasks
+                .map(item => taskLabel(catalog, item))
+                .join('/')}。`
+            : '',
+          `支持「${taskDefinition.label}」的模型：${
+            candidates.map(item => item.displayName).join('、') || '暂无'
+          }。`
+        ]
+          .filter(Boolean)
+          .join('\n')
+      };
+    }
+  }
+
+  if (!explicitTask && taskDetection.ambiguous) {
     const matchedTasks = taskDetection.matches
       .map(id => catalog.taskById.get(id))
       .filter((task): task is ComfyTaskDefinition => Boolean(task));
@@ -241,8 +397,8 @@ export function resolveWorkflowIntent(
     );
   }
 
-  if (detection.ambiguous) {
-    const task = taskDetection.match;
+  if (!explicitModel && detection.ambiguous) {
+    const task = explicitTask ?? taskDetection.match;
     return {
       status: 'unsupported',
       code: 'AMBIGUOUS_MODEL',
@@ -252,7 +408,7 @@ export function resolveWorkflowIntent(
         `当前请求同时匹配了多个模型，无法确定要创建哪一个，因此没有创建任何内容。`,
         '',
         `可用模型：${candidatesForTask(catalog, task)
-          .map(model => model.displayName)
+          .map(item => item.displayName)
           .join('、') || '暂无'}。`,
         '',
         '请明确指定一个模型后重试。'
@@ -260,16 +416,18 @@ export function resolveWorkflowIntent(
     };
   }
 
-  let task = taskDetection.match;
-  if (!task && options.defaultTaskId && catalog.taskById.has(options.defaultTaskId)) {
-    const candidate = options.defaultTaskId;
-    if (!detection.match || detection.match.value.tasks.includes(candidate)) {
-      task = candidate;
-    }
+  let task = explicitTask ?? taskDetection.match;
+  if (
+    !explicitTask &&
+    !task &&
+    options.defaultTaskId &&
+    catalog.taskById.has(options.defaultTaskId) &&
+    (!model || model.tasks.includes(options.defaultTaskId))
+  ) {
+    task = options.defaultTaskId;
   }
 
   if (!task) {
-    const model = detection.match?.value;
     const tasks = model
       ? catalog.tasks.filter(item => model.tasks.includes(item.id))
       : [...catalog.tasks];
@@ -278,8 +436,7 @@ export function resolveWorkflowIntent(
 
   const taskName = taskLabel(catalog, task);
 
-  if (detection.match) {
-    const model = detection.match.value;
+  if (model) {
     if (!model.tasks.includes(task)) {
       return {
         status: 'unsupported',
@@ -302,7 +459,7 @@ export function resolveWorkflowIntent(
     return { status: 'ready', model, task };
   }
 
-  const unknownModel = extractUnknownModelMention(text, catalog);
+  const unknownModel = explicitModelId ? undefined : extractUnknownModelMention(text, catalog);
   if (unknownModel) {
     return {
       status: 'unsupported',
@@ -320,7 +477,7 @@ export function resolveWorkflowIntent(
     };
   }
 
-  if (options.defaultModelId) {
+  if (!explicitModelId && options.defaultModelId) {
     const defaultModel = catalog.modelById.get(options.defaultModelId);
     if (defaultModel && defaultModel.tasks.includes(task)) {
       return { status: 'ready', model: defaultModel, task };

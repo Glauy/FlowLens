@@ -34,7 +34,7 @@
 | P1 Schema/模型档案 | ✅ 完成 | JSON 目录、zod 校验、Host loader、`knowledge:validate` |
 | P2 Resolver | ✅ 完成 | 判别联合解析、未知模型守卫、创建入口接入 |
 | P3 Recipe/Compiler | ✅ 完成 | 10 份配方、声明式编译器、LoRA/超分后处理、基线等价测试 |
-| P4 Pack/UI 接入 | ✅ 完成 | 创建与空白画布走编译器；模型/任务候选可点击；未知版本与未知任务拒绝 |
+| P4 Pack/UI 接入 | ✅ 完成 | 创建与空白画布走编译器；模型/任务候选带 canonical override；未知版本/变体/任务拒绝 |
 | P5 知识管理 | 🟡 部分完成 | 只读 `/api/v1/assistant/knowledge` 与「ComfyUI 能力目录」只读 UI 已提供；SQLite 覆盖层/导入导出待做 |
 
 旧 `comfyGraphSynthesizer.ts`、`pipelineSynthesizers.ts`、`graphBuilder.ts` 和代码内 `modelCatalog.ts` 已移除，运行时不再依赖模型 `if/else`。
@@ -117,6 +117,7 @@ server/agent/hosts/flowlens/
 | `family` | string | 是 | 展示家族，例如 `Z-Image` |
 | `displayName` | string | 是 | 展示名称 |
 | `aliases` | string[] | 是 | 用户可能输入的名称，必须全局唯一 |
+| `unsupportedAliases` | string[] | 否 | 已明确不支持的变体名，例如 `SDXL Turbo`、`Flux Schnell`；解析时优先拒绝 |
 | `tasks` | TaskKind[] | 是 | 支持的任务，唯一能力来源 |
 | `loaders` | LoaderProfile | 是 | UNET / CLIP / VAE 节点与文件 |
 | `sampling` | SamplingProfile | 是 | 默认采样参数 |
@@ -224,6 +225,23 @@ server/agent/hosts/flowlens/
 
 Compiler 只允许解析白名单变量；未知引用必须报错。
 
+### 4.7 TaskDefinition
+
+| 字段 | 类型 | 必填 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `id` | TaskKind | 是 | `t2i` / `i2i` / `inpaint` / `video` / `tts` |
+| `label` | string | 是 | 展示名称 |
+| `aliases` | string[] | 是 | 受支持的任务别名 |
+| `unsupportedAliases` | string[] | 否 | 明确不支持的任务变体，例如 `文生视频`、`换脸`、`扩图` |
+| `workflowName` | string | 是 | 工作流标题中的任务后缀 |
+| `tagName` | string | 是 | 任务标签展示名 |
+| `defaultPositivePrompt` | string | 是 | 未提供提示词时的默认正向提示词 |
+| `defaultNegativePrompt` | string | 是 | 默认负向提示词，可为空 |
+| `supportsLora` | boolean | 是 | 是否允许 LoRA 后处理 |
+| `supportsUpscale` | boolean | 是 | 是否允许超分后处理 |
+
+任务展示名、标签和默认提示词属于知识数据，Compiler 不再硬编码任务 `if/else`。
+
 ---
 
 ## 5. 解析契约
@@ -265,7 +283,9 @@ type WorkflowResolution =
       code:
         | 'UNKNOWN_MODEL'
         | 'UNSUPPORTED_MODEL_VERSION'
+        | 'UNSUPPORTED_MODEL_VARIANT'
         | 'UNSUPPORTED_TASK'
+        | 'UNSUPPORTED_TASK_VARIANT'
         | 'AMBIGUOUS_MODEL';
       requestedModel?: string;
       task?: TaskKind;
@@ -276,18 +296,21 @@ type WorkflowResolution =
 
 ### 解析规则
 
-1. 先从任务词表识别 `TaskKind`；未提到任务时返回 `needs_task`，除非产品显式配置 `defaultTaskId`。
-2. 再从模型档案的标识（`id` / `displayName` / `aliases`）做最长匹配。
-3. 模型家族命中但版本不在档案中（如 `Wan 2.2`、`Flux.2`）→ `UNSUPPORTED_MODEL_VERSION`，不得回退到旧版本。
-4. 命中模型：
+1. 可点击候选发起的重试会携带 `workflowOverride = { modelId, task }`；显式 id 优先于自由文本。
+2. 命中模型的 `unsupportedAliases`（如 `SDXL Turbo`、`Flux Schnell`）→ `UNSUPPORTED_MODEL_VARIANT`。
+3. 模型家族命中但版本不在档案中（如 `Flux.2`、`Wan 2.3`）→ `UNSUPPORTED_MODEL_VERSION`，不得回退到旧版本。
+4. 命中任务的 `unsupportedAliases`（如 `文生视频`、`换脸`）→ `UNSUPPORTED_TASK_VARIANT`，并给出最近的受支持任务候选。
+5. 再从任务词表识别 `TaskKind`；未提到任务时返回 `needs_task`，除非产品显式配置 `defaultTaskId`。
+6. 再从模型档案的标识（`id` / `displayName` / `aliases`）做最长匹配。
+7. 命中模型：
    - 模型不存在 → `UNKNOWN_MODEL`
    - 模型存在但任务不在 `tasks` → `UNSUPPORTED_TASK`
    - 匹配多个模型 → `AMBIGUOUS_MODEL`
    - 全部通过 → `ready`
-5. 未命中模型：
+8. 未命中模型：
    - **推荐**：返回 `needs_model`，由 UI 让用户选择
    - **不允许**：静默默认 Flux
-6. 所有 `unsupported` / `needs_model` / `needs_task` 都不得产生 `proposal` / `artifact` / 数据库写入。
+9. 所有 `unsupported` / `needs_model` / `needs_task` 都不得产生 `proposal` / `artifact` / 数据库写入。
 
 ### 默认任务策略
 
@@ -514,7 +537,9 @@ Host 加载 JSON 后注入，Pack 不读文件。
 | Recipe 与 ComfyUI 版本不兼容 | requirements 记录节点/模型；本地 `/object_info` 核验 |
 | 别名冲突 | 全局唯一校验 |
 | 中文模型名识别不全 | UI 模型选择器；未识别时 `needs_model`，不默认 Flux |
-| 旧版本模型被误当新版本 | 版本声明守卫；`Wan 2.2` / `Flux.2` 等返回 `UNSUPPORTED_MODEL_VERSION` |
+| 旧版本模型被误当新版本 | 版本声明守卫；`Flux.2` / `Wan 2.3` 等返回 `UNSUPPORTED_MODEL_VERSION` |
+| 模型变体被误当基础模型 | 模型档案 `unsupportedAliases`；`SDXL Turbo` / `Flux Schnell` 等返回 `UNSUPPORTED_MODEL_VARIANT` |
+| 任务变体被误当受支持任务 | 任务档案 `unsupportedAliases`；`文生视频` / `换脸` / `扩图` 明确拒绝并给出最近替代任务 |
 | 未提到任务时生成错误任务 | `needs_task` + 可点击任务候选；不静默套用 `t2i` |
 | LLM 乱生成节点 | 只允许选择 model/recipe，拓扑由 Compiler 决定 |
 | 重构导致已有模型退化 | P0 基线快照 + P3 golden diff |

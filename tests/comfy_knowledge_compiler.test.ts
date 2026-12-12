@@ -12,6 +12,7 @@ import {
   compileWorkflow,
   findRecipeForModelTask
 } from '../server/agent/packs/flowlens/knowledge/compiler.ts';
+import { buildWorkflowParamsFromIntent } from '../server/agent/packs/flowlens/knowledge/params.ts';
 import type { ComfyWorkflowRaw } from '../src/types/workflow.ts';
 
 const catalog = loadComfyKnowledge();
@@ -69,7 +70,7 @@ for (const model of catalog.models) {
           negativePrompt: 'baseline negative prompt',
           seed: 123456
         },
-        catalog.knowledgeVersion
+        catalog
       );
       const file = path.join(FIXTURE_DIR, fixtureName(model.family, task));
       assert.ok(fs.existsSync(file), `Missing baseline fixture: ${file}`);
@@ -78,9 +79,32 @@ for (const model of catalog.models) {
       assertLinkTopology(compiled.raw);
       assert.equal(compiled.modelId, model.id);
       assert.equal(compiled.recipeId, recipe.id);
+      assert.equal(compiled.knowledgeVersion, catalog.knowledgeVersion);
+      const taskDefinition = catalog.taskById.get(task);
+      assert.ok(taskDefinition);
+      assert.ok(compiled.workflowName.includes(taskDefinition.workflowName));
+      assert.ok(
+        compiled.tags.some(
+          tag => tag.category === 'task' && tag.name === taskDefinition.tagName
+        )
+      );
     });
   }
 }
+
+test('workflow params come from task knowledge data', () => {
+  const tts = catalog.taskById.get('tts');
+  assert.ok(tts);
+  const ttsParams = buildWorkflowParamsFromIntent('克隆这段声音', tts);
+  assert.equal(ttsParams.positivePrompt, tts.defaultPositivePrompt);
+  assert.equal(ttsParams.negativePrompt, tts.defaultNegativePrompt);
+
+  const video = catalog.taskById.get('video');
+  assert.ok(video);
+  const videoParams = buildWorkflowParamsFromIntent('"海边日落" 图生视频', video);
+  assert.ok(videoParams.positivePrompt.startsWith('海边日落, '));
+  assert.ok(videoParams.positivePrompt.includes(video.defaultPositivePrompt));
+});
 
 test('recipe compiler applies LoRA and upscale modifiers', () => {
   const model = catalog.modelById.get('flux-1-dev');
@@ -96,7 +120,7 @@ test('recipe compiler applies LoRA and upscale modifiers', () => {
       includeLora: true,
       includeUpscale: true
     },
-    catalog.knowledgeVersion
+    catalog
   );
 
   const types = compiled.raw.nodes.map(node => node.type);
@@ -140,7 +164,7 @@ test('recipe compiler does not advertise skipped modifiers for TTS and video', (
       includeLora: true,
       includeUpscale: true
     },
-    catalog.knowledgeVersion
+    catalog
   );
   const ttsTypes = ttsCompiled.raw.nodes.map(node => node.type);
   assert.equal(ttsTypes.includes('LoraLoaderModelOnly'), false);
@@ -158,7 +182,7 @@ test('recipe compiler does not advertise skipped modifiers for TTS and video', (
       negativePrompt: '',
       includeUpscale: true
     },
-    catalog.knowledgeVersion
+    catalog
   );
   const videoTypes = videoCompiled.raw.nodes.map(node => node.type);
   assert.equal(videoTypes.includes('ImageUpscaleWithModel'), false);
@@ -176,7 +200,7 @@ test('recipe compiler rejects a recipe/model mismatch', () => {
         recipe,
         flux,
         { positivePrompt: 'x', negativePrompt: 'y' },
-        catalog.knowledgeVersion
+        catalog
       ),
     /belongs to/
   );

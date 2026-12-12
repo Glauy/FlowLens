@@ -426,11 +426,11 @@ test('create handler requires an explicit task when the intent omits one', () =>
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
-test('create handler rejects unsupported model versions', () => {
-  const intent = '创建一个 Wan 2.2 图生视频工作流';
+test('create handler rejects unsupported model variants', () => {
+  const intent = '创建一个 SDXL Turbo 文生图工作流';
   const events = handleCreateWorkflow(
     {
-      requestId: 'req_bad_version',
+      requestId: 'req_bad_variant',
       taskType: 'create_workflow',
       userIntent: intent
     },
@@ -440,9 +440,52 @@ test('create handler rejects unsupported model versions', () => {
   );
   const error = events.find(event => event.event === 'error');
   assert.ok(error && error.event === 'error');
-  assert.equal(error.code, 'UNSUPPORTED_MODEL_VERSION');
-  assert.match(error.message, /Wan 2\.2/);
+  assert.equal(error.code, 'UNSUPPORTED_MODEL_VARIANT');
+  assert.match(error.message, /SDXL Turbo/);
   assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('create handler rejects unsupported task variants', () => {
+  const intent = '创建一个 Wan 2.1 文生视频工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_bad_task_variant',
+      taskType: 'create_workflow',
+      userIntent: intent
+    },
+    intent,
+    false,
+    { knowledge: knowledgeCatalog }
+  );
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'UNSUPPORTED_TASK_VARIANT');
+  assert.equal(error.task, 'video');
+  assert.match(error.message, /文生视频/);
+  assert.ok(error.candidates?.some(candidate => candidate.id === 'wan-2-1'));
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+});
+
+test('create handler honors canonical retry hints', () => {
+  const intent = '创建一个工作流';
+  const events = handleCreateWorkflow(
+    {
+      requestId: 'req_retry_hint',
+      taskType: 'create_workflow',
+      userIntent: intent,
+      workflowOverride: {
+        modelId: 'z-image-turbo',
+        task: 't2i'
+      }
+    },
+    intent,
+    false,
+    { knowledge: knowledgeCatalog }
+  );
+  const proposal = events.find(event => event.event === 'proposal');
+  assert.ok(proposal);
+  const error = events.find(event => event.event === 'error');
+  assert.equal(error, undefined);
 });
 
 test('create handler uses the catalog for a ready model and task', () => {

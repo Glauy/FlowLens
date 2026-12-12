@@ -3,30 +3,65 @@
     "id": "t2i",
     "label": "文生图",
     "aliases": ["文生图", "文字生成图片", "text to image", "t2i"],
-    "description": "从文本提示词生成静态图像"
+    "unsupportedAliases": ["3D生成", "3D 生成", "3d generation", "text to 3d", "文字生成3D"],
+    "description": "从文本提示词生成静态图像",
+    "workflowName": "文生图",
+    "tagName": "文生图",
+    "defaultPositivePrompt": "masterpiece, ultra detailed studio lighting, sharp focus, editorial composition, natural film grain",
+    "defaultNegativePrompt": "blurry, low quality, artifacts, watermark, distorted anatomy",
+    "supportsLora": true,
+    "supportsUpscale": true
   },
   {
     "id": "i2i",
     "label": "图生图",
     "aliases": ["图生图", "图片生成图片", "image to image", "i2i", "参考图", "垫图", "换装"],
-    "description": "基于输入图像生成新的静态图像"
+    "unsupportedAliases": ["换脸", "face swap", "faceswap"],
+    "description": "基于输入图像生成新的静态图像",
+    "workflowName": "图生图参考生成",
+    "tagName": "图生图",
+    "defaultPositivePrompt": "masterpiece, ultra detailed studio lighting, sharp focus, editorial composition, natural film grain",
+    "defaultNegativePrompt": "blurry, low quality, artifacts, watermark, distorted anatomy",
+    "supportsLora": true,
+    "supportsUpscale": true
   },
   {
     "id": "inpaint",
     "label": "局部重绘",
     "aliases": ["局部重绘", "重绘", "inpaint", "遮罩重绘", "修图", "擦除"],
-    "description": "对输入图像的局部区域进行遮罩重绘"
+    "unsupportedAliases": ["扩图", "outpainting", "outpaint"],
+    "description": "对输入图像的局部区域进行遮罩重绘",
+    "workflowName": "局部遮罩重绘",
+    "tagName": "局部重绘",
+    "defaultPositivePrompt": "seamless texture reconstruction matching surrounding illumination, clean natural edges",
+    "defaultNegativePrompt": "blurry, low quality, artifacts, watermark, distorted anatomy",
+    "supportsLora": true,
+    "supportsUpscale": true
   },
   {
     "id": "video",
     "label": "图生视频",
     "aliases": ["图生视频", "首帧生成视频", "i2v"],
-    "description": "从首帧图像生成视频"
+    "unsupportedAliases": ["文生视频", "text to video", "t2v"],
+    "description": "从首帧图像生成视频",
+    "workflowName": "图生视频工作流",
+    "tagName": "视频生成",
+    "defaultPositivePrompt": "cinematic camera push in, smooth atmospheric motion, volumetric rim light, 24fps film aesthetic",
+    "defaultNegativePrompt": "blurry, low quality, artifacts, watermark, distorted anatomy",
+    "supportsLora": true,
+    "supportsUpscale": false
   },
   {
     "id": "tts",
     "label": "语音克隆",
     "aliases": ["语音克隆", "声音克隆", "零样本语音", "tts", "配音", "克隆声音"],
-    "description": "基于参考音频进行零样本语音合成"
+    "unsupportedAliases": ["音频生成", "音乐生成", "music generation"],
+    "description": "基于参考音频进行零样本语音合成",
+    "workflowName": "零样本语音克隆",
+    "tagName": "语音合成 (TTS)",
+    "defaultPositivePrompt": "你好，我是 FlowLens 生成的语音克隆示例，请用自然温和、清晰沉稳的语调朗读这段内容。",
+    "defaultNegativePrompt": "",
+    "supportsLora": false,
+    "supportsUpscale": false
   }
 ]

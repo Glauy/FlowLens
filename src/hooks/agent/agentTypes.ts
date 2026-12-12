@@ -71,6 +71,7 @@ export interface AgentMessage {
   errorCandidates?: AgentModelCandidate[];
   errorTaskCandidates?: AgentTaskCandidate[];
   errorTask?: string;
+  errorModelId?: string;
   errorModelName?: string;
   profileName?: string;
   createdAt: number;
@@ -85,6 +86,11 @@ export interface SendMessageOptions {
   targetWorkflowIds?: string[];
   overrideSelectedNodeIds?: string[];
   imageAttachments?: AgentImageAttachment[];
+  /** Canonical retry hint emitted by clickable model/task error candidates. */
+  workflowOverride?: {
+    modelId?: string;
+    task?: string;
+  };
 }
 
 export interface UseProductAgentOptions {

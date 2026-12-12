@@ -43,18 +43,56 @@ export function createComfyKnowledgeCatalog(
   const taskIds = input.tasks.map(task => task.id);
   assertUnique(taskIds, 'task id');
   const taskById = new Map(input.tasks.map(task => [task.id, task]));
+
   const taskAliasOwners = new Map<string, string>();
   for (const task of input.tasks) {
     for (const alias of task.aliases) {
       const key = normalizeAlias(alias);
-      if (!key) {
-        throw new Error(`Task ${task.id} contains an empty alias`);
-      }
       const owner = taskAliasOwners.get(key);
       if (owner && owner !== task.id) {
         throw new Error(`Task alias "${alias}" is shared by ${owner} and ${task.id}`);
       }
       taskAliasOwners.set(key, task.id);
+    }
+  }
+
+  const taskIdentifierOwners = new Map<string, string>();
+  for (const task of input.tasks) {
+    for (const identifier of [task.id, task.label, ...task.aliases]) {
+      const key = normalizeAlias(identifier);
+      if (!key) {
+        throw new Error(`Task ${task.id} contains an empty identifier`);
+      }
+      const owner = taskIdentifierOwners.get(key);
+      if (owner && owner !== task.id) {
+        throw new Error(
+          `Task identifier "${identifier}" is shared by ${owner} and ${task.id}`
+        );
+      }
+      taskIdentifierOwners.set(key, task.id);
+    }
+  }
+  const taskIdentifiers = new Set(taskIdentifierOwners.keys());
+
+  const unsupportedTaskAliasOwners = new Map<string, string>();
+  for (const task of input.tasks) {
+    for (const alias of task.unsupportedAliases ?? []) {
+      const key = normalizeAlias(alias);
+      if (!key) {
+        throw new Error(`Task ${task.id} contains an empty unsupported alias`);
+      }
+      if (taskIdentifiers.has(key)) {
+        throw new Error(
+          `Unsupported task alias "${alias}" of ${task.id} is also a supported task identifier`
+        );
+      }
+      const owner = unsupportedTaskAliasOwners.get(key);
+      if (owner && owner !== task.id) {
+        throw new Error(
+          `Unsupported task alias "${alias}" is shared by ${owner} and ${task.id}`
+        );
+      }
+      unsupportedTaskAliasOwners.set(key, task.id);
     }
   }
 
@@ -90,17 +128,47 @@ export function createComfyKnowledgeCatalog(
     }
   }
 
-  const modelById = new Map(input.models.map(model => [model.id, model]));
+  const modelIdentifierOwners = new Map<string, string>();
   for (const model of input.models) {
-    for (const identifier of [model.id, model.displayName]) {
-      const owner = aliasOwners.get(normalizeAlias(identifier));
+    for (const identifier of [model.id, model.displayName, ...model.aliases]) {
+      const key = normalizeAlias(identifier);
+      if (!key) {
+        throw new Error(`Model ${model.id} contains an empty identifier`);
+      }
+      const owner = modelIdentifierOwners.get(key);
       if (owner && owner !== model.id) {
         throw new Error(
-          `Model identifier "${identifier}" of ${model.id} is already an alias of ${owner}`
+          `Model identifier "${identifier}" is shared by ${owner} and ${model.id}`
         );
       }
+      modelIdentifierOwners.set(key, model.id);
     }
   }
+  const supportedModelIdentifiers = new Set(modelIdentifierOwners.keys());
+
+  const unsupportedModelAliasOwners = new Map<string, string>();
+  for (const model of input.models) {
+    for (const alias of model.unsupportedAliases ?? []) {
+      const key = normalizeAlias(alias);
+      if (!key) {
+        throw new Error(`Model ${model.id} contains an empty unsupported alias`);
+      }
+      if (supportedModelIdentifiers.has(key)) {
+        throw new Error(
+          `Unsupported model alias "${alias}" of ${model.id} is also a supported model identifier`
+        );
+      }
+      const owner = unsupportedModelAliasOwners.get(key);
+      if (owner && owner !== model.id) {
+        throw new Error(
+          `Unsupported model alias "${alias}" is shared by ${owner} and ${model.id}`
+        );
+      }
+      unsupportedModelAliasOwners.set(key, model.id);
+    }
+  }
+
+  const modelById = new Map(input.models.map(model => [model.id, model]));
   const recipeIds = input.recipes.map(recipe => recipe.id);
   assertUnique(recipeIds, 'recipe id');
   const recipeById = new Map<string, ComfyWorkflowRecipe>();
