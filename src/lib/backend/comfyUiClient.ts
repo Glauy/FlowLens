@@ -298,7 +298,13 @@ export async function fetchLocalComfyUiOutputDataUrl(
   comfyUrl?: string,
   signal?: AbortSignal,
   mode: ComfyExecutionMode = 'live'
-): Promise<{ filename: string; mimeType: string; size: number; dataUrl: string }> {
+): Promise<{
+  filename: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+  nodeId?: string;
+}> {
   const query = new URLSearchParams({
     mode,
     filename: output.filename,
@@ -328,7 +334,8 @@ export async function fetchLocalComfyUiOutputDataUrl(
     filename: output.filename,
     mimeType: blob.type || 'image/png',
     size: blob.size,
-    dataUrl
+    dataUrl,
+    nodeId: output.nodeId
   };
 }
 

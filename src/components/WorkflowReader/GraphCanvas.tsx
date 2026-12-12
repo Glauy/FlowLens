@@ -588,6 +588,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                 }
                 assets={assets}
                 workflowAssetLinks={workflowAssetLinks}
+                runOutputs={comfyRunner?.capturedOutputs}
                 onSelect={(nId, isShift) => {
                   if (isShift) {
                     const next = new Set(selectedNodeIds);

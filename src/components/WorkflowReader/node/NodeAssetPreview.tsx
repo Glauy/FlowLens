@@ -87,6 +87,8 @@ interface NodeAssetPreviewProps {
   matchedAsset: AssetRecord | null;
   explicitBoundAsset: AssetRecord | null;
   isMediaNode: boolean;
+  isOutputNode?: boolean;
+  runOutputLabel?: string;
   hasDividerAbove: boolean;
   onBindAsset?: (node: ComfyNode) => void;
   onPreviewAsset?: (asset: AssetRecord) => void;
@@ -97,6 +99,8 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
   matchedAsset,
   explicitBoundAsset,
   isMediaNode,
+  isOutputNode = false,
+  runOutputLabel,
   hasDividerAbove,
   onBindAsset,
   onPreviewAsset
@@ -112,6 +116,20 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
 
   if (!matchedAsset) {
     if (!isMediaNode) return null;
+    if (isOutputNode) {
+      return (
+        <div
+          className={`${hasDividerAbove ? 'mt-2' : ''} border border-dashed border-border-base bg-surface-sunken rounded-md p-2.5 flex flex-col items-center justify-center text-center`}
+          title="模拟占位或真实运行结果会自动显示在这里"
+        >
+          <div className="flex items-center gap-1.5 text-text-muted mb-0.5">
+            <Play className="w-3 h-3 text-primary-text" />
+            <span className="text-[10px] font-semibold">运行后在此显示输出</span>
+          </div>
+          <span className="text-[9px] text-text-subtle">模拟占位或真实结果</span>
+        </div>
+      );
+    }
     return (
       <div
         onClick={e => {
@@ -140,13 +158,22 @@ export const NodeAssetPreview: React.FC<NodeAssetPreviewProps> = ({
             e.stopPropagation();
             onPreviewAsset?.(matchedAsset);
           }}
-          title="点击查看高精原图"
+          title={
+            runOutputLabel === '模拟占位'
+              ? '模拟模式不执行真实扩散，此图为确定性占位预览；真实出图请切换到「真实」'
+              : '点击查看高精原图'
+          }
         >
           <img
             src={matchedAsset.dataUrl}
             alt={matchedAsset.name}
             className="w-full h-36 object-cover group-hover/img:scale-105 transition-transform duration-300"
           />
+          {runOutputLabel && (
+            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-surface-popover/95 text-text-strong border border-border-base z-10 select-none">
+              {runOutputLabel}
+            </span>
+          )}
           {explicitBoundAsset && (
             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-status-success-base text-status-success-on flex items-center gap-1 z-10 select-none">
               <span className="w-1.5 h-1.5 rounded-full bg-status-success-on" />

@@ -243,14 +243,14 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
       </div>
       <div className="flex items-center gap-1.5 text-[11px] text-text-muted pl-1.5 border-l border-border-subtle">
         <span className="whitespace-nowrap">
-          {runner.executionMode === 'sim' ? '模拟效果预览' : '真实出图已归档'}
+          {runner.executionMode === 'sim' ? '模拟占位预览' : '真实出图已归档'}
         </span>
         {runner.executionMode === 'sim' && (
           <button
             type="button"
             onClick={() => void runner.handleArchiveCapturedOutputs()}
             className="h-6 px-2 rounded bg-primary-soft hover:opacity-90 border border-primary-border text-primary-text text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-opacity whitespace-nowrap"
-            title="将此模拟输出保存到工作流「素材关联」"
+            title="将此模拟占位输出保存到工作流「素材关联」"
           >
             <BookmarkPlus className="w-3 h-3" />
             <span>归档</span>
@@ -341,7 +341,7 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
                   ? 'bg-surface-card text-text-strong shadow-card'
                   : 'text-text-muted hover:text-text-strong'
               }`}
-              title="提交至后端模拟 ComfyUI 引擎运行，走完整 DAG 校验与 WS 事件推送链路"
+              title="提交至后端模拟 ComfyUI 引擎运行，走完整 DAG 校验与 WS 事件推送链路；不执行真实扩散，输出为占位预览"
             >
               <Activity className="w-3 h-3 text-primary-text" />
               <span>模拟</span>
@@ -406,7 +406,7 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
             }`}
             title={
               runner.executionMode === 'sim'
-                ? '推送工作流至后端模拟引擎执行并实时预览'
+                ? '推送工作流至后端模拟引擎执行并实时预览（占位图，不执行真实扩散）'
                 : '推送工作流至本机 ComfyUI 队列执行'
             }
           >
@@ -531,7 +531,7 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
                   ? 'bg-surface-card text-text-strong shadow-card'
                   : 'text-text-muted hover:text-text-strong'
               }`}
-              title="提交至后端模拟 ComfyUI 引擎运行，走完整 DAG 校验与 WS 事件推送链路"
+              title="提交至后端模拟 ComfyUI 引擎运行，走完整 DAG 校验与 WS 事件推送链路；不执行真实扩散，输出为占位预览"
             >
               <Activity className="w-3 h-3 text-primary-text" />
               <span>模拟</span>
@@ -619,7 +619,7 @@ export const CanvasExecutionBar: React.FC<CanvasExecutionBarProps> = ({
             }`}
             title={
               runner.executionMode === 'sim'
-                ? '推送工作流至后端模拟引擎执行并实时预览'
+                ? '推送工作流至后端模拟引擎执行并实时预览（占位图，不执行真实扩散）'
                 : '推送工作流至本机 ComfyUI 队列执行'
             }
           >

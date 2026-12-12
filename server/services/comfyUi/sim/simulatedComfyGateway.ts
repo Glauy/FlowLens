@@ -554,7 +554,8 @@ export class SimulatedComfyUiGateway implements IComfyUiGateway {
         const descriptor: ComfyUiQueuedOutputDescriptor = {
           filename,
           subfolder,
-          type: 'output'
+          type: 'output',
+          nodeId: node.nodeId
         };
         const pngBuffer = renderSimulatedOutputPng({
           seed: firstSamplerSeed ?? job.number * 97,

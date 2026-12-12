@@ -33,6 +33,10 @@ export interface CapturedComfyOutputAsset {
   mimeType: string;
   size: number;
   dataUrl: string;
+  /** Output node that produced this asset, when known. */
+  nodeId?: string;
+  /** sim = deterministic placeholder, live = real ComfyUI output. */
+  mode?: ComfyExecutionMode;
 }
 
 export type ComfyRunPhase =
@@ -416,7 +420,9 @@ export function useLocalComfyRunner({
           }
           if (ev.event === 'executed') {
             if (ev.nodeId) completedSet.add(ev.nodeId);
-            for (const item of ev.outputs) sseOutputs.push(item);
+            for (const item of ev.outputs) {
+              sseOutputs.push({ ...item, nodeId: item.nodeId ?? ev.nodeId });
+            }
             emitLiveState();
             return;
           }
@@ -605,7 +611,9 @@ export function useLocalComfyRunner({
             controller.signal,
             targetMode
           );
-          if (asset.dataUrl) downloaded.push(asset);
+          if (asset.dataUrl) {
+            downloaded.push({ ...asset, mode: targetMode });
+          }
         }
 
         setCapturedOutputs(downloaded);
@@ -616,7 +624,7 @@ export function useLocalComfyRunner({
         setRunProgressPct(100);
         setRunStatusText(
           targetMode === 'sim'
-            ? `后端模拟运行完成 · 已生成 ${downloaded.length} 张模拟效果预览`
+            ? `后端模拟运行完成 · 已生成 ${downloaded.length} 张模拟占位预览`
             : downloaded.length > 0
             ? `已完成真实运行并自动归档 ${downloaded.length} 张出图到「素材关联」`
             : '真实运行完成，但未获取到有效图像数据。'

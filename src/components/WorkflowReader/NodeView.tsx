@@ -9,6 +9,7 @@ import { ComfyNode, getNodeDimensions, AssetRecord, WorkflowAssetRecord } from '
 import { getSlotColor } from '../../utils/theme';
 import { resolveNodeColor, type NodeColorConfig, type NodeColorStyle } from '../../utils/nodeColorRules';
 import { isNodeBindable } from '../../utils/nodeCandidateUtils';
+import { OUTPUT_NODE_TYPES } from '../../utils/candidates/nodeBindabilityRules';
 import { getVisibleNodePorts, GRAPH_GEOMETRY, NodeConnectedPorts } from '../../utils/graphGeometry';
 import { matchNodeMediaAsset } from './node/nodeAssetMatcher';
 import { NodeAssetPreview, RerouteNodeView } from './node/NodeAssetPreview';
@@ -30,6 +31,14 @@ interface NodeViewProps {
   isDimmed?: boolean;
   assets?: AssetRecord[];
   workflowAssetLinks?: { link: WorkflowAssetRecord; asset: AssetRecord }[];
+  runOutputs?: Array<{
+    nodeId?: string;
+    filename: string;
+    mimeType: string;
+    size: number;
+    dataUrl: string;
+    mode?: 'sim' | 'live';
+  }>;
   onSelect: (nodeId: string, isShift: boolean) => void;
   onMouseDown: (e: React.MouseEvent, nodeId: string) => void;
   onDoubleClick: (nodeId: string) => void;
@@ -75,6 +84,7 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
   simStageLabel,
   assets = [],
   workflowAssetLinks = [],
+  runOutputs = [],
   onSelect,
   onMouseDown,
   onDoubleClick,
@@ -118,6 +128,45 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
     () => matchNodeMediaAsset(node, isMediaNode, explicitBoundAsset, assets),
     [isMediaNode, explicitBoundAsset, node, assets]
   );
+
+  const isOutputNode = React.useMemo(() => {
+    const type = (node.type || '').toLowerCase();
+    const title = (node.title || '').toLowerCase();
+    return (
+      OUTPUT_NODE_TYPES.has(type) ||
+      title.includes('输出') ||
+      title.includes('保存') ||
+      title.includes('成果') ||
+      title.includes('preview') ||
+      title.includes('save')
+    );
+  }, [node]);
+
+  const runOutput = React.useMemo(() => {
+    if (!isOutputNode || runOutputs.length === 0) return null;
+    return runOutputs.find(output => output.nodeId && output.nodeId === idStr) ?? null;
+  }, [isOutputNode, runOutputs, idStr]);
+
+  const runOutputAsset = React.useMemo<AssetRecord | null>(() => {
+    if (!runOutput) return null;
+    return {
+      id: `run_output_${idStr}_${runOutput.filename}`,
+      name: runOutput.filename,
+      type: 'output',
+      mimeType: runOutput.mimeType,
+      dataUrl: runOutput.dataUrl,
+      size: runOutput.size,
+      createdAt: 0
+    };
+  }, [runOutput, idStr]);
+
+  const displayAsset = runOutputAsset ?? matchedAsset;
+  const displayBoundAsset = runOutputAsset ? null : explicitBoundAsset;
+  const runOutputLabel = runOutput
+    ? runOutput.mode === 'sim'
+      ? '模拟占位'
+      : '最近运行'
+    : undefined;
 
   if (node.type === 'Reroute') {
     return (
@@ -171,9 +220,9 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
   const isOverview = lodTier === 'overview';
   const displayTitle = node.title || node.type;
   const hasImageAsset =
-    matchedAsset &&
-    (matchedAsset.mimeType.startsWith('image/') ||
-      ['cover', 'showcase', 'input', 'reference', 'output', 'comparison'].includes(matchedAsset.type));
+    displayAsset &&
+    (displayAsset.mimeType.startsWith('image/') ||
+      ['cover', 'showcase', 'input', 'reference', 'output', 'comparison'].includes(displayAsset.type));
 
   return (
     <div
@@ -267,11 +316,11 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
             )}
           </div>
 
-          {hasImageAsset && matchedAsset && (
+          {hasImageAsset && displayAsset && (
             <div className="mt-2 flex-1 min-h-[44px] rounded-md overflow-hidden border border-[var(--canvas-node-slot-border)] bg-surface-sunken">
               <img
-                src={matchedAsset.dataUrl}
-                alt={matchedAsset.name}
+                src={displayAsset.dataUrl}
+                alt={displayAsset.name}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -416,7 +465,7 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
                 hiddenPortsTotal={hiddenPortsTotal}
                 hasVisiblePorts={hasVisiblePorts}
                 hasVisibleWidgets={hasVisibleWidgets}
-                hasMatchedAssetOrMedia={Boolean(matchedAsset) || isMediaNode}
+                hasMatchedAssetOrMedia={Boolean(displayAsset) || isMediaNode}
                 isCustomResized={hasCustomSize}
                 widgets={widgets}
                 onPortClick={onPortClick}
@@ -426,9 +475,11 @@ export const NodeView: React.FC<NodeViewProps> = React.memo(({
 
               <NodeAssetPreview
                 node={node}
-                matchedAsset={matchedAsset}
-                explicitBoundAsset={explicitBoundAsset}
+                matchedAsset={displayAsset}
+                explicitBoundAsset={displayBoundAsset}
                 isMediaNode={isMediaNode}
+                isOutputNode={isOutputNode}
+                runOutputLabel={runOutputLabel}
                 hasDividerAbove={hasVisiblePorts || hasVisibleWidgets}
                 onBindAsset={onBindAsset}
                 onPreviewAsset={onPreviewAsset}

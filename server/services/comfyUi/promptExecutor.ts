@@ -306,7 +306,7 @@ export async function fetchComfyPromptStatus(
       const outputs: ComfyUiQueuedOutputDescriptor[] = [];
       const seenKeys = new Set<string>();
       const rawOutputs = isPlainObject(entry.outputs) ? entry.outputs : {};
-      for (const nodeOut of Object.values(rawOutputs)) {
+      for (const [nodeId, nodeOut] of Object.entries(rawOutputs)) {
         if (!isPlainObject(nodeOut) || !Array.isArray(nodeOut.images)) continue;
         for (const img of nodeOut.images) {
           if (!isPlainObject(img)) continue;
@@ -322,7 +322,8 @@ export async function fetchComfyPromptStatus(
           outputs.push({
             filename: sanitized.filename,
             subfolder: sanitized.subfolder,
-            type: sanitized.type
+            type: sanitized.type,
+            nodeId
           });
         }
       }

@@ -42,6 +42,8 @@ export interface ComfyUiQueuedOutputDescriptor {
   filename: string;
   subfolder: string;
   type: 'output' | 'temp' | 'input';
+  /** Source node id when known (SaveImage / PreviewImage). */
+  nodeId?: string;
 }
 
 export interface ComfyUiQueuePromptPayload {
