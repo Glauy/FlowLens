@@ -56,30 +56,31 @@ export async function executeServerComfyDomainTask(
   const catalog = request.workspaceCatalog;
 
   if (resolvedTask === 'inspect_selection' && request.snapshot) {
-    return handleInspectSelection(request);
+    return handleInspectSelection(request, trace);
   }
   if (resolvedTask === 'compare_workflows' && catalog) {
-    return handleCompareWorkflows(request, intent, services);
+    return handleCompareWorkflows(request, intent, services, trace);
   }
   if (resolvedTask === 'audit_library' && catalog) {
-    return handleAuditLibrary(request);
+    return handleAuditLibrary(request, trace);
   }
   if (resolvedTask === 'compound_create_and_link' || resolvedTask === 'create_workflow') {
     return handleCreateWorkflow(
       request,
       intent,
       resolvedTask === 'compound_create_and_link',
-      services
+      services,
+      trace
     );
   }
   if (resolvedTask === 'link_asset' && catalog) {
-    return handleLinkAsset(request, intent);
+    return handleLinkAsset(request, intent, trace);
   }
   if (resolvedTask === 'match_workflow' && catalog) {
-    return handleMatchWorkflow(request, intent);
+    return handleMatchWorkflow(request, intent, trace);
   }
   if (resolvedTask === 'library_query' && catalog?.workflows) {
-    return handleLibraryQuery(request, intent);
+    return handleLibraryQuery(request, intent, trace);
   }
 
   let targetWfId = request.workflowId || catalog?.activeWorkflowId;
@@ -132,16 +133,21 @@ export async function executeServerComfyDomainTask(
     linkedAssetCount: peerPayload.linkedAssetCount ?? 0
   };
 
-  if (resolvedTask === 'guided_tour') return handleGuidedTour(request, ctx);
-  if (resolvedTask === 'extract_controls') return handleExtractControls(request, ctx);
+  if (resolvedTask === 'guided_tour') return handleGuidedTour(request, ctx, trace);
+  if (resolvedTask === 'extract_controls') return handleExtractControls(request, ctx, trace);
   if (resolvedTask === 'preflight_audit' || resolvedTask === 'diagnose_graph') {
     return handlePreflightAudit(request, ctx, trace);
   }
   if (resolvedTask === 'modify_workflow') {
-    return handleModifyWorkflow(request, ctx, intent, services);
+    return handleModifyWorkflow(request, ctx, intent, services, trace);
   }
   if (resolvedTask === 'semantic_group' || resolvedTask === 'compound_full_organize') {
-    return handleSemanticGroup(request, ctx, resolvedTask === 'compound_full_organize');
+    return handleSemanticGroup(
+      request,
+      ctx,
+      resolvedTask === 'compound_full_organize',
+      trace
+    );
   }
 
   return null;

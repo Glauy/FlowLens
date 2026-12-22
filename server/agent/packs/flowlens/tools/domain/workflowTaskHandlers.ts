@@ -27,7 +27,10 @@ import type {
   WorkflowResolution
 } from '../../knowledge/types.ts';
 import type { FlowLensPackServices } from '../../packServices.ts';
-import type { WorkflowTraceHooks } from '../../workflowTrace.ts';
+import {
+  withTracedStage,
+  type WorkflowTraceHooks
+} from '../../workflowTrace.ts';
 import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
 
 function toErrorCandidates(candidates: ComfyModelSummary[]) {
@@ -104,7 +107,8 @@ export function handleCreateWorkflow(
   request: WorkflowAssistRequest,
   intent: string,
   isCompound: boolean,
-  services?: FlowLensPackServices
+  services?: FlowLensPackServices,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog;
   const events: BackendStreamEvent[] = [];
@@ -116,8 +120,17 @@ export function handleCreateWorkflow(
       ? `${rawIntent} 图生图参考`
       : rawIntent;
 
+  const resolveSpanId = trace?.startStage({
+    stageId: 'resolve',
+    title: '解析模型与任务',
+    input: { intentLength: normalizedIntent.length, isCompound }
+  });
   const knowledge = services?.knowledge;
   if (!knowledge) {
+    trace?.finishStage(resolveSpanId, {
+      status: 'error',
+      error: 'ComfyUI 能力目录未加载'
+    });
     return [
       {
         event: 'error',
@@ -133,11 +146,29 @@ export function handleCreateWorkflow(
     explicitTask: request.workflowOverride?.task
   });
   if (resolution.status !== 'ready') {
+    trace?.finishStage(resolveSpanId, {
+      status: 'error',
+      error: '工作流意图未能解析到支持的模型与任务'
+    });
     return toResolutionErrorEvents(resolution, request.requestId);
   }
+  trace?.finishStage(resolveSpanId, {
+    status: 'completed',
+    summary: `解析模型 ${resolution.model.family} / ${resolution.task}`,
+    output: { modelId: resolution.model.id, task: resolution.task }
+  });
 
+  const guardSpanId = trace?.startStage({
+    stageId: 'guard',
+    title: '校验任务定义',
+    input: { task: resolution.task }
+  });
   const taskDefinition = knowledge.taskById.get(resolution.task);
   if (!taskDefinition) {
+    trace?.finishStage(guardSpanId, {
+      status: 'error',
+      error: `缺少任务定义 ${resolution.task}`
+    });
     return [
       {
         event: 'error',
@@ -148,12 +179,26 @@ export function handleCreateWorkflow(
     ];
   }
   const params = buildWorkflowParamsFromIntent(normalizedIntent, taskDefinition);
+  trace?.finishStage(guardSpanId, {
+    status: 'completed',
+    summary: '任务定义与参数校验通过',
+    output: { task: resolution.task, paramKeys: Object.keys(params).slice(0, 8) }
+  });
 
+  const compileSpanId = trace?.startStage({
+    stageId: 'compile',
+    title: '编译节点拓扑',
+    input: { modelId: resolution.model.id, task: resolution.task }
+  });
   let compiled: ReturnType<typeof compileWorkflow>;
   try {
     const recipe = findRecipeForModelTask(knowledge, resolution.model.id, resolution.task);
     compiled = compileWorkflow(recipe, resolution.model, params, knowledge);
   } catch (error) {
+    trace?.finishStage(compileSpanId, {
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error)
+    });
     return [
       {
         event: 'error',
@@ -165,7 +210,22 @@ export function handleCreateWorkflow(
       { event: 'done', requestId: request.requestId }
     ];
   }
+  trace?.finishStage(compileSpanId, {
+    status: 'completed',
+    summary: `编译 ${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线`,
+    output: {
+      nodeCount: compiled.raw.nodes.length,
+      linkCount: compiled.raw.links.length,
+      modelId: resolution.model.id,
+      recipeId: compiled.recipeId
+    }
+  });
 
+  const proposalSpanId = trace?.startStage({
+    stageId: 'proposal',
+    title: '生成创建提案',
+    input: { nodeCount: compiled.raw.nodes.length, isCompound }
+  });
   events.push({
     event: 'plan',
     steps: [
@@ -195,8 +255,17 @@ export function handleCreateWorkflow(
     }
   ];
 
+  const matchSpanId = isCompound
+    ? trace?.startStage({
+        stageId: 'match',
+        title: '匹配素材与输入槽位',
+        input: { assetCount: catalog?.assets?.length ?? 0 }
+      })
+    : undefined;
+  let matchedAssetId: string | null = null;
   if (isCompound && catalog?.assets && catalog.assets.length > 0) {
     const matchedAsset = findMatchingAsset(rawIntent, catalog.assets, resolution.model.family);
+    matchedAssetId = matchedAsset?.id ?? null;
     const inputCandidate = compiled.raw.nodes.find(n =>
       /loadimage|loadaudio|vhs_load|loadvideo/.test((n.type || '').toLowerCase())
     );
@@ -221,6 +290,13 @@ export function handleCreateWorkflow(
       reason: '进入新建画布查看拓扑与已绑定素材'
     });
   }
+  if (isCompound) {
+    trace?.finishStage(matchSpanId, {
+      status: 'completed',
+      summary: matchedAssetId ? `匹配素材 ${matchedAssetId}` : '未匹配到素材',
+      output: { matchedAssetId, actionCount: actions.length }
+    });
+  }
 
   events.push({
     event: 'delta_text',
@@ -231,6 +307,11 @@ export function handleCreateWorkflow(
     summary: `创建骨架工作流《${compiled.workflowName}》`,
     actions
   });
+  trace?.finishStage(proposalSpanId, {
+    status: 'completed',
+    summary: `生成 ${actions.length} 项创建提案`,
+    output: { actionCount: actions.length, actionTypes: actions.map(action => action.type) }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -238,10 +319,38 @@ export function handleCreateWorkflow(
 
 export function handleGuidedTour(
   request: WorkflowAssistRequest,
-  ctx: ResolvedWorkflowGraphContext
+  ctx: ResolvedWorkflowGraphContext,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw, targetSnapshot } = ctx;
-  const chapters = buildGuidedTourChapters(targetRaw, targetModelInfo);
+  withTracedStage(
+    trace,
+    {
+      stageId: 'scan',
+      title: '扫描节点与连线',
+      input: { workflowId: targetWfId }
+    },
+    () => ({
+      nodeCount: targetRaw.nodes.length,
+      linkCount: targetRaw.links.length
+    }),
+    result => result
+  );
+  const chapters = withTracedStage(
+    trace,
+    {
+      stageId: 'chapters',
+      title: '生成章节与说明',
+      input: { nodeCount: targetRaw.nodes.length }
+    },
+    () => buildGuidedTourChapters(targetRaw, targetModelInfo),
+    result => ({ chapterCount: result.length })
+  );
+  const focusSpanId = trace?.startStage({
+    stageId: 'focus',
+    title: '生成导览卡与聚焦提案',
+    input: { chapterCount: chapters.length }
+  });
   const events: BackendStreamEvent[] = [];
 
   events.push({
@@ -291,6 +400,11 @@ export function handleGuidedTour(
       ]
     });
   }
+  trace?.finishStage(focusSpanId, {
+    status: 'completed',
+    summary: `生成 ${chapters.length} 章导览卡`,
+    output: { chapterCount: chapters.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -298,10 +412,38 @@ export function handleGuidedTour(
 
 export function handleExtractControls(
   request: WorkflowAssistRequest,
-  ctx: ResolvedWorkflowGraphContext
+  ctx: ResolvedWorkflowGraphContext,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw, targetSnapshot } = ctx;
-  const surface = extractControlSurfaceAndDependencies(targetRaw, targetModelInfo);
+  withTracedStage(
+    trace,
+    {
+      stageId: 'scan',
+      title: '扫描参数节点',
+      input: { workflowId: targetWfId }
+    },
+    () => ({ nodeCount: targetRaw.nodes.length }),
+    result => result
+  );
+  const surface = withTracedStage(
+    trace,
+    {
+      stageId: 'extract',
+      title: '抽取控制面与依赖',
+      input: { modelInfo: targetModelInfo, nodeCount: targetRaw.nodes.length }
+    },
+    () => extractControlSurfaceAndDependencies(targetRaw, targetModelInfo),
+    result => ({
+      knobCount: result.knobs.length,
+      dependencyCount: result.dependencies.length
+    })
+  );
+  const surfaceSpanId = trace?.startStage({
+    stageId: 'surface',
+    title: '生成控制面卡片',
+    input: { knobCount: surface.knobs.length }
+  });
   const events: BackendStreamEvent[] = [];
 
   events.push({
@@ -331,6 +473,14 @@ export function handleExtractControls(
   events.push({
     event: 'delta_text',
     text: `已从 ${targetSnapshot.nodeCount} 个节点中为你提炼出 **${surface.knobs.length} 个核心高频参数面** 与 **${surface.dependencies.length} 项权重依赖**。支持直接在卡片中调整参数并写回画布或导出可执行 JSON。`
+  });
+  trace?.finishStage(surfaceSpanId, {
+    status: 'completed',
+    summary: `生成 ${surface.knobs.length} 个参数控件`,
+    output: {
+      knobCount: surface.knobs.length,
+      dependencyCount: surface.dependencies.length
+    }
   });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
@@ -473,7 +623,8 @@ export function handleModifyWorkflow(
   request: WorkflowAssistRequest,
   ctx: ResolvedWorkflowGraphContext,
   intent: string,
-  services?: FlowLensPackServices
+  services?: FlowLensPackServices,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw } = ctx;
   let mutation: ReturnType<typeof planWorkflowMutationFromIntent>;
@@ -490,9 +641,28 @@ export function handleModifyWorkflow(
     ];
   }
 
+  const intentSpanId = trace?.startStage({
+    stageId: 'intent',
+    title: '解析改写意图',
+    input: { intentLength: trimmedIntent.length }
+  });
+  trace?.finishStage(intentSpanId, {
+    status: 'completed',
+    summary: '解析改写意图'
+  });
+
   if (targetRaw.nodes.length === 0) {
+    const locateSpanId = trace?.startStage({
+      stageId: 'locate',
+      title: '定位模型与任务',
+      input: { blankCanvas: true }
+    });
     const knowledge = services?.knowledge;
     if (!knowledge) {
+      trace?.finishStage(locateSpanId, {
+        status: 'error',
+        error: 'ComfyUI 能力目录未加载'
+      });
       return [
         {
           event: 'error',
@@ -508,11 +678,19 @@ export function handleModifyWorkflow(
       explicitTask: request.workflowOverride?.task
     });
     if (resolution.status !== 'ready') {
+      trace?.finishStage(locateSpanId, {
+        status: 'error',
+        error: '工作流意图未能解析到支持的模型与任务'
+      });
       return toResolutionErrorEvents(resolution, request.requestId);
     }
 
     const taskDefinition = knowledge.taskById.get(resolution.task);
     if (!taskDefinition) {
+      trace?.finishStage(locateSpanId, {
+        status: 'error',
+        error: `缺少任务定义 ${resolution.task}`
+      });
       return [
         {
           event: 'error',
@@ -522,8 +700,18 @@ export function handleModifyWorkflow(
         { event: 'done', requestId: request.requestId }
       ];
     }
+    trace?.finishStage(locateSpanId, {
+      status: 'completed',
+      summary: `解析模型 ${resolution.model.family} / ${resolution.task}`,
+      output: { modelId: resolution.model.id, task: resolution.task }
+    });
 
     let compiled: ReturnType<typeof compileWorkflow>;
+    const patchSpanId = trace?.startStage({
+      stageId: 'patch',
+      title: '编译节点拓扑与补丁',
+      input: { modelId: resolution.model.id, task: resolution.task }
+    });
     try {
       compiled = compileWorkflow(
         findRecipeForModelTask(knowledge, resolution.model.id, resolution.task),
@@ -532,6 +720,10 @@ export function handleModifyWorkflow(
         knowledge
       );
     } catch (error) {
+      trace?.finishStage(patchSpanId, {
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error)
+      });
       return [
         {
           event: 'error',
@@ -543,6 +735,14 @@ export function handleModifyWorkflow(
         { event: 'done', requestId: request.requestId }
       ];
     }
+    trace?.finishStage(patchSpanId, {
+      status: 'completed',
+      summary: `编译 ${compiled.raw.nodes.length} 节点 / ${compiled.raw.links.length} 连线`,
+      output: {
+        nodeCount: compiled.raw.nodes.length,
+        linkCount: compiled.raw.links.length
+      }
+    });
     const chainSummary = compiled.raw.nodes
       .map(node => `#${node.id} ${node.title || node.type}`)
       .join(' → ');
@@ -557,12 +757,36 @@ export function handleModifyWorkflow(
       highlightedNodeIds: compiled.raw.nodes.map(node => String(node.id))
     };
   } else {
-    mutation = planWorkflowMutationFromIntent(
-      targetRaw,
-      targetModelInfo,
-      trimmedIntent
+    withTracedStage(
+      trace,
+      {
+        stageId: 'locate',
+        title: '定位节点与端口',
+        input: { nodeCount: targetRaw.nodes.length }
+      },
+      () => targetRaw.nodes.length,
+      nodeCount => ({ nodeCount })
+    );
+    mutation = withTracedStage(
+      trace,
+      {
+        stageId: 'patch',
+        title: '生成并校验补丁',
+        input: { nodeCount: targetRaw.nodes.length, intentLength: trimmedIntent.length }
+      },
+      () => planWorkflowMutationFromIntent(targetRaw, targetModelInfo, trimmedIntent),
+      result => ({
+        summaryTitle: result.summaryTitle,
+        nodeCount: result.patchedRaw.nodes.length,
+        operationsSummary: result.operationsSummary.slice(0, 4)
+      })
     );
   }
+  const proposalSpanId = trace?.startStage({
+    stageId: 'proposal',
+    title: '生成改写提案',
+    input: { nodeCount: targetRaw.nodes.length }
+  });
   const events: BackendStreamEvent[] = [];
 
   events.push({
@@ -614,6 +838,11 @@ export function handleModifyWorkflow(
     summary: `${mutation.summaryTitle}（${targetRaw.nodes.length} → ${mutation.patchedRaw.nodes.length} 节点）`,
     actions
   });
+  trace?.finishStage(proposalSpanId, {
+    status: 'completed',
+    summary: `生成 ${actions.length} 项改写提案`,
+    output: { actionCount: actions.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -622,11 +851,38 @@ export function handleModifyWorkflow(
 export function handleSemanticGroup(
   request: WorkflowAssistRequest,
   ctx: ResolvedWorkflowGraphContext,
-  includeFullReport: boolean
+  includeFullReport: boolean,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw, targetSnapshot } = ctx;
-  const semantics = classifyAndGroupWorkflow(targetRaw);
-  const report = buildWorkflowAnalysisReport(targetRaw, targetSnapshot, targetWfName, targetModelInfo);
+  const semantics = withTracedStage(
+    trace,
+    {
+      stageId: 'classify',
+      title: '按阶段分类节点',
+      input: { nodeCount: targetRaw.nodes.length }
+    },
+    () => classifyAndGroupWorkflow(targetRaw),
+    result => ({ assignmentCount: result.assignments.length })
+  );
+  const report = withTracedStage(
+    trace,
+    {
+      stageId: 'group',
+      title: '生成排他分组与报告',
+      input: { assignmentCount: semantics.assignments.length }
+    },
+    () => buildWorkflowAnalysisReport(targetRaw, targetSnapshot, targetWfName, targetModelInfo),
+    result => ({
+      suggestedTagCount: result.suggestedTags.length,
+      markdownLength: result.markdownNote.length
+    })
+  );
+  const proposalSpanId = trace?.startStage({
+    stageId: 'proposal',
+    title: '生成分组提案',
+    input: { assignmentCount: semantics.assignments.length }
+  });
   const events: BackendStreamEvent[] = [];
 
   events.push({
@@ -669,6 +925,14 @@ export function handleSemanticGroup(
     event: 'proposal',
     summary: `语义分组重排《${targetWfName}》`,
     actions
+  });
+  trace?.finishStage(proposalSpanId, {
+    status: 'completed',
+    summary: `生成 ${semantics.assignments.length} 组、${actions.length} 项提案`,
+    output: {
+      assignmentCount: semantics.assignments.length,
+      proposalActionCount: actions.length
+    }
   });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });

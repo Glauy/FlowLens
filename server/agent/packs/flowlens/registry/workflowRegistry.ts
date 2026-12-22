@@ -359,7 +359,9 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     routing: ['compound_create_and_link'],
     requiresContext: ['workspaceCatalog'],
     stages: [
-      { id: 'create', title: '创建骨架工作流' },
+      { id: 'resolve', title: '解析模型与任务' },
+      { id: 'guard', title: '校验任务定义' },
+      { id: 'compile', title: '编译节点拓扑' },
       { id: 'match', title: '匹配素材与输入槽位' },
       { id: 'proposal', title: '生成创建与绑定提案' }
     ],
@@ -383,9 +385,9 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     routing: ['compound_full_organize'],
     requiresContext: ['snapshot', 'activeRawWorkflow'],
     stages: [
-      { id: 'group', title: '阶段分组' },
-      { id: 'report', title: '生成工程报告' },
-      { id: 'tags', title: '生成标签建议' }
+      { id: 'classify', title: '按阶段分类节点' },
+      { id: 'group', title: '生成排他分组与报告' },
+      { id: 'proposal', title: '生成分组、报告与标签提案' }
     ],
     skills: ['comfy-graph-reading', 'comfy-library-curation'],
     prompts: [],

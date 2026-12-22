@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import { serializeWorkflowSnapshot } from '../src/lib/backend/contextSerializer.ts';
 import type { ComfyWorkflowRaw } from '../src/types/workflow.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
-import { handlePreflightAudit } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
+import {
+  handleExtractControls,
+  handlePreflightAudit
+} from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
 import type {
   WorkflowStageTraceFinish,
   WorkflowStageTraceInput,
@@ -109,4 +112,48 @@ test('preflight audit emits stage-level workflow trace hooks', () => {
   );
   assert.ok(events.some(event => event.event === 'artifact' && event.artifact.kind === 'preflight_audit'));
   assert.ok(events.some(event => event.event === 'proposal'));
+});
+
+test('extract controls emits scan/extract/surface stage hooks', () => {
+  const started: string[] = [];
+  const finished: string[] = [];
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input.stageId);
+      return `span_${input.stageId}`;
+    },
+    finishStage(spanId, input) {
+      if (spanId) finished.push(`${spanId}:${input.status}`);
+    }
+  };
+  const request: WorkflowAssistRequest = {
+    requestId: 'req_controls_trace',
+    taskType: 'extract_controls',
+    workflowId: 'wf_controls_trace',
+    userIntent: '提取控制面',
+    snapshot: serializeWorkflowSnapshot(raw, {
+      workflowId: 'wf_controls_trace',
+      workflowName: 'Controls Trace Test',
+      modelInfo: 'TestModel'
+    })
+  };
+  const events = handleExtractControls(
+    request,
+    {
+      targetWfId: 'wf_controls_trace',
+      targetWfName: 'Controls Trace Test',
+      targetModelInfo: 'TestModel',
+      targetRaw: raw,
+      targetSnapshot: request.snapshot!,
+      linkedAssetCount: 0
+    },
+    trace
+  );
+  assert.deepEqual(started, ['scan', 'extract', 'surface']);
+  assert.deepEqual(finished, [
+    'span_scan:completed',
+    'span_extract:completed',
+    'span_surface:completed'
+  ]);
+  assert.ok(events.some(event => event.event === 'artifact' && event.artifact.kind === 'control_surface'));
 });

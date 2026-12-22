@@ -18,6 +18,8 @@ import type {
 } from '../../../../../../src/lib/backend/protocol.ts';
 import type { FlowLensPackServices } from '../../packServices.ts';
 import type { WorkspaceReadPort } from '../../workspace/workspaceReadPort.ts';
+import type { WorkflowTraceHooks } from '../../workflowTrace.ts';
+import { withTracedStage, withTracedStageAsync } from '../../workflowTrace.ts';
 import { findComparisonPair } from '../comfyIntentHelpers.ts';
 import { buildPeerRecord, buildWorkflowAnalysisReport, findPeerPayload } from './sharedHelpers.ts';
 
@@ -52,10 +54,22 @@ async function resolveComparePeer(
   }
 }
 
-export function handleInspectSelection(request: WorkflowAssistRequest): BackendStreamEvent[] {
+export function handleInspectSelection(
+  request: WorkflowAssistRequest,
+  trace?: WorkflowTraceHooks
+): BackendStreamEvent[] {
   const snap = request.snapshot!;
   const targetIds = request.selectedNodeIds || [];
-  const selectedNodes = snap.nodes.filter(n => targetIds.includes(n.id));
+  const selectedNodes = withTracedStage(
+    trace,
+    {
+      stageId: 'resolve',
+      title: '解析选区',
+      input: { selectedCount: targetIds.length }
+    },
+    () => snap.nodes.filter(n => targetIds.includes(n.id)),
+    nodes => ({ selectedNodeCount: nodes.length })
+  );
   const events: BackendStreamEvent[] = [];
 
   if (selectedNodes.length === 0) {
@@ -73,6 +87,11 @@ export function handleInspectSelection(request: WorkflowAssistRequest): BackendS
   ];
   events.push({ event: 'plan', steps });
 
+  const explainSpanId = trace?.startStage({
+    stageId: 'explain',
+    title: '解释节点与链路',
+    input: { selectedCount: targetIds.length }
+  });
   const primary = selectedNodes[0];
   const upLinks = snap.links.filter(l => targetIds.includes(l.targetId));
   const downLinks = snap.links.filter(l => targetIds.includes(l.originId));
@@ -117,6 +136,15 @@ export function handleInspectSelection(request: WorkflowAssistRequest): BackendS
     ].join('\n')
   });
 
+  trace?.finishStage(explainSpanId, {
+    status: 'completed',
+    summary: `节点 #${primary.id}：上游 ${upLinks.length} 路 / 下游 ${downLinks.length} 路`,
+    output: { upstreamCount: upLinks.length, downstreamCount: downLinks.length }
+  });
+  const focusSpanId = trace?.startStage({
+    stageId: 'focus',
+    title: '生成聚焦与笔记提案'
+  });
   events.push({
     event: 'proposal',
     summary: `选区节点 #${primary.id} 上下游聚光与笔记沉淀`,
@@ -138,6 +166,11 @@ export function handleInspectSelection(request: WorkflowAssistRequest): BackendS
       }
     ]
   });
+  trace?.finishStage(focusSpanId, {
+    status: 'completed',
+    summary: '生成 2 项选区提案',
+    output: { actionCount: 2 }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -146,15 +179,44 @@ export function handleInspectSelection(request: WorkflowAssistRequest): BackendS
 export async function handleCompareWorkflows(
   request: WorkflowAssistRequest,
   intent: string,
-  services?: FlowLensPackServices
+  services?: FlowLensPackServices,
+  trace?: WorkflowTraceHooks
 ): Promise<BackendStreamEvent[]> {
   const catalog = request.workspaceCatalog!;
   const events: BackendStreamEvent[] = [];
-  const pair = findComparisonPair(
-    intent,
-    catalog.workflows,
-    request.workflowId || catalog.activeWorkflowId
+  const selected = await withTracedStageAsync(
+    trace,
+    {
+      stageId: 'pair',
+      title: '选择对比工作流',
+      input: { workflowCount: catalog.workflows.length }
+    },
+    async () => {
+      const pair = findComparisonPair(
+        intent,
+        catalog.workflows,
+        request.workflowId || catalog.activeWorkflowId
+      );
+      if (!pair) {
+        return {
+          pair: null as [CompactWorkflowRef, CompactWorkflowRef] | null,
+          leftPeer: undefined,
+          rightPeer: undefined
+        };
+      }
+      const [leftRef, rightRef] = pair;
+      const [leftPeer, rightPeer] = await Promise.all([
+        resolveComparePeer(request, leftRef.id, services?.workspace),
+        resolveComparePeer(request, rightRef.id, services?.workspace)
+      ]);
+      return { pair, leftPeer, rightPeer };
+    },
+    result => ({
+      workflowIds: result.pair ? [result.pair[0].id, result.pair[1].id] : [],
+      resolved: Boolean(result.leftPeer && result.rightPeer)
+    })
   );
+  const pair = selected.pair;
   if (!pair) {
     return [
       { event: 'delta_text', text: '当前工作流库不足 2 个工作流，请先导入更多工作流后再使用版本差异对比。' },
@@ -164,10 +226,8 @@ export async function handleCompareWorkflows(
   }
 
   const [leftRef, rightRef] = pair;
-  const [leftPeer, rightPeer] = await Promise.all([
-    resolveComparePeer(request, leftRef.id, services?.workspace),
-    resolveComparePeer(request, rightRef.id, services?.workspace)
-  ]);
+  const leftPeer = selected.leftPeer;
+  const rightPeer = selected.rightPeer;
 
   if (!leftPeer || !rightPeer) {
     return [
@@ -193,7 +253,25 @@ export async function handleCompareWorkflows(
     detail: `对比《${leftRec.name}》(${leftRec.nodeCount} 节点) vs 《${rightRec.name}》(${rightRec.nodeCount} 节点)`
   });
 
-  const diff = compareTwoWorkflows(leftRec, leftPeer.raw, rightRec, rightPeer.raw);
+  const diff = withTracedStage(
+    trace,
+    {
+      stageId: 'diff',
+      title: '计算结构差异',
+      input: { leftWorkflowId: leftRec.id, rightWorkflowId: rightRec.id }
+    },
+    () => compareTwoWorkflows(leftRec, leftPeer.raw, rightRec, rightPeer.raw),
+    result => ({
+      rows: result.rows.length,
+      addedNodeTypes: result.addedNodeTypes.length,
+      removedNodeTypes: result.removedNodeTypes.length
+    })
+  );
+  const summarySpanId = trace?.startStage({
+    stageId: 'summary',
+    title: '生成对比卡',
+    input: { leftWorkflowId: leftRec.id, rightWorkflowId: rightRec.id, rowCount: diff.rows.length }
+  });
   events.push({
     event: 'artifact',
     artifact: {
@@ -235,12 +313,20 @@ export async function handleCompareWorkflows(
     });
   }
 
+  trace?.finishStage(summarySpanId, {
+    status: 'completed',
+    summary: `生成 ${diff.rows.length} 项差异对比卡`,
+    output: { rowCount: diff.rows.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
 }
 
-export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStreamEvent[] {
+export function handleAuditLibrary(
+  request: WorkflowAssistRequest,
+  trace?: WorkflowTraceHooks
+): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog!;
   const events: BackendStreamEvent[] = [];
   const entries: LibraryHealthEntry[] = [];
@@ -251,6 +337,14 @@ export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStrea
     nodeId: string;
     nodeTitle: string;
   }[] = [];
+  const scanSpanId = trace?.startStage({
+    stageId: 'scan',
+    title: '扫描工作流与素材',
+    input: {
+      workflowCount: catalog.workflows.length,
+      assetCount: catalog.assets.length
+    }
+  });
 
   for (const wf of catalog.workflows) {
     const peer = findPeerPayload(request, wf.id);
@@ -297,6 +391,20 @@ export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStrea
       recommendedAssetName: recommendedAsset?.name
     });
   }
+  trace?.finishStage(scanSpanId, {
+    status: 'completed',
+    summary: `扫描 ${catalog.workflows.length} 个工作流 / ${catalog.assets.length} 项素材`,
+    output: {
+      workflowCount: catalog.workflows.length,
+      needNoteCount: needNotes.length,
+      linkCandidateCount: linkCandidates.length
+    }
+  });
+  const healthSpanId = trace?.startStage({
+    stageId: 'health',
+    title: '计算健康度',
+    input: { entryCount: entries.length }
+  });
 
   events.push({
     event: 'plan',
@@ -321,6 +429,19 @@ export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStrea
       unlinkedWorkflowCount: entries.filter(e => e.linkedAssetCount === 0).length,
       entries
     }
+  });
+  trace?.finishStage(healthSpanId, {
+    status: 'completed',
+    summary: `发现 ${needNotes.length} 份待补文档 / ${linkCandidates.length} 个待关联槽位`,
+    output: {
+      missingNoteCount: needNotes.length,
+      unlinkedWorkflowCount: entries.filter(e => e.linkedAssetCount === 0).length
+    }
+  });
+  const reportSpanId = trace?.startStage({
+    stageId: 'report',
+    title: '生成巡检报告与提案',
+    input: { needNoteCount: needNotes.length, linkCandidateCount: linkCandidates.length }
   });
 
   const batchActions: WorkflowProposalAction[] = [];
@@ -376,6 +497,11 @@ export function handleAuditLibrary(request: WorkflowAssistRequest): BackendStrea
       actions: batchActions
     });
   }
+  trace?.finishStage(reportSpanId, {
+    status: 'completed',
+    summary: `生成 ${batchActions.length} 项批量提案`,
+    output: { proposalActionCount: batchActions.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;

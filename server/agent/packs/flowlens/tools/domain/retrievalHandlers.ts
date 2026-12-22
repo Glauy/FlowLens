@@ -15,11 +15,14 @@ import {
   findMatchingWorkflow,
   scoreWorkflowMatch
 } from '../comfyIntentHelpers.ts';
+import type { WorkflowTraceHooks } from '../../workflowTrace.ts';
+import { withTracedStage } from '../../workflowTrace.ts';
 import { findPeerPayload } from './sharedHelpers.ts';
 
 export function handleLinkAsset(
   request: WorkflowAssistRequest,
-  intent: string
+  intent: string,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog!;
   const events: BackendStreamEvent[] = [];
@@ -36,11 +39,27 @@ export function handleLinkAsset(
     ];
   }
 
-  const targetWf =
-    findMatchingWorkflow(intent, workflows, request.workflowId || catalog.activeWorkflowId) ||
-    workflows.find(w => (w.inputNodes?.length || 0) > 0 && w.linkedAssetIds.length === 0) ||
-    workflows[0];
-  const matchedAsset = findMatchingAsset(intent, assets, targetWf.modelInfo);
+  const selected = withTracedStage(
+    trace,
+    {
+      stageId: 'asset',
+      title: '选择素材',
+      input: { workflowCount: workflows.length, assetCount: assets.length }
+    },
+    () => {
+      const targetWf =
+        findMatchingWorkflow(intent, workflows, request.workflowId || catalog.activeWorkflowId) ||
+        workflows.find(w => (w.inputNodes?.length || 0) > 0 && w.linkedAssetIds.length === 0) ||
+        workflows[0];
+      const matchedAsset = findMatchingAsset(intent, assets, targetWf.modelInfo);
+      return { targetWf, matchedAsset };
+    },
+    result => ({
+      workflowId: result.targetWf.id,
+      assetId: result.matchedAsset?.id ?? null
+    })
+  );
+  const { targetWf, matchedAsset } = selected;
   if (!matchedAsset) {
     return [
       { event: 'delta_text', text: '未能从素材库匹配到兼容素材。' },
@@ -59,13 +78,27 @@ export function handleLinkAsset(
 
   const isVideoAsset = matchedAsset.type === 'video';
   const isAudioAsset = matchedAsset.type === 'audio';
-  const bestInputNode =
-    candidateInputNodes.find(n => {
-      const t = n.type.toLowerCase();
-      if (isVideoAsset) return t.includes('video') || t.includes('vhs_load');
-      if (isAudioAsset) return t.includes('audio');
-      return t.includes('loadimage');
-    }) || candidateInputNodes[0];
+  const bestInputNode = withTracedStage(
+    trace,
+    {
+      stageId: 'slot',
+      title: '定位输入槽位',
+      input: { targetWorkflowId: targetWf.id, candidateCount: candidateInputNodes.length }
+    },
+    () =>
+      candidateInputNodes.find(n => {
+        const t = n.type.toLowerCase();
+        if (isVideoAsset) return t.includes('video') || t.includes('vhs_load');
+        if (isAudioAsset) return t.includes('audio');
+        return t.includes('loadimage');
+      }) || candidateInputNodes[0],
+    node => ({ nodeId: node?.id ?? null, nodeType: node?.type ?? null })
+  );
+  const proposalSpanId = trace?.startStage({
+    stageId: 'proposal',
+    title: '生成绑定提案',
+    input: { assetId: matchedAsset.id, targetWorkflowId: targetWf.id }
+  });
 
   events.push({
     event: 'tool_call',
@@ -96,6 +129,11 @@ export function handleLinkAsset(
       }
     ]
   });
+  trace?.finishStage(proposalSpanId, {
+    status: 'completed',
+    summary: '生成素材绑定提案',
+    output: { actionCount: 1 }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -103,7 +141,8 @@ export function handleLinkAsset(
 
 export function handleMatchWorkflow(
   request: WorkflowAssistRequest,
-  intent: string
+  intent: string,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog!;
   const events: BackendStreamEvent[] = [];
@@ -118,53 +157,95 @@ export function handleMatchWorkflow(
   }
 
   const lower = intent.toLowerCase();
-  const matchedAsset = findMatchingAsset(intent, assets);
-  const wantsVideo = /视频|动起来|图生视频|video|i2v/.test(lower) || matchedAsset?.type === 'video';
-  const wantsAudio = /语音|配音|克隆|音频|tts|audio/.test(lower) || matchedAsset?.type === 'audio';
-  const wantsWatermark = /去水印|消除|擦除|遮罩|mask|重绘|inpaint/.test(lower);
-  const wantsPortrait = /人像|换装|写真|lookbook|参考/.test(lower);
-
-  const scoredCandidates = workflows
-    .map(wf => {
-      const text = `${wf.name} ${wf.modelInfo} ${wf.description || ''} ${wf.tags.join(' ')}`.toLowerCase();
-      let score = scoreWorkflowMatch(intent, wf);
-      const reasons: string[] = [];
-
-      if (wantsVideo && /wan|ltx|hunyuan|minimax|视频/.test(text)) {
-        score += 8;
-        reasons.push('原生支持视频生成链路');
-      }
-      if (wantsAudio && /tts|cosy|index|moss|语音|音频/.test(text)) {
-        score += 8;
-        reasons.push('原生支持语音/音频合成');
-      }
-      if (wantsWatermark && /去水印|遮罩|mask|edit|重绘|fill|inpaint/.test(text)) {
-        score += 8;
-        reasons.push('内置遮罩/重绘编辑分支');
-      }
-      if (wantsPortrait && /qwen|flux|人像|换装|参考/.test(text)) {
-        score += 5;
-        reasons.push('适配人像参考编辑');
-      }
-
-      const slots = wf.inputNodes || [];
-      const matchedSlot =
-        slots.find(s => {
-          const st = s.type.toLowerCase();
-          if (wantsVideo) return st.includes('video') || st.includes('vhs_load');
-          if (wantsAudio) return st.includes('audio');
-          return st.includes('loadimage');
-        }) || slots[0];
-
-      if (matchedSlot) {
-        score += 3;
-        reasons.push(`含 #${matchedSlot.id} ${matchedSlot.title || matchedSlot.type} 输入槽`);
-      }
-
-      return { wf, score, matchedSlot, reasons };
+  const intentInfo = withTracedStage(
+    trace,
+    {
+      stageId: 'intent',
+      title: '解析素材与任务',
+      input: { intentLength: intent.length, assetCount: assets.length }
+    },
+    () => {
+      const matchedAsset = findMatchingAsset(intent, assets);
+      const wantsVideo = /视频|动起来|图生视频|video|i2v/.test(lower) || matchedAsset?.type === 'video';
+      const wantsAudio = /语音|配音|克隆|音频|tts|audio/.test(lower) || matchedAsset?.type === 'audio';
+      const wantsWatermark = /去水印|消除|擦除|遮罩|mask|重绘|inpaint/.test(lower);
+      const wantsPortrait = /人像|换装|写真|lookbook|参考/.test(lower);
+      return { matchedAsset, wantsVideo, wantsAudio, wantsWatermark, wantsPortrait };
+    },
+    result => ({
+      matchedAssetId: result.matchedAsset?.id ?? null,
+      wantsVideo: result.wantsVideo,
+      wantsAudio: result.wantsAudio
     })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+  );
+  const { matchedAsset, wantsVideo, wantsAudio, wantsWatermark, wantsPortrait } = intentInfo;
+
+  const scoredCandidates = withTracedStage(
+    trace,
+    {
+      stageId: 'score',
+      title: '召回与评分',
+      input: { workflowCount: workflows.length }
+    },
+    () =>
+      workflows
+        .map(wf => {
+          const text = `${wf.name} ${wf.modelInfo} ${wf.description || ''} ${wf.tags.join(' ')}`.toLowerCase();
+          let score = scoreWorkflowMatch(intent, wf);
+          const reasons: string[] = [];
+
+          if (wantsVideo && /wan|ltx|hunyuan|minimax|视频/.test(text)) {
+            score += 8;
+            reasons.push('原生支持视频生成链路');
+          }
+          if (wantsAudio && /tts|cosy|index|moss|语音|音频/.test(text)) {
+            score += 8;
+            reasons.push('原生支持语音/音频合成');
+          }
+          if (wantsWatermark && /去水印|遮罩|mask|edit|重绘|fill|inpaint/.test(text)) {
+            score += 8;
+            reasons.push('内置遮罩/重绘编辑分支');
+          }
+          if (wantsPortrait && /qwen|flux|人像|换装|参考/.test(text)) {
+            score += 5;
+            reasons.push('适配人像参考编辑');
+          }
+
+          const slots = wf.inputNodes || [];
+          const matchedSlot =
+            slots.find(s => {
+              const st = s.type.toLowerCase();
+              if (wantsVideo) return st.includes('video') || st.includes('vhs_load');
+              if (wantsAudio) return st.includes('audio');
+              return st.includes('loadimage');
+            }) || slots[0];
+
+          if (matchedSlot) {
+            score += 3;
+            reasons.push(`含 #${matchedSlot.id} ${matchedSlot.title || matchedSlot.type} 输入槽`);
+          }
+
+          return { wf, score, matchedSlot, reasons };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3),
+    result => ({
+      candidateCount: result.length,
+      topScore: result[0]?.score ?? 0,
+      topWorkflowId: result[0]?.wf.id ?? null
+    })
+  );
+  const slotSpanId = trace?.startStage({
+    stageId: 'slot',
+    title: '匹配输入槽位',
+    input: { candidateCount: scoredCandidates.length }
+  });
+  const bestSlot = scoredCandidates[0]?.matchedSlot;
+  trace?.finishStage(slotSpanId, {
+    status: 'completed',
+    summary: bestSlot ? `匹配槽位 #${bestSlot.id}` : '未匹配到输入槽位',
+    output: { slotId: bestSlot?.id ?? null, slotType: bestSlot?.type ?? null }
+  });
 
   const candidates: WorkflowTaskMatchCandidate[] = scoredCandidates.map(item => {
     const peer = findPeerPayload(request, item.wf.id);
@@ -193,6 +274,11 @@ export function handleMatchWorkflow(
   });
 
   const best = candidates[0];
+  const proposalSpanId = trace?.startStage({
+    stageId: 'proposal',
+    title: '生成装配提案',
+    input: { topWorkflowId: best.workflowId, candidateCount: candidates.length }
+  });
   events.push({
     event: 'plan',
     steps: [
@@ -261,6 +347,11 @@ export function handleMatchWorkflow(
     summary: `装配《${best.workflowName}》并挂载素材直达画布`,
     actions
   });
+  trace?.finishStage(proposalSpanId, {
+    status: 'completed',
+    summary: `生成 ${actions.length} 项装配提案`,
+    output: { actionCount: actions.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;
@@ -268,33 +359,49 @@ export function handleMatchWorkflow(
 
 export function handleLibraryQuery(
   request: WorkflowAssistRequest,
-  intent: string
+  intent: string,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const catalog = request.workspaceCatalog!;
   const events: BackendStreamEvent[] = [];
   const q = intent.toLowerCase();
-  const matchedList = catalog.workflows.filter(wf => {
-    if (/视频|video/.test(q)) {
-      return /wan|ltx|hunyuan|minimax|krea|cogvideo|视频/i.test(
-        `${wf.name} ${wf.modelInfo} ${wf.tags.join(' ')}`
-      );
-    }
-    if (/音频|语音|tts|声音/.test(q)) {
-      return /tts|audio|语音|cosy|ace|moss/i.test(
-        `${wf.name} ${wf.modelInfo} ${wf.tags.join(' ')}`
-      );
-    }
-    if (/fp8|低显存|轻量|8g|12g/.test(q)) {
-      return /fp8|gguf|turbo|schnell|2\.0|sdxl/i.test(
-        `${wf.name} ${wf.modelInfo} ${wf.description || ''} ${wf.tags.join(' ')}`
-      );
-    }
-    if (/qwen|flux|wan|ltx/.test(q)) {
-      const kw = q.match(/qwen|flux|wan|ltx/)?.[0] || '';
-      return `${wf.name} ${wf.modelInfo}`.toLowerCase().includes(kw);
-    }
-    if (/星标|收藏/.test(q)) return wf.isFavorite;
-    return true;
+  const matchedList = withTracedStage(
+    trace,
+    {
+      stageId: 'filter',
+      title: '解析检索条件',
+      input: { workflowCount: catalog.workflows.length, queryLength: intent.length }
+    },
+    () =>
+      catalog.workflows.filter(wf => {
+        if (/视频|video/.test(q)) {
+          return /wan|ltx|hunyuan|minimax|krea|cogvideo|视频/i.test(
+            `${wf.name} ${wf.modelInfo} ${wf.tags.join(' ')}`
+          );
+        }
+        if (/音频|语音|tts|声音/.test(q)) {
+          return /tts|audio|语音|cosy|ace|moss/i.test(
+            `${wf.name} ${wf.modelInfo} ${wf.tags.join(' ')}`
+          );
+        }
+        if (/fp8|低显存|轻量|8g|12g/.test(q)) {
+          return /fp8|gguf|turbo|schnell|2\.0|sdxl/i.test(
+            `${wf.name} ${wf.modelInfo} ${wf.description || ''} ${wf.tags.join(' ')}`
+          );
+        }
+        if (/qwen|flux|wan|ltx/.test(q)) {
+          const kw = q.match(/qwen|flux|wan|ltx/)?.[0] || '';
+          return `${wf.name} ${wf.modelInfo}`.toLowerCase().includes(kw);
+        }
+        if (/星标|收藏/.test(q)) return wf.isFavorite;
+        return true;
+      }),
+    result => ({ matchedCount: result.length })
+  );
+  const answerSpanId = trace?.startStage({
+    stageId: 'answer',
+    title: '返回候选与理由',
+    input: { matchedCount: matchedList.length }
   });
 
   events.push({
@@ -327,6 +434,11 @@ export function handleLibraryQuery(
       }))
     });
   }
+  trace?.finishStage(answerSpanId, {
+    status: 'completed',
+    summary: `返回 ${matchedList.length} 个候选工作流`,
+    output: { matchedCount: matchedList.length }
+  });
   events.push({ event: 'stage', stage: 'completed' });
   events.push({ event: 'done', requestId: request.requestId });
   return events;

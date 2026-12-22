@@ -113,7 +113,8 @@
 - [x] 输入/输出摘要、attributes、token usage、cost、error；
 - [ ] 脱敏、截断、采样、保留策略；
 - [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）；
-- [x] 试点：`preflight_audit` 阶段级 Trace Span（scan / rules / report）。
+- [x] 试点：`preflight_audit` 阶段级 Trace Span（scan / rules / report）；
+- [x] 扩展到 `guided_tour` / `extract_controls` / `compare_workflows` / `create_workflow` / `modify_workflow` / `semantic_group` / `inspect_selection` / `audit_library` / `match_workflow` / `link_asset` / `library_query` 与 compound 工作流。
 
 验收：
 
