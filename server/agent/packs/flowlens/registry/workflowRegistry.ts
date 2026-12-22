@@ -149,14 +149,14 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     requiresContext: ['userIntent'],
     stages: [
       { id: 'resolve', title: '解析模型与任务' },
-      { id: 'guard', title: '不支持项显式失败' },
-      { id: 'compile', title: '编译配方与节点拓扑' },
+      { id: 'guard', title: '校验任务定义' },
+      { id: 'compile', title: '编译节点拓扑' },
       { id: 'proposal', title: '生成创建提案' }
     ],
     skills: ['comfy-graph-authoring', 'comfy-deployment-bom'],
     prompts: [],
     outputs: { artifacts: [], proposals: ['CREATE_WORKFLOW'], text: true },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    source: 'server/agent/packs/flowlens/workflows/createWorkflow.ts'
   },
   {
     id: 'modify_workflow',
@@ -372,7 +372,7 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
       proposals: ['CREATE_WORKFLOW', 'LINK_ASSET', 'OPEN_WORKFLOW'],
       text: true
     },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    source: 'server/agent/packs/flowlens/workflows/createWorkflow.ts'
   },
   {
     id: 'compound_full_organize',

@@ -9,10 +9,12 @@ import { serializeWorkflowSnapshot } from '../src/lib/backend/contextSerializer.
 import type { ComfyWorkflowRaw } from '../src/types/workflow.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
 import {
+  handleCreateWorkflow,
   handleExtractControls,
   handlePreflightAudit,
   handleSemanticGroup
 } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
+import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoader.ts';
 import { runFlowLensWorkflow } from '../server/agent/packs/flowlens/workflows/workflowRunner.ts';
 import type { AgentWorkflowDefinition } from '../packages/agent-governance/src/index.ts';
 import type {
@@ -281,6 +283,160 @@ test('semantic group emits stage trace hooks through the workflow engine', async
     compoundProposal?.actions.slice(0, 2).map(action => action.type),
     ['ASSIGN_GROUPS', 'DRAFT_NOTE']
   );
+});
+
+test('create workflow emits engine stage trace hooks and records compilation metadata', async () => {
+  const started: WorkflowStageTraceInput[] = [];
+  const finished: Array<{ stageId: string; finish: WorkflowStageTraceFinish }> = [];
+  const stageBySpan = new Map<string, string>();
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input);
+      const spanId = `span_${input.stageId}`;
+      stageBySpan.set(spanId, input.stageId);
+      return spanId;
+    },
+    finishStage(spanId, input) {
+      const stageId = spanId ? stageBySpan.get(spanId) : undefined;
+      if (stageId) finished.push({ stageId, finish: input });
+    }
+  };
+  const request: WorkflowAssistRequest = {
+    requestId: 'req_create_trace',
+    taskType: 'create_workflow',
+    userIntent: '创建一个 Z-Image 文生图工作流'
+  };
+  const knowledge = loadComfyKnowledge();
+  const events = await handleCreateWorkflow(
+    request,
+    request.userIntent || '',
+    false,
+    { knowledge },
+    trace
+  );
+
+  assert.deepEqual(
+    started.map(item => [item.stageId, item.title]),
+    [
+      ['resolve', '解析模型与任务'],
+      ['guard', '校验任务定义'],
+      ['compile', '编译节点拓扑'],
+      ['proposal', '生成创建提案']
+    ]
+  );
+  assert.deepEqual(
+    finished.map(item => [item.stageId, item.finish.status]),
+    [
+      ['resolve', 'completed'],
+      ['guard', 'completed'],
+      ['compile', 'completed'],
+      ['proposal', 'completed']
+    ]
+  );
+  const compileFinish = finished.find(item => item.stageId === 'compile')?.finish;
+  const compileOutput = compileFinish?.output as
+    | { modelId?: string; recipeId?: string; knowledgeVersion?: string }
+    | undefined;
+  assert.equal(compileOutput?.modelId, 'z-image-turbo');
+  assert.ok(compileOutput?.recipeId);
+  assert.equal(compileOutput?.knowledgeVersion, knowledge.knowledgeVersion);
+  assert.deepEqual(
+    events.map(event => event.event),
+    ['plan', 'tool_call', 'delta_text', 'proposal', 'stage', 'done']
+  );
+});
+
+test('compound create workflow runs the match stage and emits link/open actions', async () => {
+  const started: string[] = [];
+  const finished: Array<{ stageId: string; finish: WorkflowStageTraceFinish }> = [];
+  const stageBySpan = new Map<string, string>();
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input.stageId);
+      const spanId = `span_${input.stageId}`;
+      stageBySpan.set(spanId, input.stageId);
+      return spanId;
+    },
+    finishStage(spanId, input) {
+      const stageId = spanId ? stageBySpan.get(spanId) : undefined;
+      if (stageId) finished.push({ stageId, finish: input });
+    }
+  };
+  const request: WorkflowAssistRequest = {
+    requestId: 'req_compound_create',
+    taskType: 'create_workflow',
+    userIntent: '创建一个 Flux 工作流并绑定参考图',
+    workspaceCatalog: {
+      activeView: 'canvas',
+      workflows: [],
+      assets: [
+        {
+          id: 'asset_ref_1',
+          name: 'portrait_ref.png',
+          type: 'reference',
+          mimeType: 'image/png'
+        }
+      ],
+      availableCategories: []
+    }
+  };
+  const events = await handleCreateWorkflow(
+    request,
+    request.userIntent || '',
+    true,
+    { knowledge: loadComfyKnowledge() },
+    trace
+  );
+
+  assert.deepEqual(started, ['resolve', 'guard', 'compile', 'match', 'proposal']);
+  const matchFinish = finished.find(item => item.stageId === 'match')?.finish;
+  assert.equal(matchFinish?.summary, '匹配素材 asset_ref_1');
+  assert.deepEqual(matchFinish?.output, {
+    matchedAssetId: 'asset_ref_1',
+    actionCount: 3
+  });
+  const proposal = events.find(
+    (event): event is Extract<typeof event, { event: 'proposal' }> =>
+      event.event === 'proposal'
+  );
+  assert.deepEqual(
+    proposal?.actions.map(action => action.type),
+    ['CREATE_WORKFLOW', 'LINK_ASSET', 'OPEN_WORKFLOW']
+  );
+});
+
+test('create workflow returns structured resolution errors through the engine', async () => {
+  const started: string[] = [];
+  const finished: string[] = [];
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input.stageId);
+      return input.stageId;
+    },
+    finishStage(spanId, input) {
+      if (spanId) finished.push(`${spanId}:${input.status}`);
+    }
+  };
+  const request: WorkflowAssistRequest = {
+    requestId: 'req_create_error',
+    taskType: 'create_workflow',
+    userIntent: '创建一个 MiniMax H3 文生图工作流'
+  };
+  const events = await handleCreateWorkflow(
+    request,
+    request.userIntent || '',
+    false,
+    { knowledge: loadComfyKnowledge() },
+    trace
+  );
+
+  const error = events.find(event => event.event === 'error');
+  assert.ok(error && error.event === 'error');
+  assert.equal(error.code, 'UNSUPPORTED_MODEL');
+  assert.equal(events.some(event => event.event === 'proposal'), false);
+  assert.equal(events[events.length - 1]?.event, 'done');
+  assert.deepEqual(started, ['resolve']);
+  assert.deepEqual(finished, ['resolve:error']);
 });
 
 test('extract controls emits scan/extract/surface stage hooks', () => {

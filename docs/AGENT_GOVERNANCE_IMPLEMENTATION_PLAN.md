@@ -210,8 +210,10 @@
 
 ### Task 4.3 `create_workflow`
 
-- Resolver → Compiler → Proposal；
-- 记录 `knowledgeVersion` / `modelId` / `recipeId`；
+- [x] `create_workflow` / `compound_create_and_link` 由 Governance Workflow Engine 执行（`resolve → guard → compile → [match] → proposal`，`create_proposal_emitted` 完成校验）；
+- [x] Resolver → Compiler → Proposal 阶段绑定现有知识目录逻辑；
+- [x] 记录 `knowledgeVersion` / `modelId` / `recipeId`（engine versions、stage output 与 compile trace）；
+- [x] 解析失败/编译失败保留结构化 error events，不生成提案；
 - 可选：创建后自动 preflight。
 
 验收：
@@ -383,14 +385,15 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 下一步：
 
 Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提案结果回写任务状态，
-以及 `preflight_audit`、`semantic_group`、`compound_full_organize` 接入 Governance Workflow Engine 已完成。
+以及 `preflight_audit`、`semantic_group`、`compound_full_organize`、`create_workflow`、
+`compound_create_and_link` 接入 Governance Workflow Engine 已完成。
 
 下一步：
 
 1. 给 `semantic_group_llm` 补阶段级 Trace / Task State（LLM 阶段）；
-2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
-3. Eval harness 与基线对比；
-4. Product Registry 的发布版本 / 回滚 / 观测配置；
-5. 将 `create_workflow` 接入 Governance Workflow Engine；
+2. 将 Engine 的 checks / attempts / versions / verified 状态持久化到宿主 AgentTask 并在任务页展示；
+3. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
+4. Eval harness 与基线对比；
+5. Product Registry 的发布版本 / 回滚 / 观测配置；
 6. 条件分支、`before_stage` gate、fallback 作为后续增量；
 7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

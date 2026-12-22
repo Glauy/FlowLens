@@ -360,9 +360,9 @@ test('materializeEffectiveGroups and getMemberNodeIdsInsideGroup track dynamic g
   assert.deepEqual(dissolved, []);
 });
 
-test('unsupported models are rejected instead of silently falling back to Flux', () => {
+test('unsupported models are rejected instead of silently falling back to Flux', async () => {
   const intent = '创建一个 MiniMax H3 文生图工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_unsupported',
       taskType: 'create_workflow',
@@ -385,9 +385,9 @@ test('unsupported models are rejected instead of silently falling back to Flux',
   assert.equal(events[events.length - 1]?.event, 'done');
 });
 
-test('generic create intent requires an explicit model', () => {
+test('generic create intent requires an explicit model', async () => {
   const intent = '创建一个文生图工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_default',
       taskType: 'create_workflow',
@@ -406,9 +406,9 @@ test('generic create intent requires an explicit model', () => {
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
-test('create handler requires an explicit task when the intent omits one', () => {
+test('create handler requires an explicit task when the intent omits one', async () => {
   const intent = '创建一个 Z-Image 工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_task_required',
       taskType: 'create_workflow',
@@ -426,9 +426,9 @@ test('create handler requires an explicit task when the intent omits one', () =>
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
-test('create handler rejects unsupported model variants', () => {
+test('create handler rejects unsupported model variants', async () => {
   const intent = '创建一个 SDXL Turbo 文生图工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_bad_variant',
       taskType: 'create_workflow',
@@ -445,9 +445,9 @@ test('create handler rejects unsupported model variants', () => {
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
-test('create handler rejects unsupported task variants', () => {
+test('create handler rejects unsupported task variants', async () => {
   const intent = '创建一个 Wan 2.1 文生视频工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_bad_task_variant',
       taskType: 'create_workflow',
@@ -466,9 +466,9 @@ test('create handler rejects unsupported task variants', () => {
   assert.equal(events.some(event => event.event === 'proposal'), false);
 });
 
-test('create handler honors canonical retry hints', () => {
+test('create handler honors canonical retry hints', async () => {
   const intent = '创建一个工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_retry_hint',
       taskType: 'create_workflow',
@@ -488,9 +488,9 @@ test('create handler honors canonical retry hints', () => {
   assert.equal(error, undefined);
 });
 
-test('create handler uses the catalog for a ready model and task', () => {
+test('create handler uses the catalog for a ready model and task', async () => {
   const intent = '创建一个 Z-Image 文生图工作流';
-  const events = handleCreateWorkflow(
+  const events = await handleCreateWorkflow(
     {
       requestId: 'req_ready',
       taskType: 'create_workflow',

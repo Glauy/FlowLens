@@ -16,6 +16,10 @@ import {
   COMPOUND_FULL_ORGANIZE_WORKFLOW,
   SEMANTIC_GROUP_WORKFLOW
 } from '../server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts';
+import {
+  COMPOUND_CREATE_LINK_WORKFLOW,
+  CREATE_WORKFLOW_DEFINITION
+} from '../server/agent/packs/flowlens/workflows/createWorkflow.ts';
 import { listSkills } from '../server/agent/packs/flowlens/registry/skillRegistry.ts';
 import { listPromptTemplates } from '../server/agent/packs/flowlens/registry/promptRegistry.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
@@ -104,6 +108,39 @@ test('semantic group workflows match the product catalog and engine completion',
       'proposal'
     ]);
     assert.deepEqual(workflow.completion.requiredChecks, ['group_plan_emitted']);
+  }
+});
+
+test('create workflow definitions match the product catalog and engine completion', () => {
+  for (const workflow of [
+    CREATE_WORKFLOW_DEFINITION,
+    COMPOUND_CREATE_LINK_WORKFLOW
+  ]) {
+    const catalogEntry = getWorkflowCatalogEntry(workflow.id);
+    assert.ok(catalogEntry, `missing catalog entry for ${workflow.id}`);
+    assert.equal(workflow.version, catalogEntry.version);
+    assert.deepEqual(
+      workflow.stages.map(stage => ({ id: stage.id, title: stage.title })),
+      catalogEntry.stages.map(stage => ({ id: stage.id, title: stage.title }))
+    );
+    assert.deepEqual(
+      workflow.output?.proposals ?? [],
+      catalogEntry.outputs.proposals
+    );
+    assert.deepEqual(workflow.completion.requiredChecks, [
+      'create_proposal_emitted'
+    ]);
+    if (workflow.id === 'compound_create_and_link') {
+      assert.deepEqual(
+        workflow.stages.map(stage => stage.id),
+        ['resolve', 'guard', 'compile', 'match', 'proposal']
+      );
+    } else {
+      assert.deepEqual(
+        workflow.stages.map(stage => stage.id),
+        ['resolve', 'guard', 'compile', 'proposal']
+      );
+    }
   }
 });
 
