@@ -88,6 +88,7 @@
 - [x] 运行任务状态 GET API（`/assistant/tasks`、`/assistant/tasks/:taskId`）；
 - [x] 治理中心「Agent 任务」状态页（阶段 / 输出 / 错误 / 版本）；
 - [x] 阶段更新、Artifact、Approval、Check、Error；
+- [x] Proposal 应用 / 撤销 / 错误结果回写（`proposalResults`）与任务状态推导（`awaiting_approval` ↔ `applied`）；
 - [x] 基于 existingTask 的恢复（跳过已完成阶段）；
 - [ ] stale 标记与版本失效检测。
 
@@ -261,6 +262,7 @@
 
 - 任务状态条；
 - 阶段、Artifact、Proposal、Approval、Check；
+- [x] Proposal 执行结果（已应用 / 已撤销 / 失败）与任务状态实时同步；
 - 恢复与 stale 提示；
 - 生产审计入口（按权限）。
 
@@ -378,11 +380,12 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 
 下一步：
 
-Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span（preflight 试点）已完成。
+Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span（preflight 试点）、
+提案结果回写任务状态已完成。
 
 下一步：
 
-1. 把阶段级 Trace Span / Task State 扩展到 `guided_tour`、`extract_controls`、`compare_workflows`、`create_workflow`、`modify_workflow`、`semantic_group`；
+1. 把阶段级 Trace Span / Task State 补齐到 `semantic_group_llm`（LLM 阶段）；
 2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
 3. Eval harness 与基线对比；
 4. Product Registry 的发布版本 / 回滚 / 观测配置；

@@ -14,6 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AgentTaskInputSummary,
+  AgentTaskProposalOutcome,
+  AgentTaskProposalOutcomeStatus,
   AgentTaskRecord,
   AgentTaskStageRecord,
   AgentTaskStatus
@@ -166,6 +168,7 @@ export class FlowLensTaskStore {
       promptIds: input.promptIds ?? [],
       artifacts: [],
       proposals: [],
+      proposalResults: [],
       checks: [],
       approvals: [],
       ...(input.inputSummary ? { inputSummary: input.inputSummary } : {}),
@@ -222,6 +225,94 @@ export class FlowLensTaskStore {
     this.tasks = [];
     this.persist();
   }
+}
+
+export interface TaskProposalOutcomeInput {
+  actionIndex: number;
+  type: string;
+  status: AgentTaskProposalOutcomeStatus;
+  message?: string;
+}
+
+export type TaskProposalOutcomeApplyResult =
+  | { ok: true; task: AgentTaskRecord }
+  | {
+      ok: false;
+      reason: 'not_found' | 'invalid_state' | 'out_of_range' | 'unknown_type';
+      message: string;
+    };
+
+/**
+ * Records a product-side proposal outcome on a durable task and derives the
+ * task status from all proposal action indices. Only tasks that finished with
+ * proposals (awaiting_approval) or were already applied accept writeback.
+ */
+export function applyTaskProposalOutcome(
+  store: FlowLensTaskStore,
+  taskId: string,
+  input: TaskProposalOutcomeInput
+): TaskProposalOutcomeApplyResult {
+  const current = store.getTask(taskId);
+  if (!current) {
+    return { ok: false, reason: 'not_found', message: '未找到该 Agent 任务。' };
+  }
+  if (current.status !== 'awaiting_approval' && current.status !== 'applied') {
+    return {
+      ok: false,
+      reason: 'invalid_state',
+      message: `任务当前状态为 ${current.status}，不可写入提案结果。`
+    };
+  }
+
+  const totalActions = current.proposals.reduce(
+    (sum, proposal) => sum + (proposal.count ?? 1),
+    0
+  );
+  if (input.actionIndex < 0 || input.actionIndex >= totalActions) {
+    return {
+      ok: false,
+      reason: 'out_of_range',
+      message: 'Proposal actionIndex 超出该任务的提案范围。'
+    };
+  }
+
+  const normalizedType = input.type.trim().slice(0, 80);
+  if (!current.proposals.some(proposal => proposal.type === normalizedType)) {
+    return {
+      ok: false,
+      reason: 'unknown_type',
+      message: `任务未包含「${normalizedType || input.type}」类型的提案。`
+    };
+  }
+
+  const updated = store.updateTask(taskId, task => {
+    const outcome: AgentTaskProposalOutcome = {
+      actionIndex: input.actionIndex,
+      type: normalizedType,
+      status: input.status,
+      ...(input.message?.trim()
+        ? { message: input.message.trim().slice(0, 500) }
+        : {}),
+      at: nowIso()
+    };
+    const others = (task.proposalResults ?? []).filter(
+      item => item.actionIndex !== outcome.actionIndex
+    );
+    task.proposalResults = [...others, outcome].sort(
+      (a, b) => a.actionIndex - b.actionIndex
+    );
+    const resultsByIndex = new Map(
+      task.proposalResults.map(item => [item.actionIndex, item])
+    );
+    const allApplied = Array.from({ length: totalActions }, (_, index) => index).every(
+      index => resultsByIndex.get(index)?.status === 'applied'
+    );
+    task.status = allApplied ? 'applied' : 'awaiting_approval';
+  });
+  if (!updated) {
+    return { ok: false, reason: 'not_found', message: '未找到该 Agent 任务。' };
+  }
+  return { ok: true, task: updated };
 }
 
 export function createFlowLensTaskStageTracker(

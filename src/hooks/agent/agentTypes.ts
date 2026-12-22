@@ -59,6 +59,8 @@ export interface AgentProposalState {
 export interface AgentMessage {
   id: string;
   role: 'user' | 'assistant';
+  /** Request/task id used to correlate durable AgentTask state. */
+  taskId?: string;
   text: string;
   imageAttachments?: AgentImageAttachment[];
   stage?: BackendAssistStage;

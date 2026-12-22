@@ -5,6 +5,7 @@
 
 import type {
   AgentTaskListResponse,
+  AgentTaskProposalOutcomeStatus,
   AgentTaskRecord
 } from './agentTaskProtocol';
 import { apiFetch } from '../accessToken';
@@ -57,6 +58,45 @@ export async function fetchAgentTask(
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(`读取 Agent 任务详情失败 (HTTP ${res.status})`);
+  }
+  return (await res.json()) as AgentTaskRecord;
+}
+
+export interface PatchAgentTaskInput {
+  proposalResult: {
+    actionIndex: number;
+    type: string;
+    status: AgentTaskProposalOutcomeStatus;
+    message?: string;
+  };
+}
+
+export async function patchAgentTask(
+  taskId: string,
+  patch: PatchAgentTaskInput,
+  signal?: AbortSignal
+): Promise<AgentTaskRecord> {
+  const res = await apiFetch(
+    `${API_BASE}/assistant/tasks/${encodeURIComponent(taskId)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(patch),
+      signal
+    }
+  );
+  if (!res.ok) {
+    let detail = `更新 Agent 任务状态失败 (HTTP ${res.status})`;
+    try {
+      const payload = (await res.json()) as { error?: string };
+      if (payload.error) detail = payload.error;
+    } catch {
+      // Ignore malformed error body.
+    }
+    throw new Error(detail);
   }
   return (await res.json()) as AgentTaskRecord;
 }

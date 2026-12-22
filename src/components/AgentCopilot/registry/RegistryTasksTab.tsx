@@ -16,6 +16,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import type {
+  AgentTaskProposalOutcomeStatus,
   AgentTaskRecord,
   AgentTaskStageRecord,
   AgentTaskStatus
@@ -60,6 +61,18 @@ const STAGE_STATUS_CLASS: Record<AgentTaskStageRecord['status'], string> = {
   completed: 'text-status-success-text',
   failed: 'text-status-danger-text',
   skipped: 'text-text-subtle'
+};
+
+const PROPOSAL_OUTCOME_LABEL: Record<AgentTaskProposalOutcomeStatus, string> = {
+  applied: '已应用',
+  undone: '已撤销',
+  error: '失败'
+};
+
+const PROPOSAL_OUTCOME_CLASS: Record<AgentTaskProposalOutcomeStatus, string> = {
+  applied: 'text-status-success-text bg-status-success-soft border-status-success-border',
+  undone: 'text-text-muted bg-surface-sunken border-border-base',
+  error: 'text-status-danger-text bg-status-danger-soft border-status-danger-border'
 };
 
 function formatDateTime(iso?: string): string {
@@ -121,18 +134,25 @@ export const RegistryTasksTab: React.FC = () => {
     void loadTasks();
   }, [loadTasks]);
 
-  const hasRunningTask = useMemo(
-    () => tasks.some(task => task.status === 'running' || task.status === 'pending'),
+  const shouldPollTasks = useMemo(
+    () =>
+      tasks.some(
+        task =>
+          task.status === 'running' ||
+          task.status === 'pending' ||
+          task.status === 'awaiting_approval' ||
+          task.status === 'applied'
+      ),
     [tasks]
   );
 
   useEffect(() => {
-    if (!hasRunningTask) return;
+    if (!shouldPollTasks) return;
     const timer = window.setInterval(() => {
       void loadTasks(true);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [hasRunningTask, loadTasks]);
+  }, [shouldPollTasks, loadTasks]);
 
   const activeTask = useMemo(() => {
     if (tasks.length === 0) return null;
@@ -380,6 +400,42 @@ export const RegistryTasksTab: React.FC = () => {
                   />
                 </div>
               </section>
+
+              {(activeTask.proposalResults?.length ?? 0) > 0 && (
+                <section className="rounded-lg border border-border-base bg-surface-card overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-border-subtle flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary-text" />
+                    <h4 className="text-xs font-semibold text-text-strong">提案执行结果</h4>
+                    <span className="text-[10px] text-text-subtle">
+                      {activeTask.proposalResults?.length ?? 0} 条
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-border-subtle">
+                    {activeTask.proposalResults?.map(item => (
+                      <li key={item.actionIndex} className="px-4 py-2.5 text-[10px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-text-muted truncate">
+                            #{item.actionIndex} · {item.type}
+                          </span>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-sm border font-medium ${PROPOSAL_OUTCOME_CLASS[item.status]}`}
+                          >
+                            {PROPOSAL_OUTCOME_LABEL[item.status]}
+                          </span>
+                        </div>
+                        {item.message && (
+                          <div className="mt-1 text-text-muted break-words">
+                            {item.message}
+                          </div>
+                        )}
+                        <div className="mt-1 text-text-subtle font-mono">
+                          {formatDateTime(item.at)}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               {activeTask.inputSummary && (
                 <section className="rounded-lg border border-border-base bg-surface-card overflow-hidden">

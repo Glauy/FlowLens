@@ -31,6 +31,7 @@ import {
   UndoSnapshot,
   UseProductAgentOptions
 } from './agent/agentTypes';
+import { patchAgentTask } from '../lib/backend/agentTaskClient';
 import { buildPeerWorkflowsPayload, buildWorkspaceCatalogPayload } from './agent/agentContextBuilder';
 import { executeSingleProposalAction, undoProposalSnapshot } from './agent/agentActionExecutor';
 import {
@@ -49,6 +50,26 @@ export type {
   SendMessageOptions,
   UseProductAgentOptions
 };
+
+function syncTaskProposalOutcome(
+  taskId: string | undefined,
+  actionIndex: number,
+  type: string,
+  status: 'applied' | 'undone' | 'error',
+  message?: string
+): void {
+  if (!taskId) return;
+  void patchAgentTask(taskId, {
+    proposalResult: {
+      actionIndex,
+      type,
+      status,
+      ...(message ? { message } : {})
+    }
+  }).catch(() => {
+    // Task state sync is best-effort; proposal execution already succeeded.
+  });
+}
 
 export function useProductAgent({
   activeView,
@@ -280,6 +301,13 @@ export function useProductAgent({
             };
           })
         );
+        syncTaskProposalOutcome(
+          targetMsg.taskId,
+          actionIndex,
+          action.type,
+          'applied',
+          res.summaryText
+        );
         return nextChain;
       } catch (err: unknown) {
         const errText = err instanceof Error ? err.message : '执行失败';
@@ -292,6 +320,13 @@ export function useProductAgent({
             results[actionIndex] = errText;
             return { ...m, proposal: { ...m.proposal, statuses, results } };
           })
+        );
+        syncTaskProposalOutcome(
+          targetMsg.taskId,
+          actionIndex,
+          action.type,
+          'error',
+          errText
         );
         return mergedChain;
       }
@@ -369,6 +404,16 @@ export function useProductAgent({
           return { ...m, proposal: { ...m.proposal, statuses, results, createdWorkflowIds } };
         })
       );
+      const actionType = targetMsg?.proposal?.actions[actionIndex]?.type;
+      if (actionType) {
+        syncTaskProposalOutcome(
+          targetMsg?.taskId,
+          actionIndex,
+          actionType,
+          'undone',
+          undoNote
+        );
+      }
     },
     [activeWorkflow?.id, onDataMutated, onPatchWorkflowRaw, onRefreshActiveWorkflow, onUndoCanvasGroups]
   );
@@ -404,10 +449,12 @@ export function useProductAgent({
       };
 
       const profileObj = profiles.find(p => p.id === activeProfileId);
+      const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const assistantMsgId = `msg_a_${Date.now() + 1}`;
       const initialAssistantMsg: AgentMessage = {
         id: assistantMsgId,
         role: 'assistant',
+        taskId: requestId,
         text: '',
         stage: 'queued',
         stageMessage: '正在调度服务端智能助手...',
@@ -451,8 +498,6 @@ export function useProductAgent({
           options?.overrideSelectedNodeIds && options.overrideSelectedNodeIds.length > 0
             ? options.overrideSelectedNodeIds
             : selectedNodeIds;
-
-        const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
         for await (const ev of pythonBackendClient.streamAssistTask(
           {

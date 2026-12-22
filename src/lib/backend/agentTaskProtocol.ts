@@ -41,6 +41,16 @@ export interface AgentTaskProposalSummary {
   count?: number;
 }
 
+export type AgentTaskProposalOutcomeStatus = 'applied' | 'undone' | 'error';
+
+export interface AgentTaskProposalOutcome {
+  actionIndex: number;
+  type: string;
+  status: AgentTaskProposalOutcomeStatus;
+  message?: string;
+  at: string;
+}
+
 export interface AgentTaskCheck {
   id: string;
   status: 'pass' | 'fail' | 'skip';
@@ -85,6 +95,7 @@ export interface AgentTaskRecord {
   promptIds: string[];
   artifacts: AgentTaskArtifactSummary[];
   proposals: AgentTaskProposalSummary[];
+  proposalResults?: AgentTaskProposalOutcome[];
   checks: AgentTaskCheck[];
   approvals: AgentTaskApproval[];
   error?: AgentTaskError;

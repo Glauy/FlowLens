@@ -46,6 +46,7 @@ export function sanitizeMessageForStorage(msg: AgentMessage): AgentMessage {
   return {
     id: msg.id,
     role: msg.role,
+    ...(msg.taskId ? { taskId: msg.taskId } : {}),
     text: (msg.text || '').slice(0, 6000),
     ...(msg.imageAttachments && msg.imageAttachments.length > 0
       ? {

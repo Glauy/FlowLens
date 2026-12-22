@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   FlowLensTaskStore,
+  applyTaskProposalOutcome,
   createFlowLensTaskStageTracker
 } from '../server/agent/hosts/flowlens/observability/taskStore.ts';
 
@@ -123,6 +124,191 @@ test('FlowLens task store records stage and task failures', () => {
     assert.equal(task.stages[0]?.status, 'failed');
     assert.equal(task.stages[0]?.error, 'unsupported model');
     assert.ok(task.endedAt);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('FlowLens task store derives applied status from proposal outcomes', () => {
+  const fixture = createStoreFixture();
+  try {
+    fixture.store.createTask({
+      id: 'task_proposal_1',
+      productId: 'flowlens',
+      workflowId: 'preflight_audit',
+      workflowName: '运行前体检',
+      workflowVersion: '1.0.0',
+      taskType: 'preflight_audit',
+      profileId: 'pi-comfy-copilot',
+      runtimeId: 'pi-embedded',
+      traceId: 'task_proposal_1'
+    });
+    fixture.store.updateTask('task_proposal_1', task => {
+      task.status = 'awaiting_approval';
+      task.proposals.push(
+        { type: 'DRAFT_NOTE', count: 1 },
+        { type: 'SUGGEST_TAGS', count: 2 }
+      );
+    });
+
+    const first = applyTaskProposalOutcome(fixture.store, 'task_proposal_1', {
+      actionIndex: 0,
+      type: 'DRAFT_NOTE',
+      status: 'applied',
+      message: '已写入工作流备忘'
+    });
+    assert.equal(first.ok, true);
+    if (!first.ok) return;
+    assert.equal(first.task.status, 'awaiting_approval');
+    assert.equal(first.task.proposalResults?.length, 1);
+    assert.equal(first.task.proposalResults?.[0]?.message, '已写入工作流备忘');
+    assert.ok(first.task.proposalResults?.[0]?.at);
+
+    const second = applyTaskProposalOutcome(fixture.store, 'task_proposal_1', {
+      actionIndex: 1,
+      type: 'SUGGEST_TAGS',
+      status: 'applied'
+    });
+    assert.equal(second.ok, true);
+    if (!second.ok) return;
+    assert.equal(second.task.status, 'awaiting_approval');
+
+    const third = applyTaskProposalOutcome(fixture.store, 'task_proposal_1', {
+      actionIndex: 2,
+      type: 'SUGGEST_TAGS',
+      status: 'applied'
+    });
+    assert.equal(third.ok, true);
+    if (!third.ok) return;
+    assert.equal(third.task.status, 'applied');
+    assert.equal(third.task.proposalResults?.length, 3);
+
+    const undone = applyTaskProposalOutcome(fixture.store, 'task_proposal_1', {
+      actionIndex: 1,
+      type: 'SUGGEST_TAGS',
+      status: 'undone',
+      message: '已撤销标签建议'
+    });
+    assert.equal(undone.ok, true);
+    if (!undone.ok) return;
+    assert.equal(undone.task.status, 'awaiting_approval');
+    assert.equal(undone.task.proposalResults?.length, 3);
+
+    const failed = applyTaskProposalOutcome(fixture.store, 'task_proposal_1', {
+      actionIndex: 2,
+      type: 'SUGGEST_TAGS',
+      status: 'error',
+      message: '标签写入失败'
+    });
+    assert.equal(failed.ok, true);
+    if (!failed.ok) return;
+    assert.equal(failed.task.status, 'awaiting_approval');
+
+    const reloaded = new FlowLensTaskStore(fixture.filePath);
+    const persisted = reloaded.getTask('task_proposal_1');
+    assert.ok(persisted);
+    assert.equal(persisted.status, 'awaiting_approval');
+    assert.deepEqual(
+      persisted.proposalResults?.map(item => [item.actionIndex, item.type, item.status]),
+      [
+        [0, 'DRAFT_NOTE', 'applied'],
+        [1, 'SUGGEST_TAGS', 'undone'],
+        [2, 'SUGGEST_TAGS', 'error']
+      ]
+    );
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('FlowLens task proposal outcomes reject invalid states and indices', () => {
+  const fixture = createStoreFixture();
+  try {
+    const missing = applyTaskProposalOutcome(fixture.store, 'task_missing', {
+      actionIndex: 0,
+      type: 'DRAFT_NOTE',
+      status: 'applied'
+    });
+    assert.equal(missing.ok, false);
+    if (!missing.ok) assert.equal(missing.reason, 'not_found');
+
+    fixture.store.createTask({
+      id: 'task_completed_1',
+      productId: 'flowlens',
+      workflowId: 'guided_tour',
+      workflowName: '画布导览',
+      workflowVersion: '1.0.0',
+      taskType: 'guided_tour',
+      profileId: 'pi-comfy-copilot',
+      runtimeId: 'pi-embedded'
+    });
+    fixture.store.updateTask('task_completed_1', task => {
+      task.status = 'completed';
+    });
+    const completed = applyTaskProposalOutcome(fixture.store, 'task_completed_1', {
+      actionIndex: 0,
+      type: 'DRAFT_NOTE',
+      status: 'applied'
+    });
+    assert.equal(completed.ok, false);
+    if (!completed.ok) assert.equal(completed.reason, 'invalid_state');
+
+    fixture.store.createTask({
+      id: 'task_failed_proposal_1',
+      productId: 'flowlens',
+      workflowId: 'preflight_audit',
+      workflowName: '运行前体检',
+      workflowVersion: '1.0.0',
+      taskType: 'preflight_audit',
+      profileId: 'pi-comfy-copilot',
+      runtimeId: 'pi-embedded'
+    });
+    fixture.store.updateTask('task_failed_proposal_1', task => {
+      task.status = 'failed';
+      task.proposals.push({ type: 'DRAFT_NOTE', count: 1 });
+    });
+    const failedTask = applyTaskProposalOutcome(fixture.store, 'task_failed_proposal_1', {
+      actionIndex: 0,
+      type: 'DRAFT_NOTE',
+      status: 'applied'
+    });
+    assert.equal(failedTask.ok, false);
+    if (!failedTask.ok) assert.equal(failedTask.reason, 'invalid_state');
+
+    fixture.store.createTask({
+      id: 'task_proposal_range_1',
+      productId: 'flowlens',
+      workflowId: 'preflight_audit',
+      workflowName: '运行前体检',
+      workflowVersion: '1.0.0',
+      taskType: 'preflight_audit',
+      profileId: 'pi-comfy-copilot',
+      runtimeId: 'pi-embedded'
+    });
+    fixture.store.updateTask('task_proposal_range_1', task => {
+      task.status = 'awaiting_approval';
+      task.proposals.push({ type: 'DRAFT_NOTE', count: 1 });
+    });
+
+    const outOfRange = applyTaskProposalOutcome(fixture.store, 'task_proposal_range_1', {
+      actionIndex: 1,
+      type: 'DRAFT_NOTE',
+      status: 'applied'
+    });
+    assert.equal(outOfRange.ok, false);
+    if (!outOfRange.ok) assert.equal(outOfRange.reason, 'out_of_range');
+
+    const unknownType = applyTaskProposalOutcome(fixture.store, 'task_proposal_range_1', {
+      actionIndex: 0,
+      type: 'SUGGEST_TAGS',
+      status: 'applied'
+    });
+    assert.equal(unknownType.ok, false);
+    if (!unknownType.ok) assert.equal(unknownType.reason, 'unknown_type');
+
+    const untouched = fixture.store.getTask('task_proposal_range_1');
+    assert.equal(untouched?.status, 'awaiting_approval');
+    assert.equal(untouched?.proposalResults?.length ?? 0, 0);
   } finally {
     fixture.cleanup();
   }

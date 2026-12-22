@@ -22,6 +22,7 @@ import {
 } from './observability/evalSuite.ts';
 import { AgentTraceRecorder, agentTraceStore } from './observability/traceStore.ts';
 import {
+  applyTaskProposalOutcome,
   createFlowLensTaskStageTracker,
   flowLensTaskStore
 } from './observability/taskStore.ts';
@@ -76,7 +77,12 @@ function applyTaskStreamEvent(taskId: string, ev: BackendStreamEvent): void {
       task.status = 'failed';
       return;
     }
-    if (ev.event === 'done' && task.status !== 'failed' && task.status !== 'cancelled') {
+    if (
+      ev.event === 'done' &&
+      task.status !== 'failed' &&
+      task.status !== 'cancelled' &&
+      task.status !== 'applied'
+    ) {
       task.status = task.proposals.length > 0 ? 'awaiting_approval' : 'completed';
     }
   });
@@ -177,6 +183,67 @@ export function createAgentRouter(): express.Router {
     }
     res.setHeader('Cache-Control', 'no-store');
     res.json(task);
+  });
+
+  // Product-side proposal application/undo writeback. Task status is derived
+  // on the server from the recorded proposal outcomes.
+  router.patch('/tasks/:taskId', (req, res) => {
+    const body = req.body as
+      | {
+          status?: unknown;
+          proposalResult?: {
+            actionIndex?: unknown;
+            type?: unknown;
+            status?: unknown;
+            message?: unknown;
+          };
+        }
+      | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: '缺少合法的任务更新请求体。' });
+      return;
+    }
+    if (body.status !== undefined) {
+      res.status(400).json({ error: '任务状态由服务端根据提案结果推导，不接受直接修改。' });
+      return;
+    }
+
+    const rawResult = body.proposalResult;
+    const outcomeStatuses = new Set(['applied', 'undone', 'error']);
+    if (
+      !rawResult ||
+      typeof rawResult !== 'object' ||
+      typeof rawResult.actionIndex !== 'number' ||
+      !Number.isInteger(rawResult.actionIndex) ||
+      rawResult.actionIndex < 0 ||
+      typeof rawResult.type !== 'string' ||
+      !rawResult.type.trim() ||
+      typeof rawResult.status !== 'string' ||
+      !outcomeStatuses.has(rawResult.status)
+    ) {
+      res.status(400).json({ error: 'Proposal 结果格式无效。' });
+      return;
+    }
+
+    const result = applyTaskProposalOutcome(flowLensTaskStore, req.params.taskId, {
+      actionIndex: rawResult.actionIndex,
+      type: rawResult.type,
+      status: rawResult.status as 'applied' | 'undone' | 'error',
+      ...(typeof rawResult.message === 'string'
+        ? { message: rawResult.message }
+        : {})
+    });
+    if (!result.ok) {
+      const httpStatus =
+        result.reason === 'not_found'
+          ? 404
+          : result.reason === 'invalid_state'
+            ? 409
+            : 400;
+      res.status(httpStatus).json({ error: result.message });
+      return;
+    }
+    res.json(result.task);
   });
 
   const canMutateRegistry = (): boolean =>
