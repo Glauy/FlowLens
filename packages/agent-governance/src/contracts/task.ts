@@ -10,6 +10,7 @@ export type AgentTaskStatus =
   | 'running'
   | 'awaiting_input'
   | 'awaiting_approval'
+  | 'completed'
   | 'applied'
   | 'verified'
   | 'failed'

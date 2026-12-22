@@ -5,6 +5,8 @@
 
 export * from './protocol';
 export * from './traceProtocol';
+export * from './agentTaskProtocol';
+export * from './agentTaskClient';
 export * from './agentRegistryProtocol';
 export * from './agentRegistryClient';
 export * from './comfyKnowledgeProtocol';

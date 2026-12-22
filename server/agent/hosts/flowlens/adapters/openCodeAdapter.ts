@@ -329,7 +329,7 @@ export class OpenCodeAgentAdapter implements FlowLensRuntimeAdapter {
         domainEvents = await runFlowLensFastPath(
           request,
           services,
-          createWorkflowTraceHooks(ctx.trace, fastPathSpanId)
+          createWorkflowTraceHooks(ctx.trace, fastPathSpanId, ctx.taskTracker)
         );
       } catch (error) {
         if (fastPathSpanId) {

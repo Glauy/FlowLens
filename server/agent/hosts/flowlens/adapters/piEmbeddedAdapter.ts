@@ -143,7 +143,7 @@ export class PiEmbeddedAgentAdapter implements FlowLensRuntimeAdapter {
       : await runFlowLensFastPath(
           request,
           services,
-          createWorkflowTraceHooks(trace, domainSpanId)
+          createWorkflowTraceHooks(trace, domainSpanId, ctx.taskTracker)
         );
 
     if (domainEvents && domainEvents.length > 0) {

@@ -84,7 +84,9 @@
 
 - [x] `AgentTask` 存储接口；
 - [x] InMemory AgentTaskStore（测试/开发）；
-- [ ] Host 提供 SQLite / 文件实现；
+- [x] Host 提供工作区文件实现（`.flowlens/agent_tasks.json`）；SQLite 版本后续；
+- [x] 运行任务状态 GET API（`/assistant/tasks`、`/assistant/tasks/:taskId`）；
+- [x] 治理中心「Agent 任务」状态页（阶段 / 输出 / 错误 / 版本）；
 - [x] 阶段更新、Artifact、Approval、Check、Error；
 - [x] 基于 existingTask 的恢复（跳过已完成阶段）；
 - [ ] stale 标记与版本失效检测。
@@ -318,7 +320,7 @@
 ### Checkpoint B：Phase 2 完成
 
 - [x] Workflow Engine 可跑通 fake workflow（8 个引擎测试）
-- [x] Task State 可持久化/恢复（InMemory；Host 持久化待接）
+- [x] Task State 可持久化/恢复（InMemory + Host 工作区文件）
 - [x] Gate / Completion / 失败闭合
 - [ ] 条件分支 / before_stage gate / fallback 语义
 
@@ -335,6 +337,8 @@
 - [x] Agent Product Registry MVP（workflow / skill / prompt 可查看）
 - [x] 治理中心「Agent 工作流」页
 - [x] Trace 展示 Agent Workflow 与 Skill
+- [x] 治理中心「Agent 任务」页 + 阶段级 Task State
+- [x] 阶段级 Trace Span 试点（preflight_audit）
 - [ ] 三个试点 Workflow 迁移到引擎后行为不变
 - [ ] 失败路径显式
 - [ ] Eval 覆盖关键路径
@@ -373,14 +377,14 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 
 下一步：
 
-Agent Product Registry MVP 已完成：产品 / Workflow / Skill / Prompt 可查看，Trace 已展示 Agent Workflow 与 Skill。
+Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span（preflight 试点）已完成。
 
 下一步：
 
-1. Trace / Audit 存储接口与 InMemory 实现；
-2. 脱敏、截断、采样、保留策略；
+1. 把阶段级 Trace Span / Task State 扩展到 `guided_tour`、`extract_controls`、`compare_workflows`、`create_workflow`、`modify_workflow`、`semantic_group`；
+2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
 3. Eval harness 与基线对比；
 4. Product Registry 的发布版本 / 回滚 / 观测配置；
-5. 再用 `preflight_audit` 接入真实 FlowLens handler；
-6. 条件分支、`before_stage` gate、fallback、Host Task Store 作为后续增量；
+5. 用 `preflight_audit` 接入真实 Governance Workflow Engine；
+6. 条件分支、`before_stage` gate、fallback 作为后续增量；
 7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

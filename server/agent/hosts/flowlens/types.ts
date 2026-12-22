@@ -9,6 +9,7 @@ import type {
   WorkflowAssistRequest
 } from '../../../../src/lib/backend/protocol.ts';
 import type { AgentTraceRecorder } from './observability/traceStore.ts';
+import type { FlowLensTaskStageTracker } from './observability/taskStore.ts';
 
 export type FlowLensRuntimeId = 'pi-embedded' | 'opencode' | 'python-proxy';
 
@@ -19,6 +20,7 @@ export interface FlowLensAgentExecutionContext {
   request: ExtendedWorkflowAssistRequest;
   signal?: AbortSignal;
   trace?: AgentTraceRecorder;
+  taskTracker?: FlowLensTaskStageTracker;
 }
 
 /**

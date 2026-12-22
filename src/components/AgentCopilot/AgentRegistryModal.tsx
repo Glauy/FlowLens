@@ -10,6 +10,7 @@ import {
   RefreshCw,
   FileCode2,
   GitBranch,
+  ListChecks,
   Sparkles,
   Wrench,
   AlertCircle,
@@ -34,8 +35,9 @@ import {
   RegistryToolsTab
 } from './registry/RegistrySkillsAndToolsTabs';
 import { RegistryWorkflowsTab } from './registry/RegistryWorkflowsTab';
+import { RegistryTasksTab } from './registry/RegistryTasksTab';
 
-export type RegistryTabId = 'workflows' | 'prompts' | 'skills' | 'tools';
+export type RegistryTabId = 'workflows' | 'prompts' | 'skills' | 'tools' | 'tasks';
 
 interface AgentRegistryModalProps {
   isOpen: boolean;
@@ -361,6 +363,7 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
               {(
                 [
                   { id: 'workflows' as const, label: 'Agent 工作流', count: snapshot?.workflows?.length, icon: GitBranch },
+                  { id: 'tasks' as const, label: 'Agent 任务', count: undefined, icon: ListChecks },
                   { id: 'prompts' as const, label: '系统提示词', count: snapshot?.prompts.length, icon: FileCode2 },
                   { id: 'skills' as const, label: '领域 Skill', count: snapshot?.skills.length, icon: Sparkles },
                   { id: 'tools' as const, label: '原子工具', count: snapshot?.tools.length, icon: Wrench }
@@ -476,6 +479,8 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
               setActiveTab('prompts');
             }}
           />
+        ) : activeTab === 'tasks' ? (
+          <RegistryTasksTab />
         ) : activeTab === 'prompts' ? (
           <RegistryPromptsTab
             prompts={snapshot.prompts}

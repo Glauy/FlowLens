@@ -5,6 +5,7 @@
 
 import express from 'express';
 import type { PromptTemplateId } from '../../../../src/lib/backend/agentRegistryProtocol.ts';
+import type { BackendStreamEvent } from '../../../../src/lib/backend/protocol.ts';
 import type { EvalAssertion } from '../../../../src/lib/backend/evalProtocol.ts';
 import { getRuntimeMode, isDevelopmentEnv } from '../../../config/runtimeEnv.ts';
 import { createConcurrencyGuard } from '../../../config/urlSafety.ts';
@@ -20,6 +21,10 @@ import {
   runEvalSuite
 } from './observability/evalSuite.ts';
 import { AgentTraceRecorder, agentTraceStore } from './observability/traceStore.ts';
+import {
+  createFlowLensTaskStageTracker,
+  flowLensTaskStore
+} from './observability/taskStore.ts';
 import { createPythonProxyMiddleware } from './pythonProxyGateway.ts';
 import {
   listPromptTemplates,
@@ -41,6 +46,41 @@ import {
 import { resolveAgentRuntime } from './runtimeRegistry.ts';
 import { listRegisteredToolsPublicMeta } from '../../packs/flowlens/tools/domainTools.ts';
 import type { ExtendedWorkflowAssistRequest } from './types.ts';
+
+function applyTaskStreamEvent(taskId: string, ev: BackendStreamEvent): void {
+  flowLensTaskStore.updateTask(taskId, task => {
+    if (ev.event === 'artifact') {
+      const artifactTitle =
+        'workflowName' in ev.artifact && typeof ev.artifact.workflowName === 'string'
+          ? ev.artifact.workflowName
+          : undefined;
+      task.artifacts.push({
+        kind: ev.artifact.kind,
+        ...(artifactTitle ? { title: artifactTitle } : {})
+      });
+      return;
+    }
+    if (ev.event === 'proposal') {
+      for (const action of ev.actions) {
+        const existing = task.proposals.find(item => item.type === action.type);
+        if (existing) {
+          existing.count = (existing.count ?? 1) + 1;
+        } else {
+          task.proposals.push({ type: action.type, count: 1 });
+        }
+      }
+      return;
+    }
+    if (ev.event === 'error') {
+      task.error = { code: ev.code, message: ev.message };
+      task.status = 'failed';
+      return;
+    }
+    if (ev.event === 'done' && task.status !== 'failed' && task.status !== 'cancelled') {
+      task.status = task.proposals.length > 0 ? 'awaiting_approval' : 'completed';
+    }
+  });
+}
 
 export function createAgentRouter(): express.Router {
   configureRegistryOverrideStore(createFlowLensRegistryOverrideFileStore());
@@ -117,6 +157,26 @@ export function createAgentRouter(): express.Router {
       skills: listSkills(),
       tools: listRegisteredToolsPublicMeta()
     });
+  });
+
+  // Durable Agent task state (workflow, stages, artifacts, proposals, errors).
+  router.get('/tasks', (req, res) => {
+    const rawLimit = Number(req.query.limit ?? 50);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(80, Math.floor(rawLimit)))
+      : 50;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ tasks: flowLensTaskStore.listTasks(limit) });
+  });
+
+  router.get('/tasks/:taskId', (req, res) => {
+    const task = flowLensTaskStore.getTask(req.params.taskId);
+    if (!task) {
+      res.status(404).json({ error: '未找到该 Agent 任务。' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(task);
   });
 
   const canMutateRegistry = (): boolean =>
@@ -494,16 +554,47 @@ export function createAgentRouter(): express.Router {
       canReplay: true
     });
 
+    flowLensTaskStore.createTask({
+      id: traceId,
+      productId: FLOWLENS_AGENT_PRODUCT.id,
+      workflowId: agentWorkflow?.id ?? body.taskType,
+      workflowName: agentWorkflow?.title ?? body.taskType,
+      workflowVersion: agentWorkflow?.version ?? '1.0.0',
+      taskType: body.taskType,
+      profileId: body.profileId || 'default',
+      runtimeId: runtime.runtimeId,
+      traceId,
+      skillIds: agentWorkflow?.skills ?? [],
+      promptIds: agentWorkflow?.prompts ?? [],
+      stages: (agentWorkflow?.stages ?? []).map(stage => ({
+        id: stage.id,
+        title: stage.title
+      })),
+      inputSummary: {
+        ...(body.workflowId ? { workflowId: body.workflowId } : {}),
+        ...(body.userIntent ? { userIntent: body.userIntent.slice(0, 300) } : {}),
+        selectedNodeCount: body.selectedNodeIds?.length ?? 0,
+        attachedImageCount: body.imageAttachments?.length ?? 0
+      },
+      versions: {
+        product: FLOWLENS_AGENT_PRODUCT.version,
+        workflow: agentWorkflow?.version ?? '1.0.0'
+      }
+    });
+    const taskTracker = createFlowLensTaskStageTracker(flowLensTaskStore, traceId);
+
     let sawErrorMessage: string | undefined;
 
     try {
       for await (const ev of runtime.executeTask({
         request: body,
         signal: controller.signal,
-        trace
+        trace,
+        taskTracker
       })) {
         if (controller.signal.aborted) break;
         trace.recordSseEvent(ev.event);
+        applyTaskStreamEvent(traceId, ev);
         if (ev.event === 'error') {
           sawErrorMessage = ev.message;
         }
@@ -511,12 +602,37 @@ export function createAgentRouter(): express.Router {
       }
       if (controller.signal.aborted) {
         trace.completeTrace('error', '客户端中止请求');
+        flowLensTaskStore.updateTask(traceId, task => {
+          if (task.status === 'running' || task.status === 'pending') {
+            task.status = 'cancelled';
+            task.error = { code: 'ABORTED', message: '客户端中止请求' };
+          }
+        });
       } else {
         trace.completeTrace(sawErrorMessage ? 'error' : 'completed', sawErrorMessage);
+        flowLensTaskStore.updateTask(traceId, task => {
+          if (task.status === 'running' || task.status === 'pending') {
+            task.status = sawErrorMessage ? 'failed' : 'completed';
+            if (sawErrorMessage && !task.error) {
+              task.error = { code: 'AGENT_ERROR', message: sawErrorMessage };
+            }
+          }
+        });
       }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : '服务端流式执行失败';
       trace.completeTrace('error', errMsg);
+      flowLensTaskStore.updateTask(traceId, task => {
+        if (task.status === 'running' || task.status === 'pending') {
+          if (controller.signal.aborted) {
+            task.status = 'cancelled';
+            task.error = { code: 'ABORTED', message: '客户端中止请求' };
+          } else {
+            task.status = 'failed';
+            task.error = { code: 'STREAM_FAILED', message: errMsg };
+          }
+        }
+      });
       if (!controller.signal.aborted) {
         res.write(
           `data: ${JSON.stringify({
