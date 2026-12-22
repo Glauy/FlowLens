@@ -11,6 +11,7 @@ import type {
   AgentTask,
   AgentWorkflowDefinition,
   AgentWorkflowGate,
+  AgentWorkflowGateWhen,
   AgentWorkflowStage
 } from '../contracts/index.ts';
 
@@ -40,13 +41,15 @@ export interface WorkflowStageHandlerRegistry {
   get(key: string): WorkflowStageHandler | undefined;
 }
 
-export type WorkflowGatePhase = 'before_start' | 'after_completion';
+export type WorkflowGatePhase = AgentWorkflowGateWhen;
 
 export interface WorkflowGateContext {
   workflow: AgentWorkflowDefinition;
   task: AgentTask;
   gate: AgentWorkflowGate;
   phase: WorkflowGatePhase;
+  /** Present for before_stage gates. */
+  stage?: AgentWorkflowStage;
 }
 
 export interface WorkflowGateDecision {

@@ -62,10 +62,10 @@
 支持：
 
 - [x] 顺序阶段；
-- [ ] 条件分支（后续增量）；
+- [x] 声明式条件分支（stage `when` + 依赖允许 `skipped`）；
 - [x] `tool` / `deterministic` / `llm` / `human` / `subworkflow` 统一通过 handler 委托；
-- [x] `onFailure` / `maxRetries`（fail / ask / retry；fallback 语义后续补齐）；
-- [x] Gate（`before_start` / `after_completion`；`before_stage` 后续补齐）；
+- [x] `onFailure` / `maxRetries`（fail / ask / retry / fallback handler 或静态结果）；
+- [x] Gate（`before_start` / `before_stage` / `after_completion`；支持 `stageId` 定向）；
 - [x] Artifact / Proposal 输出；
 - [x] Completion 校验。
 
@@ -334,7 +334,7 @@
 - [x] Workflow Engine 可跑通 fake workflow（8 个引擎测试）
 - [x] Task State 可持久化/恢复（InMemory + Host 工作区文件）
 - [x] Gate / Completion / 失败闭合
-- [ ] 条件分支 / before_stage gate / fallback 语义
+- [x] 条件分支 / before_stage gate / fallback 语义
 
 ### Checkpoint B2：Phase 3 完成
 

@@ -17,9 +17,12 @@ export type {
   AgentWorkflowGate,
   AgentWorkflowGateEffect,
   AgentWorkflowGateType,
+  AgentWorkflowGateWhen,
   AgentWorkflowOutput,
   AgentWorkflowRequires,
   AgentWorkflowStage,
+  AgentWorkflowStageCondition,
+  AgentWorkflowStageFallback,
   AgentWorkflowStageKind
 } from './workflow.ts';
 export type { AgentSkillFrontmatter, AgentSkillPackage } from './skill.ts';

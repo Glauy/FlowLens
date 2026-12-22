@@ -15,7 +15,8 @@ import type {
   AgentTask,
   AgentTaskStageState,
   AgentWorkflowDefinition,
-  AgentWorkflowStage
+  AgentWorkflowStage,
+  AgentWorkflowStageCondition
 } from '../contracts/index.ts';
 import { defaultGateEvaluator } from './gates.ts';
 import type {
@@ -47,6 +48,54 @@ function errorMessage(error: unknown): string {
 
 function isTerminal(status: AgentTask['status']): boolean {
   return status === 'verified' || status === 'failed' || status === 'cancelled';
+}
+
+function valuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (
+    typeof left !== 'object' ||
+    typeof right !== 'object' ||
+    left === null ||
+    right === null
+  ) {
+    return false;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right)) return false;
+    if (left.length !== right.length) return false;
+    return left.every((item, index) => valuesEqual(item, right[index]));
+  }
+  const leftKeys = Object.keys(left as Record<string, unknown>);
+  const rightKeys = Object.keys(right as Record<string, unknown>);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every(
+    key =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      valuesEqual(
+        (left as Record<string, unknown>)[key],
+        (right as Record<string, unknown>)[key]
+      )
+  );
+}
+
+function resolveInputPath(
+  input: Record<string, unknown>,
+  pathText: string
+): { exists: boolean; value: unknown } {
+  const parts = pathText.split('.').filter(Boolean);
+  let current: unknown = input;
+  for (const part of parts) {
+    if (
+      current === null ||
+      current === undefined ||
+      typeof current !== 'object' ||
+      !(part in (current as Record<string, unknown>))
+    ) {
+      return { exists: false, value: undefined };
+    }
+    current = (current as Record<string, unknown>)[part];
+  }
+  return { exists: true, value: current };
 }
 
 function handlerKeyForStage(stage: AgentWorkflowStage): string {
@@ -121,7 +170,8 @@ export class WorkflowEngine {
       }
 
       const missingDependencies = (stage.dependsOn ?? []).filter(dependency => {
-        return this.getStageState(task, dependency)?.status !== 'completed';
+        const dependencyStatus = this.getStageState(task, dependency)?.status;
+        return dependencyStatus !== 'completed' && dependencyStatus !== 'skipped';
       });
       if (missingDependencies.length > 0) {
         this.failStage(
@@ -132,6 +182,27 @@ export class WorkflowEngine {
         );
         await this.save(task);
         return { task, paused: false };
+      }
+
+      if (stage.when && !this.matchesCondition(stage.when, task.input ?? {})) {
+        state.status = 'skipped';
+        state.startedAt = this.now();
+        state.endedAt = state.startedAt;
+        state.output = { skippedByCondition: true };
+        task.updatedAt = this.now();
+        await this.save(task);
+        continue;
+      }
+
+      const beforeStage = await this.evaluateGates(
+        workflow,
+        task,
+        'before_stage',
+        stage
+      );
+      if (beforeStage.paused || beforeStage.failed) {
+        await this.save(task);
+        return { task, paused: beforeStage.paused };
       }
 
       const handlerKey = handlerKeyForStage(stage);
@@ -163,13 +234,12 @@ export class WorkflowEngine {
 
       let result: WorkflowStageResult | undefined;
       let lastError: unknown;
+      const stageContext = this.buildStageContext(workflow, task, stage, outputs);
 
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         state.attempts = attempt;
         try {
-          result = await handler(
-            this.buildStageContext(workflow, task, stage, outputs)
-          );
+          result = await handler(stageContext);
           break;
         } catch (error) {
           lastError = error;
@@ -190,9 +260,20 @@ export class WorkflowEngine {
           await this.save(task);
           return { task, paused: true };
         }
-        this.failStage(task, state, 'STAGE_FAILED', message);
-        await this.save(task);
-        return { task, paused: false };
+        if (stage.onFailure === 'fallback') {
+          const fallback = await this.runFallbackStage(stage, stageContext);
+          if (fallback.ok) {
+            result = fallback.result;
+          } else {
+            this.failStage(task, state, 'STAGE_FALLBACK_FAILED', fallback.message);
+            await this.save(task);
+            return { task, paused: false };
+          }
+        } else {
+          this.failStage(task, state, 'STAGE_FAILED', message);
+          await this.save(task);
+          return { task, paused: false };
+        }
       }
 
       if (result.artifacts?.length) {
@@ -322,16 +403,98 @@ export class WorkflowEngine {
     };
   }
 
+  private matchesCondition(
+    condition: AgentWorkflowStageCondition,
+    input: Record<string, unknown>
+  ): boolean {
+    const { exists, value } = resolveInputPath(input, condition.input);
+    if (condition.exists !== undefined) {
+      if (exists !== condition.exists) return false;
+      if (condition.exists === false) return true;
+    }
+    if (condition.equals !== undefined) {
+      return exists && valuesEqual(value, condition.equals);
+    }
+    if (condition.exists === true) return true;
+    return exists && Boolean(value);
+  }
+
+  private async runFallbackStage(
+    stage: AgentWorkflowStage,
+    context: WorkflowStageContext
+  ): Promise<
+    | { ok: true; result: WorkflowStageResult }
+    | { ok: false; message: string }
+  > {
+    const fallback = stage.fallback;
+    if (!fallback) {
+      return {
+        ok: false,
+        message: `Stage "${stage.id}" failed and no fallback is configured.`
+      };
+    }
+    try {
+      if (fallback.handler) {
+        const fallbackHandler = this.handlers.get(fallback.handler);
+        if (!fallbackHandler) {
+          return {
+            ok: false,
+            message: `No fallback handler registered for stage "${stage.id}" (key "${fallback.handler}").`
+          };
+        }
+        return { ok: true, result: await fallbackHandler(context) };
+      }
+      const hasStatic =
+        fallback.output !== undefined ||
+        fallback.artifacts !== undefined ||
+        fallback.proposals !== undefined ||
+        fallback.checks !== undefined;
+      if (!hasStatic) {
+        return {
+          ok: false,
+          message: `Stage "${stage.id}" failed and its fallback is empty.`
+        };
+      }
+      return {
+        ok: true,
+        result: {
+          ...(fallback.output !== undefined ? { output: fallback.output } : {}),
+          ...(fallback.artifacts ? { artifacts: fallback.artifacts } : {}),
+          ...(fallback.proposals ? { proposals: fallback.proposals } : {}),
+          ...(fallback.checks ? { checks: fallback.checks } : {})
+        }
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        message: `Fallback for stage "${stage.id}" failed: ${errorMessage(error)}`
+      };
+    }
+  }
+
   private async evaluateGates(
     workflow: AgentWorkflowDefinition,
     task: AgentTask,
-    phase: WorkflowGatePhase
+    phase: WorkflowGatePhase,
+    stage?: AgentWorkflowStage
   ): Promise<{ paused: boolean; failed: boolean }> {
-    const gates = (workflow.gates ?? []).filter(gate => gate.when === phase);
+    const gates = (workflow.gates ?? []).filter(gate => {
+      if (gate.when !== phase) return false;
+      if (phase === 'before_stage' && gate.stageId && gate.stageId !== stage?.id) {
+        return false;
+      }
+      return true;
+    });
     for (const gate of gates) {
       let decision;
       try {
-        decision = await this.gateEvaluator({ workflow, task, gate, phase });
+        decision = await this.gateEvaluator({
+          workflow,
+          task,
+          gate,
+          phase,
+          ...(stage ? { stage } : {})
+        });
       } catch (error) {
         this.failTask(task, 'GATE_EVALUATION_FAILED', errorMessage(error));
         return { paused: false, failed: true };

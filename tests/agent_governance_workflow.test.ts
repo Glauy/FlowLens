@@ -263,3 +263,201 @@ test('workflow engine fails closed when a gate denies', async () => {
   assert.equal(result.task.status, 'failed');
   assert.equal(result.task.error?.code, 'GATE_DENIED');
 });
+
+test('workflow engine evaluates stage conditions and accepts skipped dependencies', async () => {
+  const handlers = new InMemoryStageHandlerRegistry();
+  handlers.register('always', async () => ({ output: { base: true } }));
+  handlers.register('conditional', async () => ({ output: { extra: true } }));
+  handlers.register('downstream', async () => ({ output: { downstream: true } }));
+  const workflow: AgentWorkflowDefinition = {
+    ...baseWorkflow,
+    id: 'test.condition',
+    stages: [
+      { id: 'always', kind: 'deterministic', handler: 'always' },
+      {
+        id: 'conditional',
+        kind: 'deterministic',
+        handler: 'conditional',
+        dependsOn: ['always'],
+        when: { input: 'features.extra', equals: true }
+      },
+      {
+        id: 'downstream',
+        kind: 'deterministic',
+        handler: 'downstream',
+        dependsOn: ['conditional']
+      }
+    ],
+    completion: {
+      requiredStages: ['always', 'downstream'],
+      requiredArtifacts: [],
+      requiredChecks: []
+    }
+  };
+  const engine = createEngine({ handlers });
+
+  const skipped = await engine.run(workflow, {
+    input: { features: { extra: false } }
+  });
+  assert.equal(skipped.task.status, 'verified');
+  assert.equal(
+    skipped.task.stages?.find(stage => stage.stageId === 'conditional')?.status,
+    'skipped'
+  );
+  assert.deepEqual(
+    skipped.task.stages?.find(stage => stage.stageId === 'conditional')?.output,
+    { skippedByCondition: true }
+  );
+  assert.equal(
+    skipped.task.stages?.find(stage => stage.stageId === 'downstream')?.status,
+    'completed'
+  );
+
+  const ran = await engine.run(workflow, {
+    input: { features: { extra: true } }
+  });
+  assert.equal(ran.task.status, 'verified');
+  assert.equal(
+    ran.task.stages?.find(stage => stage.stageId === 'conditional')?.status,
+    'completed'
+  );
+});
+
+test('workflow engine pauses and resumes at before_stage gates', async () => {
+  const handlers = new InMemoryStageHandlerRegistry();
+  handlers.register('prepare', async () => ({ output: { prepared: true } }));
+  handlers.register('approval_stage', async () => ({ output: { approvedRun: true } }));
+  const workflow: AgentWorkflowDefinition = {
+    ...baseWorkflow,
+    id: 'test.before_stage_gate',
+    stages: [
+      { id: 'prepare', kind: 'deterministic', handler: 'prepare' },
+      {
+        id: 'approval_stage',
+        kind: 'deterministic',
+        handler: 'approval_stage',
+        dependsOn: ['prepare']
+      }
+    ],
+    gates: [
+      {
+        id: 'stage_approval',
+        type: 'context',
+        when: 'before_stage',
+        stageId: 'approval_stage',
+        effect: 'ask'
+      }
+    ],
+    completion: {
+      requiredStages: ['prepare', 'approval_stage'],
+      requiredArtifacts: [],
+      requiredChecks: [],
+      requiredApprovals: ['stage_approval']
+    }
+  };
+  const seenStageIds: string[] = [];
+  let allow = false;
+  const engine = new WorkflowEngine({
+    handlers,
+    now: () => '2026-12-13T00:00:00.000Z',
+    gates: context => {
+      if (context.phase === 'before_stage') {
+        seenStageIds.push(context.stage?.id ?? 'unknown');
+      }
+      return allow
+        ? {
+            effect: 'allow',
+            approval: {
+              id: 'approval_stage_1',
+              gateId: 'stage_approval',
+              decision: 'allow',
+              decidedAt: '2026-12-13T00:00:00.000Z'
+            }
+          }
+        : { effect: 'ask' };
+    }
+  });
+
+  const paused = await engine.run(workflow, { input: { ok: true } });
+  assert.equal(paused.paused, true);
+  assert.equal(paused.task.status, 'awaiting_input');
+  assert.equal(
+    paused.task.stages?.find(stage => stage.stageId === 'prepare')?.status,
+    'completed'
+  );
+  assert.equal(
+    paused.task.stages?.find(stage => stage.stageId === 'approval_stage')?.status,
+    'pending'
+  );
+  assert.deepEqual(seenStageIds, ['approval_stage']);
+
+  allow = true;
+  const resumed = await engine.run(workflow, { existingTask: paused.task });
+  assert.equal(resumed.task.status, 'verified');
+  assert.equal(
+    resumed.task.stages?.find(stage => stage.stageId === 'approval_stage')?.status,
+    'completed'
+  );
+  assert.equal(
+    resumed.task.approvals?.some(approval => approval.gateId === 'stage_approval'),
+    true
+  );
+});
+
+test('workflow engine supports fallback handlers and fails closed when fallback fails', async () => {
+  const handlers = new InMemoryStageHandlerRegistry();
+  handlers.register('primary', async () => {
+    throw new Error('primary failed');
+  });
+  handlers.register('recover', async () => ({
+    output: { recovered: true },
+    artifacts: [
+      { schemaVersion: '1.0', kind: 'fallback_artifact', payload: { ok: true } }
+    ],
+    checks: [{ id: 'fallback_check', status: 'pass' }]
+  }));
+  handlers.register('broken_fallback', async () => {
+    throw new Error('fallback exploded');
+  });
+  const workflow: AgentWorkflowDefinition = {
+    ...baseWorkflow,
+    id: 'test.fallback',
+    stages: [
+      {
+        id: 'primary',
+        kind: 'deterministic',
+        handler: 'primary',
+        onFailure: 'fallback',
+        fallback: { handler: 'recover' }
+      }
+    ],
+    completion: {
+      requiredStages: ['primary'],
+      requiredArtifacts: ['fallback_artifact'],
+      requiredChecks: ['fallback_check']
+    }
+  };
+  const result = await createEngine({ handlers }).run(workflow);
+  assert.equal(result.task.status, 'verified');
+  assert.equal(result.task.stages?.[0]?.status, 'completed');
+  assert.deepEqual(result.task.stages?.[0]?.output, { recovered: true });
+  assert.equal(result.task.artifacts?.[0]?.kind, 'fallback_artifact');
+
+  const brokenWorkflow: AgentWorkflowDefinition = {
+    ...workflow,
+    id: 'test.fallback_failure',
+    stages: [
+      {
+        id: 'primary',
+        kind: 'deterministic',
+        handler: 'primary',
+        onFailure: 'fallback',
+        fallback: { handler: 'broken_fallback' }
+      }
+    ]
+  };
+  const failed = await createEngine({ handlers }).run(brokenWorkflow);
+  assert.equal(failed.task.status, 'failed');
+  assert.equal(failed.task.error?.code, 'STAGE_FALLBACK_FAILED');
+  assert.match(failed.task.error?.message ?? '', /fallback exploded/);
+});

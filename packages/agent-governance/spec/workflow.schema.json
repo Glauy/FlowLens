@@ -82,6 +82,27 @@
           "parallelGroup": { "type": "string" },
           "onFailure": { "enum": ["fail", "ask", "retry", "fallback"] },
           "maxRetries": { "type": "integer", "minimum": 0, "maximum": 5 },
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input"],
+            "properties": {
+              "input": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "equals": {},
+              "exists": { "type": "boolean" }
+            }
+          },
+          "fallback": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "handler": { "type": "string", "minLength": 1 },
+              "output": {},
+              "artifacts": { "type": "array", "items": { "type": "object" } },
+              "proposals": { "type": "array", "items": { "type": "object" } },
+              "checks": { "type": "array", "items": { "type": "object" } }
+            }
+          },
           "note": { "type": "string", "maxLength": 1000 }
         },
         "allOf": [
@@ -134,7 +155,10 @@
               "permission"
             ]
           },
-          "when": { "type": "string", "minLength": 1 },
+          "when": {
+            "enum": ["before_start", "before_stage", "after_completion"]
+          },
+          "stageId": { "type": "string", "minLength": 1, "maxLength": 64 },
           "effect": { "enum": ["block", "ask", "warn"] },
           "message": { "type": "string", "maxLength": 500 },
           "threshold": { "type": "number" }
