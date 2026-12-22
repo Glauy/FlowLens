@@ -204,6 +204,7 @@
 ### Task 4.2 `semantic_group`
 
 - [x] 确定性 `semantic_group` / `compound_full_organize` 由 Governance Workflow Engine 执行（`classify → group → proposal`，`group_plan_emitted` 完成校验）；
+- [x] `semantic_group_llm` 补齐 `compact → organize → repair → proposal` 阶段级 Trace / Task State（记录 provider / model / usage / 失败与取消）；
 - 区分“阶段分组”和“LLM 语义分组”；
 - 固定阶段：准备 → LLM → 修复 → Proposal；
 - LLM 输出 schema 校验；
@@ -387,14 +388,13 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 下一步：
 
 Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提案结果回写任务状态，
-以及 `preflight_audit`、`semantic_group`、`compound_full_organize`、`create_workflow`、
-`compound_create_and_link` 接入 Governance Workflow Engine 已完成。
+以及 `preflight_audit`、`semantic_group`、`compound_full_organize`、`semantic_group_llm`、
+`create_workflow`、`compound_create_and_link` 的 Engine / Trace / Task State 接入已完成。
 
 下一步：
 
-1. 给 `semantic_group_llm` 补阶段级 Trace / Task State（LLM 阶段）；
-2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
-3. Eval harness 与基线对比；
-4. Product Registry 的发布版本 / 回滚 / 观测配置；
-5. 条件分支、`before_stage` gate、fallback 作为后续增量；
-6. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。
+1. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
+2. Eval harness 与基线对比；
+3. Product Registry 的发布版本 / 回滚 / 观测配置；
+4. 条件分支、`before_stage` gate、fallback 作为后续增量；
+5. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

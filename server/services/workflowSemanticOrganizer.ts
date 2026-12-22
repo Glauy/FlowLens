@@ -6,8 +6,12 @@
 import { Type } from '@google/genai';
 import { resolveLlmAdapter } from '../llm/providerRegistry.ts';
 import { LlmApiError } from '../llm/types.ts';
-import type { LlmProviderId } from '../llm/types.ts';
+import type {
+  LlmClientAdapter,
+  LlmProviderId
+} from '../llm/types.ts';
 import { renderRegisteredPrompt } from '../agent/packs/flowlens/registry/promptRegistry.ts';
+import type { WorkflowTraceHooks } from '../agent/packs/flowlens/workflowTrace.ts';
 
 export type SemanticStageId =
   | 'loaders'
@@ -34,6 +38,7 @@ export interface CompactGraphLinkInput {
 }
 
 export interface OrganizeWorkflowLlmInput {
+  workflowId?: string;
   workflowName?: string;
   modelInfo?: string;
   nodes: CompactGraphNodeInput[];
@@ -373,9 +378,40 @@ function sanitizeAndRepairGroups(
   return result;
 }
 
+async function traceStage<T>(
+  trace: WorkflowTraceHooks | undefined,
+  input: { stageId: string; title: string; input?: unknown },
+  fn: () => Promise<T> | T,
+  finish: (result: T) => { summary?: string; output?: unknown }
+): Promise<T> {
+  const spanId = trace?.startStage(input);
+  try {
+    const result = await fn();
+    const details = finish(result);
+    trace?.finishStage(spanId, {
+      status: 'completed',
+      ...(details.summary ? { summary: details.summary } : {}),
+      ...(details.output !== undefined ? { output: details.output } : {})
+    });
+    return result;
+  } catch (error) {
+    trace?.finishStage(spanId, {
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error)
+    });
+    throw error;
+  }
+}
+
 export async function organizeWorkflowWithLlm(
   input: OrganizeWorkflowLlmInput,
-  options?: { providerId?: string; model?: string; signal?: AbortSignal }
+  options?: {
+    providerId?: string;
+    model?: string;
+    signal?: AbortSignal;
+    trace?: WorkflowTraceHooks;
+    adapter?: LlmClientAdapter;
+  }
 ): Promise<{
   workflowSummary: string;
   groups: ServerSemanticGroupAssignment[];
@@ -383,53 +419,147 @@ export async function organizeWorkflowWithLlm(
   model: string;
   durationMs: number;
 }> {
-  if (!Array.isArray(input.nodes) || input.nodes.length === 0) {
-    throw new LlmApiError('工作流节点为空，无法进行 AI 语义分析。', {
-      statusCode: 400,
-      code: 'INVALID_REQUEST',
-      providerId: 'gemini'
-    });
-  }
-  if (input.nodes.length > 500 || (input.links?.length || 0) > 2500) {
-    throw new LlmApiError('工作流规模超出单次分析上限（最多 500 节点 / 2500 连线）。', {
-      statusCode: 400,
-      code: 'INVALID_REQUEST',
-      providerId: 'gemini'
-    });
-  }
-
+  const trace = options?.trace;
   const startedAt = Date.now();
-  const adapter = resolveLlmAdapter(options?.providerId);
-  const { systemInstruction, userPrompt } = buildCompactPrompt(input);
 
-  const llmResult = await adapter.generateJson<LlmRawOrganizeOutput>({
-    systemInstruction,
-    userPrompt,
-    model: options?.model,
-    sessionId: `flowlens_org_${startedAt.toString(36)}`,
-    responseSchema: ORGANIZE_RESPONSE_SCHEMA,
-    signal: options?.signal
-  });
+  const { systemInstruction, userPrompt } = await traceStage(
+    trace,
+    {
+      stageId: 'compact',
+      title: '压缩节点上下文',
+      input: {
+        nodeCount: input.nodes?.length ?? 0,
+        linkCount: input.links?.length ?? 0
+      }
+    },
+    () => {
+      if (!Array.isArray(input.nodes) || input.nodes.length === 0) {
+        throw new LlmApiError('工作流节点为空，无法进行 AI 语义分析。', {
+          statusCode: 400,
+          code: 'INVALID_REQUEST',
+          providerId: 'gemini'
+        });
+      }
+      if (input.nodes.length > 500 || (input.links?.length || 0) > 2500) {
+        throw new LlmApiError(
+          '工作流规模超出单次分析上限（最多 500 节点 / 2500 连线）。',
+          {
+            statusCode: 400,
+            code: 'INVALID_REQUEST',
+            providerId: 'gemini'
+          }
+        );
+      }
+      return buildCompactPrompt(input);
+    },
+    prompt => ({
+      summary: `生成语义整理提示词（用户提示 ${prompt.userPrompt.length} 字符）`,
+      output: {
+        nodeCount: input.nodes.length,
+        linkCount: input.links?.length ?? 0,
+        systemPromptChars: prompt.systemInstruction.length,
+        userPromptChars: prompt.userPrompt.length
+      }
+    })
+  );
 
-  const rawGroups = Array.isArray(llmResult.data?.groups) ? llmResult.data.groups : [];
-  if (rawGroups.length === 0) {
-    throw new LlmApiError('模型未返回有效的功能分组结果，请重试或切换模型。', {
-      statusCode: 502,
-      code: 'INVALID_JSON_OUTPUT',
-      providerId: llmResult.providerId
-    });
-  }
+  const { llmResult, rawGroups } = await traceStage(
+    trace,
+    {
+      stageId: 'organize',
+      title: 'LLM 语义分组',
+      input: {
+        providerId: options?.providerId ?? null,
+        model: options?.model ?? null,
+        userPromptChars: userPrompt.length
+      }
+    },
+    async () => {
+      const adapter =
+        options?.adapter ?? resolveLlmAdapter(options?.providerId);
+      const result = await adapter.generateJson<LlmRawOrganizeOutput>({
+        systemInstruction,
+        userPrompt,
+        model: options?.model,
+        sessionId: `flowlens_org_${startedAt.toString(36)}`,
+        responseSchema: ORGANIZE_RESPONSE_SCHEMA,
+        signal: options?.signal
+      });
+      const groups = Array.isArray(result.data?.groups) ? result.data.groups : [];
+      if (groups.length === 0) {
+        throw new LlmApiError('模型未返回有效的功能分组结果，请重试或切换模型。', {
+          statusCode: 502,
+          code: 'INVALID_JSON_OUTPUT',
+          providerId: result.providerId
+        });
+      }
+      return { llmResult: result, rawGroups: groups };
+    },
+    ({ llmResult: result, rawGroups: groups }) => ({
+      summary: `LLM 返回 ${groups.length} 个原始分组（${result.providerId}/${result.model}）`,
+      output: {
+        providerId: result.providerId,
+        model: result.model,
+        rawGroupCount: groups.length,
+        workflowSummary:
+          typeof result.data?.workflowSummary === 'string'
+            ? result.data.workflowSummary.slice(0, 160)
+            : '',
+        ...(result.usage ? { usage: result.usage } : {})
+      }
+    })
+  );
 
-  const groups = sanitizeAndRepairGroups(input, rawGroups);
+  const groups = await traceStage(
+    trace,
+    {
+      stageId: 'repair',
+      title: '确定性修复与排他校验',
+      input: { rawGroupCount: rawGroups.length }
+    },
+    () => sanitizeAndRepairGroups(input, rawGroups),
+    repaired => ({
+      summary: `修复并校验为 ${repaired.length} 个功能分组`,
+      output: {
+        groupCount: repaired.length,
+        assignedNodeCount: repaired.reduce(
+          (sum, group) => sum + group.nodeIds.length,
+          0
+        )
+      }
+    })
+  );
 
-  return {
-    workflowSummary:
-      typeof llmResult.data?.workflowSummary === 'string' && llmResult.data.workflowSummary.trim()
-        ? llmResult.data.workflowSummary.trim()
-        : `已完成 ${groups.length} 个功能模块的语义划分`,
-    groups,
-    providerId: llmResult.providerId,
-    model: llmResult.model,
-    durationMs: Date.now() - startedAt
-  };
+  const workflowSummary =
+    typeof llmResult.data?.workflowSummary === 'string' &&
+    llmResult.data.workflowSummary.trim()
+      ? llmResult.data.workflowSummary.trim()
+      : `已完成 ${groups.length} 个功能模块的语义划分`;
+
+  const providerId = llmResult.providerId;
+  const model = llmResult.model;
+
+  return traceStage(
+    trace,
+    {
+      stageId: 'proposal',
+      title: '生成分组提案',
+      input: { groupCount: groups.length }
+    },
+    () => ({
+      workflowSummary,
+      groups,
+      providerId,
+      model,
+      durationMs: Date.now() - startedAt
+    }),
+    result => ({
+      summary: `生成 ${result.groups.length} 个功能模块分组供画布应用`,
+      output: {
+        groupCount: result.groups.length,
+        providerId: result.providerId,
+        model: result.model
+      }
+    })
+  );
 }

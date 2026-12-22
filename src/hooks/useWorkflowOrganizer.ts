@@ -932,6 +932,7 @@ export function useWorkflowOrganizer(
 
   const organizeFunctionalWithLlm = useCallback(
     async (options?: {
+      workflowId?: string;
       workflowName?: string;
       modelInfo?: string;
       providerId?: LlmProviderId;
@@ -950,6 +951,7 @@ export function useWorkflowOrganizer(
 
       try {
         const res = await requestLlmWorkflowOrganize(raw, {
+          workflowId: options?.workflowId ?? workflowId,
           workflowName: options?.workflowName,
           modelInfo: options?.modelInfo,
           providerId: options?.providerId,

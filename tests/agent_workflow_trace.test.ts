@@ -5,6 +5,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { serializeWorkflowSnapshot } from '../src/lib/backend/contextSerializer.ts';
 import type { ComfyWorkflowRaw } from '../src/types/workflow.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
@@ -15,6 +18,11 @@ import {
   handleSemanticGroup
 } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
 import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoader.ts';
+import { organizeWorkflowWithLlm } from '../server/services/workflowSemanticOrganizer.ts';
+import { startSemanticGroupLlmRun } from '../server/agent/hosts/flowlens/observability/semanticGroupLlmRun.ts';
+import { FlowLensTaskStore } from '../server/agent/hosts/flowlens/observability/taskStore.ts';
+import { LlmApiError, type LlmClientAdapter } from '../server/llm/types.ts';
+import type { AgentTraceRecord } from '../src/lib/backend/traceProtocol.ts';
 import { runFlowLensWorkflow } from '../server/agent/packs/flowlens/workflows/workflowRunner.ts';
 import type { AgentWorkflowDefinition } from '../packages/agent-governance/src/index.ts';
 import type {
@@ -461,6 +469,270 @@ test('create workflow returns structured resolution errors through the engine', 
   assert.equal(events[events.length - 1]?.event, 'done');
   assert.deepEqual(started, ['resolve']);
   assert.deepEqual(finished, ['resolve:error']);
+});
+
+test('semantic group llm emits compact/organize/repair/proposal stage hooks', async () => {
+  const started: WorkflowStageTraceInput[] = [];
+  const finished: Array<{ stageId: string; finish: WorkflowStageTraceFinish }> = [];
+  const stageBySpan = new Map<string, string>();
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input);
+      const spanId = `span_${input.stageId}`;
+      stageBySpan.set(spanId, input.stageId);
+      return spanId;
+    },
+    finishStage(spanId, input) {
+      const stageId = spanId ? stageBySpan.get(spanId) : undefined;
+      if (stageId) finished.push({ stageId, finish: input });
+    }
+  };
+  const adapter: LlmClientAdapter = {
+    providerId: 'gemini',
+    defaultModel: 'gemini-test',
+    isConfigured: () => true,
+    async generateJson<T>() {
+      return {
+        data: {
+          workflowSummary: '测试语义分组',
+          groups: [
+            { title: '模型加载', stage: 'loaders', nodeIds: ['1'] },
+            { title: '输出保存', stage: 'output', nodeIds: ['2'] }
+          ]
+        } as T,
+        providerId: 'gemini',
+        model: 'gemini-test',
+        rawText: '{}',
+        usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 }
+      };
+    }
+  };
+  const input = {
+    workflowId: 'wf_semantic_llm',
+    workflowName: 'Semantic LLM Test',
+    modelInfo: 'TestModel',
+    nodes: [
+      { id: '1', type: 'CheckpointLoaderSimple' },
+      { id: '2', type: 'SaveImage' }
+    ],
+    links: [{ from: '1', to: '2' }]
+  };
+
+  const result = await organizeWorkflowWithLlm(input, { adapter, trace });
+  assert.deepEqual(
+    started.map(item => [item.stageId, item.title]),
+    [
+      ['compact', '压缩节点上下文'],
+      ['organize', 'LLM 语义分组'],
+      ['repair', '确定性修复与排他校验'],
+      ['proposal', '生成分组提案']
+    ]
+  );
+  assert.deepEqual(
+    finished.map(item => [item.stageId, item.finish.status]),
+    [
+      ['compact', 'completed'],
+      ['organize', 'completed'],
+      ['repair', 'completed'],
+      ['proposal', 'completed']
+    ]
+  );
+  const organizeFinish = finished.find(item => item.stageId === 'organize')?.finish;
+  assert.equal(
+    (organizeFinish?.output as { providerId?: string } | undefined)?.providerId,
+    'gemini'
+  );
+  assert.equal(
+    (organizeFinish?.output as { rawGroupCount?: number } | undefined)?.rawGroupCount,
+    2
+  );
+  assert.equal(result.groups.length, 2);
+});
+
+test('semantic group llm run persists task state and workflow trace', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowlens-semantic-llm-'));
+  const filePath = path.join(dir, 'agent_tasks.json');
+  try {
+    const store = new FlowLensTaskStore(filePath);
+    let latest: AgentTraceRecord | undefined;
+    const run = startSemanticGroupLlmRun({
+      userWorkflowId: 'wf_semantic_llm',
+      workflowName: 'Semantic LLM Test',
+      modelInfo: 'TestModel',
+      nodeCount: 2,
+      linkCount: 1,
+      providerId: 'gemini',
+      model: 'gemini-test',
+      taskStore: store,
+      traceId: 'sem_req_test',
+      traceSink: {
+        onTraceUpsert(trace) {
+          latest = JSON.parse(JSON.stringify(trace)) as AgentTraceRecord;
+        },
+        onClear() {}
+      }
+    });
+    const adapter: LlmClientAdapter = {
+      providerId: 'gemini',
+      defaultModel: 'gemini-test',
+      isConfigured: () => true,
+      async generateJson<T>() {
+        return {
+          data: {
+            workflowSummary: '测试语义分组',
+            groups: [
+              { title: '模型加载', stage: 'loaders', nodeIds: ['1'] },
+              { title: '输出保存', stage: 'output', nodeIds: ['2'] }
+            ]
+          } as T,
+          providerId: 'gemini',
+          model: 'gemini-test',
+          rawText: '{}'
+        };
+      }
+    };
+    const input = {
+      workflowId: 'wf_semantic_llm',
+      workflowName: 'Semantic LLM Test',
+      modelInfo: 'TestModel',
+      nodes: [
+        { id: '1', type: 'CheckpointLoaderSimple' },
+        { id: '2', type: 'SaveImage' }
+      ],
+      links: [{ from: '1', to: '2' }]
+    };
+    const result = await organizeWorkflowWithLlm(input, {
+      adapter,
+      trace: run.hooks
+    });
+    run.completeSuccess({
+      groupCount: result.groups.length,
+      providerId: result.providerId,
+      model: result.model,
+      durationMs: result.durationMs,
+      workflowSummary: result.workflowSummary
+    });
+
+    const reloaded = new FlowLensTaskStore(filePath);
+    const task = reloaded.getTask('sem_req_test');
+    assert.ok(task);
+    assert.equal(task.workflowId, 'semantic_group_llm');
+    assert.equal(task.status, 'completed');
+    assert.deepEqual(
+      task.stages.map(stage => `${stage.stageId}:${stage.status}`),
+      [
+        'compact:completed',
+        'organize:completed',
+        'repair:completed',
+        'proposal:completed'
+      ]
+    );
+    assert.deepEqual(task.proposals, [{ type: 'ASSIGN_GROUPS', count: 1 }]);
+    assert.equal(task.inputSummary?.workflowId, 'wf_semantic_llm');
+    assert.ok(latest);
+    assert.equal(latest.status, 'completed');
+    assert.equal(latest.agentWorkflowId, 'semantic_group_llm');
+    assert.equal(latest.taskType, 'semantic_group_llm');
+    const spans = latest.spans ?? [];
+    assert.ok(
+      spans.some(
+        span =>
+          span.kind === 'workflow' &&
+          span.name === 'workflow.semantic_group_llm' &&
+          span.status === 'completed'
+      )
+    );
+    assert.deepEqual(
+      spans.filter(span => span.kind === 'stage').map(span => span.name),
+      [
+        'workflow.stage.compact',
+        'workflow.stage.organize',
+        'workflow.stage.repair',
+        'workflow.stage.proposal'
+      ]
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('semantic group llm run records failure state and trace error', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowlens-semantic-fail-'));
+  const filePath = path.join(dir, 'agent_tasks.json');
+  try {
+    const store = new FlowLensTaskStore(filePath);
+    let latest: AgentTraceRecord | undefined;
+    const run = startSemanticGroupLlmRun({
+      userWorkflowId: 'wf_semantic_llm',
+      workflowName: 'Semantic LLM Test',
+      nodeCount: 2,
+      linkCount: 1,
+      providerId: 'gemini',
+      taskStore: store,
+      traceId: 'sem_req_fail',
+      traceSink: {
+        onTraceUpsert(trace) {
+          latest = JSON.parse(JSON.stringify(trace)) as AgentTraceRecord;
+        },
+        onClear() {}
+      }
+    });
+    const adapter: LlmClientAdapter = {
+      providerId: 'gemini',
+      defaultModel: 'gemini-test',
+      isConfigured: () => true,
+      async generateJson<T>(): Promise<never> {
+        throw new LlmApiError('rate limited', {
+          statusCode: 429,
+          code: 'RATE_LIMITED',
+          providerId: 'gemini'
+        });
+      }
+    };
+    let caught: unknown;
+    try {
+      await organizeWorkflowWithLlm(
+        {
+          nodes: [
+            { id: '1', type: 'CheckpointLoaderSimple' },
+            { id: '2', type: 'SaveImage' }
+          ],
+          links: [{ from: '1', to: '2' }]
+        },
+        { adapter, trace: run.hooks }
+      );
+    } catch (error) {
+      caught = error;
+      run.completeError(error, false);
+    }
+    assert.ok(caught instanceof LlmApiError);
+
+    const reloaded = new FlowLensTaskStore(filePath);
+    const task = reloaded.getTask('sem_req_fail');
+    assert.ok(task);
+    assert.equal(task.status, 'failed');
+    assert.equal(task.error?.code, 'RATE_LIMITED');
+    assert.deepEqual(
+      task.stages.map(stage => `${stage.stageId}:${stage.status}`),
+      [
+        'compact:completed',
+        'organize:failed',
+        'repair:pending',
+        'proposal:pending'
+      ]
+    );
+    assert.equal(latest?.status, 'error');
+    assert.ok(
+      (latest?.spans ?? []).some(
+        span =>
+          span.kind === 'workflow' &&
+          span.name === 'workflow.semantic_group_llm' &&
+          span.status === 'error'
+      )
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('extract controls emits scan/extract/surface stage hooks', () => {

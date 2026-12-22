@@ -143,7 +143,7 @@ function summarizeWidgetValues(values: unknown): string[] {
 
 export function serializeWorkflowForLlm(
   raw: ComfyWorkflowRaw,
-  meta?: { workflowName?: string; modelInfo?: string }
+  meta?: { workflowId?: string; workflowName?: string; modelInfo?: string }
 ) {
   const nodeIds = new Set((raw.nodes || []).map(n => String(n.id)));
   const nodes = (raw.nodes || []).map(n => ({
@@ -191,6 +191,7 @@ export function serializeWorkflowForLlm(
   });
 
   return {
+    ...(meta?.workflowId ? { workflowId: meta.workflowId } : {}),
     workflowName: meta?.workflowName,
     modelInfo: meta?.modelInfo,
     nodes,
@@ -216,6 +217,7 @@ export async function fetchLlmProviders(): Promise<LlmProvidersResponse> {
 export async function requestLlmWorkflowOrganize(
   raw: ComfyWorkflowRaw,
   options?: {
+    workflowId?: string;
     workflowName?: string;
     modelInfo?: string;
     providerId?: LlmProviderId;
@@ -224,6 +226,7 @@ export async function requestLlmWorkflowOrganize(
   }
 ): Promise<OrganizeWorkflowLlmResponse> {
   const workflowSummary = serializeWorkflowForLlm(raw, {
+    workflowId: options?.workflowId,
     workflowName: options?.workflowName,
     modelInfo: options?.modelInfo
   });

@@ -13,6 +13,7 @@ export const TRACE_SPANS = {
   agentRouter: 'agent.router',
   agentError: 'agent.error',
   workflowFastPath: 'workflow.comfy_fast_path',
+  semanticGroupLlm: 'workflow.semantic_group_llm',
   skillSelect: 'skill.select',
   promptAssemble: 'prompt.assemble',
   proposalValidate: 'proposal.validate',

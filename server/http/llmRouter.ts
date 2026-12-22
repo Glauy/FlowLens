@@ -11,6 +11,7 @@ import {
   organizeWorkflowWithLlm,
   type OrganizeWorkflowLlmInput
 } from '../services/workflowSemanticOrganizer.ts';
+import { startSemanticGroupLlmRun } from '../agent/hosts/flowlens/observability/semanticGroupLlmRun.ts';
 
 export function createLlmRouter(): express.Router {
   const router = express.Router();
@@ -31,6 +32,10 @@ export function createLlmRouter(): express.Router {
       }
     });
 
+    let semanticRun:
+      | ReturnType<typeof startSemanticGroupLlmRun>
+      | undefined;
+
     try {
       const body = req.body as {
         workflow?: OrganizeWorkflowLlmInput;
@@ -46,16 +51,40 @@ export function createLlmRouter(): express.Router {
         return;
       }
 
+      const providerId =
+        typeof body.providerId === 'string' ? body.providerId : undefined;
+      const model = typeof body.model === 'string' ? body.model : undefined;
+      semanticRun = startSemanticGroupLlmRun({
+        userWorkflowId: body.workflow.workflowId,
+        workflowName: body.workflow.workflowName,
+        modelInfo: body.workflow.modelInfo,
+        nodeCount: body.workflow.nodes.length,
+        linkCount: body.workflow.links?.length ?? 0,
+        providerId,
+        model
+      });
+
       const result = await organizeWorkflowWithLlm(body.workflow, {
-        providerId: typeof body.providerId === 'string' ? body.providerId : undefined,
-        model: typeof body.model === 'string' ? body.model : undefined,
-        signal: controller.signal
+        providerId,
+        model,
+        signal: controller.signal,
+        trace: semanticRun.hooks
       });
 
       if (!controller.signal.aborted && !res.writableEnded) {
+        semanticRun.completeSuccess({
+          groupCount: result.groups.length,
+          providerId: result.providerId,
+          model: result.model,
+          durationMs: result.durationMs,
+          workflowSummary: result.workflowSummary
+        });
         res.json(result);
+      } else {
+        semanticRun.completeError(new Error('客户端已断开连接'), true);
       }
     } catch (err: unknown) {
+      semanticRun?.completeError(err, controller.signal.aborted);
       if (controller.signal.aborted || res.writableEnded) return;
       if (err instanceof LlmApiError) {
         res.status(err.statusCode).json({
