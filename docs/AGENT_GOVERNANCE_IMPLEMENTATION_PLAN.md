@@ -113,7 +113,8 @@
 - [x] Span kind：`request` / `router` / `workflow` / `stage` / `skill` / `prompt` / `tool` / `llm` / `proposal` / `artifact` / `approval` / `error`；
 - [x] 状态、开始/结束时间、耗时；
 - [x] 输入/输出摘要、attributes、token usage、cost、error；
-- [ ] 脱敏、截断、采样、保留策略；
+- [x] 通用脱敏、截断、确定性采样、时间/数量保留策略（`sanitizePayload` + `InMemoryTraceStore`）；
+- [ ] 宿主 Trace 记录接入通用 `AgentTraceStore`；
 - [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）；
 - [x] 试点：`preflight_audit` 阶段级 Trace Span（scan / rules / report）；
 - [x] 扩展到 `guided_tour` / `extract_controls` / `compare_workflows` / `create_workflow` / `modify_workflow` / `semantic_group` / `inspect_selection` / `audit_library` / `match_workflow` / `link_asset` / `library_query` 与 compound 工作流。
@@ -127,7 +128,8 @@
 ### Task 3.2 Audit 规范
 
 - [x] Audit schema / contract；
-- [ ] Append-only 审计存储；
+- [x] 通用 Append-only `InMemoryAuditStore`（重复 id 拒绝、脱敏/截断、保留与过滤查询）；
+- [ ] 宿主写操作、审批、配置变更、Prompt/Skill 变更接入 AuditStore；
 - [x] `actor` / `action` / `resource` / `decision` / `timestamp` 字段；
 - [x] 关联 `taskId` / `traceId`；
 - [ ] 覆盖写操作、审批、配置变更、Prompt/Skill 变更；
@@ -393,7 +395,7 @@ Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提�
 
 下一步：
 
-1. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
+1. 将宿主 Trace 记录接入通用 `AgentTraceStore`，并将写操作 / 审批 / Prompt/Skill 变更写入 `AgentAuditStore`；
 2. Eval harness 与基线对比；
 3. Product Registry 的发布版本 / 回滚 / 观测配置；
 4. 条件分支、`before_stage` gate、fallback 作为后续增量；
