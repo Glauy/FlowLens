@@ -11,6 +11,7 @@ import {
   listWorkflowCatalog,
   resolveWorkflowCatalogEntry
 } from '../server/agent/packs/flowlens/registry/workflowRegistry.ts';
+import { PREFLIGHT_AUDIT_WORKFLOW } from '../server/agent/packs/flowlens/workflows/preflightAuditWorkflow.ts';
 import { listSkills } from '../server/agent/packs/flowlens/registry/skillRegistry.ts';
 import { listPromptTemplates } from '../server/agent/packs/flowlens/registry/promptRegistry.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
@@ -55,6 +56,29 @@ test('workflow catalog aliases point to existing workflows', () => {
       `${workflow.id} aliases missing workflow ${workflow.aliasOf}`
     );
   }
+});
+
+test('preflight audit workflow definition matches the product catalog', () => {
+  const catalogEntry = getWorkflowCatalogEntry('preflight_audit');
+  assert.ok(catalogEntry);
+  assert.equal(PREFLIGHT_AUDIT_WORKFLOW.id, catalogEntry.id);
+  assert.equal(PREFLIGHT_AUDIT_WORKFLOW.version, catalogEntry.version);
+  assert.deepEqual(
+    PREFLIGHT_AUDIT_WORKFLOW.stages.map(stage => stage.id),
+    catalogEntry.stages.map(stage => stage.id)
+  );
+  assert.deepEqual(PREFLIGHT_AUDIT_WORKFLOW.completion.requiredArtifacts, [
+    'preflight_audit'
+  ]);
+  assert.deepEqual(
+    PREFLIGHT_AUDIT_WORKFLOW.stages.find(stage => stage.id === 'rules')?.dependsOn,
+    ['scan']
+  );
+  assert.deepEqual(
+    PREFLIGHT_AUDIT_WORKFLOW.stages.find(stage => stage.id === 'report')?.dependsOn,
+    ['rules']
+  );
+  assert.deepEqual(catalogEntry.outputs.proposals, ['FOCUS_NODES', 'DRAFT_NOTE']);
 });
 
 test('workflow catalog resolves explicit task types and free-form intents', () => {

@@ -194,10 +194,11 @@
 
 ### Task 4.1 `preflight_audit`
 
-- Workflow 定义 + 现有 handler 绑定；
-- Skill：`comfy-preflight-diagnostics`；
-- Gate：缺少 snapshot → needs_input；
-- Completion：artifact + node ID 校验。
+- [x] Workflow 定义（`PREFLIGHT_AUDIT_WORKFLOW`）由 Governance Workflow Engine 执行 `scan → rules → report`，并以 `preflight_audit` artifact 完成校验；
+- [x] 声明式阶段（`scan → rules → report`）绑定现有 handler；
+- [ ] Skill：`comfy-preflight-diagnostics`（已登记到产品 Catalog，尚未做阶段级 Skill/Prompt 注入）；
+- [ ] Gate：缺少 snapshot → needs_input（后续接入 `before_start` gate）；
+- Completion：`requiredStages` + `requiredArtifacts`（`preflight_audit`）已启用；node ID 校验待补。
 
 ### Task 4.2 `semantic_group`
 
@@ -380,8 +381,8 @@ Phase 3 契约已完成：Trace / Span / Audit / Eval Case / Eval Run schema 与
 
 下一步：
 
-Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span（preflight 试点）、
-提案结果回写任务状态已完成。
+Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提案结果回写任务状态，
+以及 `preflight_audit` 接入 Governance Workflow Engine 已完成。
 
 下一步：
 
@@ -389,6 +390,6 @@ Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span（pref
 2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
 3. Eval harness 与基线对比；
 4. Product Registry 的发布版本 / 回滚 / 观测配置；
-5. 用 `preflight_audit` 接入真实 Governance Workflow Engine；
+5. 将 `semantic_group` / `create_workflow` 接入 Governance Workflow Engine；
 6. 条件分支、`before_stage` gate、fallback 作为后续增量；
 7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。

@@ -97,8 +97,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     ],
     skills: ['comfy-preflight-diagnostics'],
     prompts: [],
-    outputs: { artifacts: ['preflight_audit'], proposals: ['FOCUS_NODES'] },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    outputs: { artifacts: ['preflight_audit'], proposals: ['FOCUS_NODES', 'DRAFT_NOTE'] },
+    source: 'server/agent/packs/flowlens/workflows/preflightAuditWorkflow.ts'
   },
   {
     id: 'diagnose_graph',

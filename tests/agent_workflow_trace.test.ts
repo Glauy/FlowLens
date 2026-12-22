@@ -12,6 +12,8 @@ import {
   handleExtractControls,
   handlePreflightAudit
 } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
+import { runFlowLensWorkflow } from '../server/agent/packs/flowlens/workflows/workflowRunner.ts';
+import type { AgentWorkflowDefinition } from '../packages/agent-governance/src/index.ts';
 import type {
   WorkflowStageTraceFinish,
   WorkflowStageTraceInput,
@@ -52,7 +54,7 @@ const raw: ComfyWorkflowRaw = {
   version: 0.4
 };
 
-test('preflight audit emits stage-level workflow trace hooks', () => {
+test('preflight audit emits stage-level workflow trace hooks', async () => {
   const started: WorkflowStageTraceInput[] = [];
   const finished: Array<{
     stageId: string;
@@ -85,7 +87,7 @@ test('preflight audit emits stage-level workflow trace hooks', () => {
     })
   };
 
-  const events = handlePreflightAudit(
+  const events = await handlePreflightAudit(
     request,
     {
       targetWfId: 'wf_preflight_trace',
@@ -103,6 +105,10 @@ test('preflight audit emits stage-level workflow trace hooks', () => {
     ['scan', 'rules', 'report']
   );
   assert.deepEqual(
+    started.map(item => item.title),
+    ['扫描图与输入槽位', '执行确定性体检规则', '生成体检卡与聚焦提案']
+  );
+  assert.deepEqual(
     finished.map(item => [item.stageId, item.finish.status]),
     [
       ['scan', 'completed'],
@@ -110,8 +116,88 @@ test('preflight audit emits stage-level workflow trace hooks', () => {
       ['report', 'completed']
     ]
   );
+  const scanFinish = finished.find(item => item.stageId === 'scan')?.finish;
+  assert.equal(scanFinish?.summary, '2 节点 / 1 连线');
+  const rulesFinish = finished.find(item => item.stageId === 'rules')?.finish;
+  assert.match(rulesFinish?.summary ?? '', /^执行 \d+ 项规则校验$/);
+  const reportFinish = finished.find(item => item.stageId === 'report')?.finish;
+  assert.equal(
+    (reportFinish?.output as { artifactKind?: string } | undefined)?.artifactKind,
+    'preflight_audit'
+  );
+  assert.deepEqual(
+    events.map(event => event.event),
+    ['plan', 'tool_call', 'artifact', 'delta_text', 'proposal', 'stage', 'done']
+  );
   assert.ok(events.some(event => event.event === 'artifact' && event.artifact.kind === 'preflight_audit'));
   assert.ok(events.some(event => event.event === 'proposal'));
+});
+
+test('workflow runner fails closed and marks stage trace error', async () => {
+  const finished: string[] = [];
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      return input.stageId;
+    },
+    finishStage(spanId, input) {
+      if (spanId) finished.push(`${spanId}:${input.status}`);
+    }
+  };
+  const workflow: AgentWorkflowDefinition = {
+    schemaVersion: '1.0',
+    id: 'test_preflight_failure',
+    version: '1.0.0',
+    title: '失败闭合测试',
+    stages: [
+      { id: 'scan', kind: 'deterministic', handler: 'scan' },
+      {
+        id: 'rules',
+        kind: 'deterministic',
+        handler: 'rules',
+        dependsOn: ['scan']
+      },
+      {
+        id: 'report',
+        kind: 'deterministic',
+        handler: 'report',
+        dependsOn: ['rules']
+      }
+    ],
+    completion: {
+      requiredStages: ['scan', 'rules', 'report'],
+      requiredArtifacts: ['preflight_audit'],
+      requiredChecks: []
+    }
+  };
+
+  const run = await runFlowLensWorkflow({
+    workflow,
+    handlers: {
+      scan: () => ({ output: { ok: true } }),
+      rules: () => {
+        throw new Error('audit exploded');
+      },
+      report: () => ({
+        artifacts: [
+          { schemaVersion: '1.0', kind: 'preflight_audit', payload: {} }
+        ]
+      })
+    },
+    trace
+  });
+
+  assert.equal(run.task.status, 'failed');
+  assert.equal(run.task.error?.code, 'STAGE_FAILED');
+  assert.equal(run.task.error?.message, 'audit exploded');
+  assert.equal(
+    run.task.stages?.find(stage => stage.stageId === 'rules')?.status,
+    'failed'
+  );
+  assert.equal(
+    run.task.stages?.find(stage => stage.stageId === 'report')?.status,
+    'pending'
+  );
+  assert.deepEqual(finished, ['scan:completed', 'rules:error']);
 });
 
 test('extract controls emits scan/extract/surface stage hooks', () => {
