@@ -9,13 +9,17 @@
 import {
   InMemoryStageHandlerRegistry,
   WorkflowEngine,
+  type AgentTask,
   type AgentWorkflowDefinition,
   type WorkflowRunResult,
   type WorkflowStageContext,
   type WorkflowStageHandler,
   type WorkflowStageResult
 } from '../../../../../packages/agent-governance/src/index.ts';
-import type { WorkflowTraceHooks } from '../workflowTrace.ts';
+import type {
+  WorkflowEngineRunSummary,
+  WorkflowTraceHooks
+} from '../workflowTrace.ts';
 
 export interface FlowLensStageTraceAdapter {
   input?: (context: WorkflowStageContext) => unknown;
@@ -43,6 +47,26 @@ function handlerKeyForStage(
   stage: AgentWorkflowDefinition['stages'][number]
 ): string {
   return stage.kind === 'tool' ? stage.tool ?? stage.id : stage.handler ?? stage.id;
+}
+
+function toEngineRunSummary(task: AgentTask): WorkflowEngineRunSummary {
+  return {
+    taskId: task.id,
+    workflowId: task.workflowId,
+    workflowVersion: task.workflowVersion ?? '',
+    status: task.status,
+    stages: (task.stages ?? []).map(stage => ({
+      stageId: stage.stageId,
+      status: stage.status,
+      ...(stage.attempts !== undefined ? { attempts: stage.attempts } : {})
+    })),
+    checks: (task.checks ?? []).map(check => ({
+      id: check.id,
+      status: check.status,
+      ...(check.detail !== undefined ? { detail: check.detail } : {})
+    })),
+    versions: { ...(task.versions ?? {}) }
+  };
 }
 
 export async function runFlowLensWorkflow(
@@ -84,10 +108,12 @@ export async function runFlowLensWorkflow(
   }
 
   const engine = new WorkflowEngine({ handlers: registry });
-  return engine.run(options.workflow, {
+  const result = await engine.run(options.workflow, {
     ...(options.taskId ? { taskId: options.taskId } : {}),
     productId: options.productId ?? 'flowlens',
     ...(options.input ? { input: options.input } : {}),
     ...(options.versions ? { versions: options.versions } : {})
   });
+  options.trace?.reportEngineRun?.(toEngineRunSummary(result.task));
+  return result;
 }

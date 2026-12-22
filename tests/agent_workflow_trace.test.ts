@@ -18,6 +18,7 @@ import { loadComfyKnowledge } from '../server/agent/hosts/flowlens/knowledgeLoad
 import { runFlowLensWorkflow } from '../server/agent/packs/flowlens/workflows/workflowRunner.ts';
 import type { AgentWorkflowDefinition } from '../packages/agent-governance/src/index.ts';
 import type {
+  WorkflowEngineRunSummary,
   WorkflowStageTraceFinish,
   WorkflowStageTraceInput,
   WorkflowTraceHooks
@@ -138,12 +139,16 @@ test('preflight audit emits stage-level workflow trace hooks', async () => {
 
 test('workflow runner fails closed and marks stage trace error', async () => {
   const finished: string[] = [];
+  let reported: WorkflowEngineRunSummary | undefined;
   const trace: WorkflowTraceHooks = {
     startStage(input) {
       return input.stageId;
     },
     finishStage(spanId, input) {
       if (spanId) finished.push(`${spanId}:${input.status}`);
+    },
+    reportEngineRun(summary) {
+      reported = summary;
     }
   };
   const workflow: AgentWorkflowDefinition = {
@@ -201,6 +206,12 @@ test('workflow runner fails closed and marks stage trace error', async () => {
     'pending'
   );
   assert.deepEqual(finished, ['scan:completed', 'rules:error']);
+  assert.equal(reported?.status, 'failed');
+  assert.equal(reported?.workflowId, 'test_preflight_failure');
+  assert.equal(
+    reported?.stages.find(stage => stage.stageId === 'rules')?.attempts,
+    1
+  );
 });
 
 test('semantic group emits stage trace hooks through the workflow engine', async () => {
@@ -289,6 +300,7 @@ test('create workflow emits engine stage trace hooks and records compilation met
   const started: WorkflowStageTraceInput[] = [];
   const finished: Array<{ stageId: string; finish: WorkflowStageTraceFinish }> = [];
   const stageBySpan = new Map<string, string>();
+  let reported: WorkflowEngineRunSummary | undefined;
   const trace: WorkflowTraceHooks = {
     startStage(input) {
       started.push(input);
@@ -299,6 +311,9 @@ test('create workflow emits engine stage trace hooks and records compilation met
     finishStage(spanId, input) {
       const stageId = spanId ? stageBySpan.get(spanId) : undefined;
       if (stageId) finished.push({ stageId, finish: input });
+    },
+    reportEngineRun(summary) {
+      reported = summary;
     }
   };
   const request: WorkflowAssistRequest = {
@@ -340,6 +355,15 @@ test('create workflow emits engine stage trace hooks and records compilation met
   assert.equal(compileOutput?.modelId, 'z-image-turbo');
   assert.ok(compileOutput?.recipeId);
   assert.equal(compileOutput?.knowledgeVersion, knowledge.knowledgeVersion);
+  assert.equal(reported?.status, 'verified');
+  assert.equal(reported?.workflowId, 'create_workflow');
+  assert.equal(reported?.checks[0]?.id, 'create_proposal_emitted');
+  assert.equal(reported?.checks[0]?.status, 'pass');
+  assert.equal(reported?.versions.knowledge, knowledge.knowledgeVersion);
+  assert.equal(
+    reported?.stages.find(stage => stage.stageId === 'compile')?.attempts,
+    1
+  );
   assert.deepEqual(
     events.map(event => event.event),
     ['plan', 'tool_call', 'delta_text', 'proposal', 'stage', 'done']

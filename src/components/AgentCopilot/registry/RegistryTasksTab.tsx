@@ -13,9 +13,11 @@ import {
   GitBranch,
   ListChecks,
   Loader2,
-  RefreshCw
+  RefreshCw,
+  ShieldCheck
 } from 'lucide-react';
 import type {
+  AgentTaskCheck,
   AgentTaskProposalOutcomeStatus,
   AgentTaskRecord,
   AgentTaskStageRecord,
@@ -73,6 +75,18 @@ const PROPOSAL_OUTCOME_CLASS: Record<AgentTaskProposalOutcomeStatus, string> = {
   applied: 'text-status-success-text bg-status-success-soft border-status-success-border',
   undone: 'text-text-muted bg-surface-sunken border-border-base',
   error: 'text-status-danger-text bg-status-danger-soft border-status-danger-border'
+};
+
+const CHECK_STATUS_LABEL: Record<AgentTaskCheck['status'], string> = {
+  pass: '通过',
+  fail: '失败',
+  skip: '跳过'
+};
+
+const CHECK_STATUS_CLASS: Record<AgentTaskCheck['status'], string> = {
+  pass: 'text-status-success-text bg-status-success-soft border-status-success-border',
+  fail: 'text-status-danger-text bg-status-danger-soft border-status-danger-border',
+  skip: 'text-text-muted bg-surface-sunken border-border-base'
 };
 
 function formatDateTime(iso?: string): string {
@@ -356,6 +370,12 @@ export const RegistryTasksTab: React.FC = () => {
                               <span className="tabular-nums">{formatDurationMs(stage.durationMs)}</span>
                             </>
                           )}
+                          {stage.attempts !== undefined && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">尝试 {stage.attempts}</span>
+                            </>
+                          )}
                         </div>
                         {stage.error && (
                           <div className="mt-1 text-[10px] text-status-danger-text break-words">
@@ -431,6 +451,74 @@ export const RegistryTasksTab: React.FC = () => {
                         <div className="mt-1 text-text-subtle font-mono">
                           {formatDateTime(item.at)}
                         </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {activeTask.engine && (
+                <section className="rounded-lg border border-border-base bg-surface-card overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-border-subtle flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-primary-text" />
+                    <h4 className="text-xs font-semibold text-text-strong">工作流引擎</h4>
+                    <span
+                      className={`ml-auto text-[9px] font-medium px-1.5 py-0.5 rounded-sm border ${TASK_STATUS_CLASS[activeTask.engine.status]}`}
+                    >
+                      {TASK_STATUS_LABEL[activeTask.engine.status]}
+                    </span>
+                  </div>
+                  <div className="p-3 space-y-1.5 text-[10px] text-text-muted">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-text-subtle">引擎</span>
+                      <span>Governance Workflow Engine</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-text-subtle">引擎任务</span>
+                      <span className="font-mono truncate">{activeTask.engine.taskId}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-text-subtle">工作流</span>
+                      <span className="font-mono truncate">
+                        {activeTask.engine.workflowId} v{activeTask.engine.workflowVersion}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-text-subtle">更新时间</span>
+                      <span className="font-mono">{formatDateTime(activeTask.engine.updatedAt)}</span>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {activeTask.checks.length > 0 && (
+                <section className="rounded-lg border border-border-base bg-surface-card overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-border-subtle flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary-text" />
+                    <h4 className="text-xs font-semibold text-text-strong">检查项</h4>
+                    <span className="text-[10px] text-text-subtle">
+                      {activeTask.checks.filter(check => check.status === 'pass').length}/
+                      {activeTask.checks.length} 通过
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-border-subtle">
+                    {activeTask.checks.map(check => (
+                      <li key={check.id} className="px-4 py-2.5 text-[10px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-text-muted truncate">
+                            {check.id}
+                          </span>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-sm border font-medium ${CHECK_STATUS_CLASS[check.status]}`}
+                          >
+                            {CHECK_STATUS_LABEL[check.status]}
+                          </span>
+                        </div>
+                        {check.detail && (
+                          <div className="mt-1 text-text-muted break-words">
+                            {check.detail}
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>

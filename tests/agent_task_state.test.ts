@@ -314,6 +314,83 @@ test('FlowLens task proposal outcomes reject invalid states and indices', () => 
   }
 });
 
+test('FlowLens task store merges governance engine checks, attempts and versions', () => {
+  const fixture = createStoreFixture();
+  try {
+    fixture.store.createTask({
+      id: 'task_engine_1',
+      productId: 'flowlens',
+      workflowId: 'create_workflow',
+      workflowName: '创建标准骨架工作流',
+      workflowVersion: '1.0.0',
+      taskType: 'create_workflow',
+      profileId: 'pi-comfy-copilot',
+      runtimeId: 'pi-embedded',
+      stages: [
+        { id: 'resolve', title: '解析模型与任务' },
+        { id: 'guard', title: '校验任务定义' },
+        { id: 'compile', title: '编译节点拓扑' },
+        { id: 'proposal', title: '生成创建提案' }
+      ],
+      versions: { product: '2026.12.13', workflow: '1.0.0' }
+    });
+    const tracker = createFlowLensTaskStageTracker(fixture.store, 'task_engine_1');
+    for (const stageId of ['resolve', 'guard', 'compile', 'proposal']) {
+      tracker.onStageStart(stageId);
+      tracker.onStageFinish(stageId, { status: 'completed' });
+    }
+    tracker.onEngineRun({
+      taskId: 'task_engine_1',
+      workflowId: 'create_workflow',
+      workflowVersion: '1.0.0',
+      status: 'verified',
+      stages: [
+        { stageId: 'resolve', status: 'completed', attempts: 1 },
+        { stageId: 'guard', status: 'completed', attempts: 1 },
+        { stageId: 'compile', status: 'completed', attempts: 2 },
+        { stageId: 'proposal', status: 'completed', attempts: 1 }
+      ],
+      checks: [
+        {
+          id: 'create_proposal_emitted',
+          status: 'pass',
+          detail: '生成 1 项创建提案'
+        }
+      ],
+      versions: { workflow: '1.0.0', knowledge: '2026.12.12.4' }
+    });
+    fixture.store.updateTask('task_engine_1', task => {
+      task.status = 'awaiting_approval';
+    });
+
+    const reloaded = new FlowLensTaskStore(fixture.filePath);
+    const persisted = reloaded.getTask('task_engine_1');
+    assert.ok(persisted);
+    assert.equal(persisted.engine?.engine, 'governance-workflow-engine');
+    assert.equal(persisted.engine?.taskId, 'task_engine_1');
+    assert.equal(persisted.engine?.workflowId, 'create_workflow');
+    assert.equal(persisted.engine?.workflowVersion, '1.0.0');
+    assert.equal(persisted.engine?.status, 'verified');
+    assert.ok(persisted.engine?.updatedAt);
+    assert.deepEqual(persisted.checks, [
+      {
+        id: 'create_proposal_emitted',
+        status: 'pass',
+        detail: '生成 1 项创建提案'
+      }
+    ]);
+    assert.equal(
+      persisted.stages.find(stage => stage.stageId === 'compile')?.attempts,
+      2
+    );
+    assert.equal(persisted.versions.product, '2026.12.13');
+    assert.equal(persisted.versions.knowledge, '2026.12.12.4');
+    assert.equal(persisted.versions.workflow, '1.0.0');
+  } finally {
+    fixture.cleanup();
+  }
+});
+
 test('FlowLens task store lists newest tasks first and bounds history', () => {
   const fixture = createStoreFixture();
   try {

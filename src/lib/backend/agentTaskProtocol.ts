@@ -25,6 +25,7 @@ export interface AgentTaskStageRecord {
   stageId: string;
   title?: string;
   status: AgentTaskStageStatus;
+  attempts?: number;
   startedAt?: string;
   endedAt?: string;
   durationMs?: number;
@@ -65,6 +66,15 @@ export interface AgentTaskApproval {
   note?: string;
 }
 
+export interface AgentTaskEngineRun {
+  engine: 'governance-workflow-engine';
+  taskId: string;
+  workflowId: string;
+  workflowVersion: string;
+  status: AgentTaskStatus;
+  updatedAt: string;
+}
+
 export interface AgentTaskError {
   code: string;
   message: string;
@@ -98,6 +108,7 @@ export interface AgentTaskRecord {
   proposalResults?: AgentTaskProposalOutcome[];
   checks: AgentTaskCheck[];
   approvals: AgentTaskApproval[];
+  engine?: AgentTaskEngineRun;
   error?: AgentTaskError;
   inputSummary?: AgentTaskInputSummary;
   versions: Record<string, string>;

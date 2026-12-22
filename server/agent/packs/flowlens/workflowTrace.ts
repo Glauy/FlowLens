@@ -3,7 +3,29 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type {
+  AgentTaskCheck,
+  AgentTaskStageStatus,
+  AgentTaskStatus
+} from '../../../../src/lib/backend/agentTaskProtocol.ts';
+
 export type WorkflowStageTraceStatus = 'completed' | 'error' | 'skipped';
+
+export interface WorkflowEngineStageSummary {
+  stageId: string;
+  status: AgentTaskStageStatus;
+  attempts?: number;
+}
+
+export interface WorkflowEngineRunSummary {
+  taskId: string;
+  workflowId: string;
+  workflowVersion: string;
+  status: AgentTaskStatus;
+  stages: WorkflowEngineStageSummary[];
+  checks: AgentTaskCheck[];
+  versions: Record<string, string>;
+}
 
 export interface WorkflowStageTraceInput {
   stageId: string;
@@ -28,6 +50,7 @@ export interface WorkflowStageTraceFinish {
 export interface WorkflowTraceHooks {
   startStage(input: WorkflowStageTraceInput): string | undefined;
   finishStage(spanId: string | undefined, input: WorkflowStageTraceFinish): void;
+  reportEngineRun?(summary: WorkflowEngineRunSummary): void;
 }
 
 export function withTracedStage<T>(

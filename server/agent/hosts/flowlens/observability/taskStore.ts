@@ -21,6 +21,7 @@ import type {
   AgentTaskStatus
 } from '../../../../../src/lib/backend/agentTaskProtocol.ts';
 import { getWorkspaceRuntimeConfig } from '../../../../storage/workspaceRuntime.ts';
+import type { WorkflowEngineRunSummary } from '../../../packs/flowlens/workflowTrace.ts';
 
 const MAX_TASKS = 80;
 const TASK_STORE_SCHEMA_VERSION = 1;
@@ -55,6 +56,7 @@ export interface FlowLensTaskStageFinish {
 export interface FlowLensTaskStageTracker {
   onStageStart(stageId: string, title?: string): void;
   onStageFinish(stageId: string, result: FlowLensTaskStageFinish): void;
+  onEngineRun(run: WorkflowEngineRunSummary): void;
 }
 
 function cloneRecord<T>(value: T): T {
@@ -345,6 +347,40 @@ export function createFlowLensTaskStageTracker(
         stage.endedAt = endedAt;
         stage.durationMs = durationBetween(stage.startedAt, endedAt);
         if (result.error) stage.error = result.error;
+      });
+    },
+    onEngineRun(run: WorkflowEngineRunSummary): void {
+      store.updateTask(taskId, task => {
+        task.engine = {
+          engine: 'governance-workflow-engine',
+          taskId: run.taskId,
+          workflowId: run.workflowId,
+          workflowVersion: run.workflowVersion,
+          status: run.status,
+          updatedAt: nowIso()
+        };
+        task.versions = { ...task.versions, ...run.versions };
+        for (const check of run.checks) {
+          const existing = task.checks.find(item => item.id === check.id);
+          if (existing) {
+            existing.status = check.status;
+            if (check.detail !== undefined) existing.detail = check.detail;
+            else delete existing.detail;
+          } else {
+            task.checks.push({ ...check });
+          }
+        }
+        for (const engineStage of run.stages) {
+          let stage = task.stages.find(item => item.stageId === engineStage.stageId);
+          if (!stage) {
+            stage = { stageId: engineStage.stageId, status: 'pending' };
+            task.stages.push(stage);
+          }
+          stage.status = engineStage.status;
+          if (engineStage.attempts !== undefined) {
+            stage.attempts = engineStage.attempts;
+          }
+        }
       });
     }
   };

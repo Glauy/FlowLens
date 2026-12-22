@@ -6,6 +6,7 @@
 import type { AgentTraceRecorder } from './observability/traceStore.ts';
 import type { FlowLensTaskStageTracker } from './observability/taskStore.ts';
 import type {
+  WorkflowEngineRunSummary,
   WorkflowTraceHooks,
   WorkflowStageTraceFinish,
   WorkflowStageTraceInput
@@ -64,6 +65,13 @@ export function createWorkflowTraceHooks(
         ...(input.output !== undefined ? { output: input.output } : {}),
         ...(input.error ? { error: input.error } : {})
       });
-    }
+    },
+    ...(taskTracker
+      ? {
+          reportEngineRun(summary: WorkflowEngineRunSummary): void {
+            taskTracker.onEngineRun(summary);
+          }
+        }
+      : {})
   };
 }

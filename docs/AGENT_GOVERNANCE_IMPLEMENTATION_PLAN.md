@@ -89,6 +89,7 @@
 - [x] 治理中心「Agent 任务」状态页（阶段 / 输出 / 错误 / 版本）；
 - [x] 阶段更新、Artifact、Approval、Check、Error；
 - [x] Proposal 应用 / 撤销 / 错误结果回写（`proposalResults`）与任务状态推导（`awaiting_approval` ↔ `applied`）；
+- [x] Governance Engine run summary（`checks` / stage `attempts` / `versions` / `verified` 状态）回写宿主 AgentTask；
 - [x] 基于 existingTask 的恢复（跳过已完成阶段）；
 - [ ] stale 标记与版本失效检测。
 
@@ -267,6 +268,7 @@
 - 任务状态条；
 - 阶段、Artifact、Proposal、Approval、Check；
 - [x] Proposal 执行结果（已应用 / 已撤销 / 失败）与任务状态实时同步；
+- [x] 工作流引擎摘要（checks / attempts / versions / verified）与阶段重试次数展示；
 - 恢复与 stale 提示；
 - 生产审计入口（按权限）。
 
@@ -391,9 +393,8 @@ Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提�
 下一步：
 
 1. 给 `semantic_group_llm` 补阶段级 Trace / Task State（LLM 阶段）；
-2. 将 Engine 的 checks / attempts / versions / verified 状态持久化到宿主 AgentTask 并在任务页展示；
-3. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
-4. Eval harness 与基线对比；
-5. Product Registry 的发布版本 / 回滚 / 观测配置；
-6. 条件分支、`before_stage` gate、fallback 作为后续增量；
-7. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。
+2. Trace / Audit 存储接口与 InMemory 实现，补脱敏/截断/采样/保留；
+3. Eval harness 与基线对比；
+4. Product Registry 的发布版本 / 回滚 / 观测配置；
+5. 条件分支、`before_stage` gate、fallback 作为后续增量；
+6. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。
