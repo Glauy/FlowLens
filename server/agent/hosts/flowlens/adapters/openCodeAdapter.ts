@@ -16,6 +16,8 @@ import type {
 import { createFlowLensPackServices } from '../flowLensServices.ts';
 import { TRACE_SPANS } from '../observability/traceNames.ts';
 import { toTraceTokenUsage } from '../observability/traceUsage.ts';
+import { createWorkflowTraceHooks } from '../workflowTrace.ts';
+import { resolveWorkflowCatalogEntry } from '../../../packs/flowlens/registry/workflowRegistry.ts';
 import {
   AgentSessionCache,
   KeyedSerialQueue,
@@ -309,18 +311,48 @@ export class OpenCodeAgentAdapter implements FlowLensRuntimeAdapter {
     // runtimes and do not need an LLM round-trip through OpenCode. Image diagnosis
     // is the exception: it must reach the multimodal model.
     if (!hasAttachedImages) {
-      const domainEvents = await runFlowLensFastPath(request, services);
-      if (domainEvents && domainEvents.length > 0) {
-        ctx.trace?.recordInstantSpan({
-          name: TRACE_SPANS.workflowFastPath,
-          label: '确定性工作流快路径',
-          kind: 'tool',
-          summary: `命中服务端固定工作流，输出 ${domainEvents.length} 个产品事件`,
-          output: {
-            matched: true,
-            eventCount: domainEvents.length
-          }
+      const agentWorkflow = resolveWorkflowCatalogEntry(request);
+      const fastPathSpanId = ctx.trace?.startSpan({
+        name: TRACE_SPANS.workflowFastPath,
+        label: `Agent 工作流：${agentWorkflow?.title ?? request.taskType}`,
+        kind: 'workflow',
+        summary: `检查固定工作流 ${agentWorkflow?.id ?? request.taskType}`,
+        input: {
+          taskType: request.taskType,
+          agentWorkflowId: agentWorkflow?.id ?? null,
+          agentWorkflowVersion: agentWorkflow?.version ?? null,
+          workflowId: request.workflowId || null
+        }
+      });
+      let domainEvents: BackendStreamEvent[] | null = null;
+      try {
+        domainEvents = await runFlowLensFastPath(
+          request,
+          services,
+          createWorkflowTraceHooks(ctx.trace, fastPathSpanId)
+        );
+      } catch (error) {
+        if (fastPathSpanId) {
+          ctx.trace?.finishSpan(fastPathSpanId, {
+            status: 'error',
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+        throw error;
+      }
+      if (fastPathSpanId) {
+        const matched = Boolean(domainEvents && domainEvents.length > 0);
+        ctx.trace?.finishSpan(fastPathSpanId, {
+          status: matched ? 'completed' : 'skipped',
+          summary: matched
+            ? `命中固定工作流，输出 ${domainEvents!.length} 个产品事件`
+            : '未命中固定工作流，进入 Skill + Agent Loop',
+          output: matched
+            ? { matched: true, eventCount: domainEvents!.length }
+            : { matched: false }
         });
+      }
+      if (domainEvents && domainEvents.length > 0) {
         for (const event of domainEvents) {
           if (signal?.aborted) return;
           yield event;

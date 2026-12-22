@@ -27,6 +27,7 @@ import type {
   WorkflowResolution
 } from '../../knowledge/types.ts';
 import type { FlowLensPackServices } from '../../packServices.ts';
+import type { WorkflowTraceHooks } from '../../workflowTrace.ts';
 import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
 
 function toErrorCandidates(candidates: ComfyModelSummary[]) {
@@ -338,10 +339,55 @@ export function handleExtractControls(
 
 export function handlePreflightAudit(
   request: WorkflowAssistRequest,
-  ctx: ResolvedWorkflowGraphContext
+  ctx: ResolvedWorkflowGraphContext,
+  trace?: WorkflowTraceHooks
 ): BackendStreamEvent[] {
   const { targetWfId, targetWfName, targetModelInfo, targetRaw, targetSnapshot, linkedAssetCount } = ctx;
-  const audit = runPreflightAudit(targetRaw, targetModelInfo, linkedAssetCount);
+  const scanSpanId = trace?.startStage({
+    stageId: 'scan',
+    title: '扫描图与输入槽位',
+    input: {
+      workflowId: targetWfId,
+      nodeCount: targetRaw.nodes.length,
+      linkCount: targetRaw.links.length
+    }
+  });
+  trace?.finishStage(scanSpanId, {
+    status: 'completed',
+    summary: `${targetRaw.nodes.length} 节点 / ${targetRaw.links.length} 连线`
+  });
+
+  const rulesSpanId = trace?.startStage({
+    stageId: 'rules',
+    title: '执行确定性体检规则',
+    input: { modelInfo: targetModelInfo, linkedAssetCount }
+  });
+  let audit: ReturnType<typeof runPreflightAudit>;
+  try {
+    audit = runPreflightAudit(targetRaw, targetModelInfo, linkedAssetCount);
+  } catch (error) {
+    trace?.finishStage(rulesSpanId, {
+      status: 'error',
+      error: error instanceof Error ? error.message : String(error)
+    });
+    throw error;
+  }
+  trace?.finishStage(rulesSpanId, {
+    status: 'completed',
+    summary: `执行 ${audit.diagnostics.length} 项规则校验`,
+    output: {
+      diagnosticCount: audit.diagnostics.length,
+      modelFamily: audit.modelFamily,
+      quantization: audit.quantization,
+      estimatedVramTier: audit.estimatedVramTier
+    }
+  });
+
+  const reportSpanId = trace?.startStage({
+    stageId: 'report',
+    title: '生成体检卡与聚焦提案',
+    input: { ruleDiagnosticCount: audit.diagnostics.length }
+  });
   const issueCount = audit.diagnostics.filter(d => d.severity !== 'ok').length;
   const events: BackendStreamEvent[] = [];
 
@@ -404,6 +450,15 @@ export function handlePreflightAudit(
       .join('\n')}`
   });
 
+  trace?.finishStage(reportSpanId, {
+    status: 'completed',
+    summary: `生成 1 项体检卡与 ${actions.length} 项提案`,
+    output: {
+      artifactKind: 'preflight_audit',
+      issueCount,
+      proposalActions: actions.map(action => action.type)
+    }
+  });
   events.push({
     event: 'proposal',
     summary: '定位风险节点或沉淀体检档案到备忘',

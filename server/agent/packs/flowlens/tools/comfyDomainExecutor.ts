@@ -25,6 +25,7 @@ import {
   handleMatchWorkflow
 } from './domain/retrievalHandlers.ts';
 import { findPeerPayload } from './domain/sharedHelpers.ts';
+import type { WorkflowTraceHooks } from '../workflowTrace.ts';
 import {
   handleCreateWorkflow,
   handleExtractControls,
@@ -43,7 +44,8 @@ export { detectServerIntentKind, type ServerResolvedIntentKind };
  */
 export async function executeServerComfyDomainTask(
   request: WorkflowAssistRequest,
-  services?: FlowLensPackServices
+  services?: FlowLensPackServices,
+  trace?: WorkflowTraceHooks
 ): Promise<BackendStreamEvent[] | null> {
   const resolvedTask = detectServerIntentKind(request);
   if (resolvedTask === 'explain_workflow' || resolvedTask === 'suggest_metadata') {
@@ -133,7 +135,7 @@ export async function executeServerComfyDomainTask(
   if (resolvedTask === 'guided_tour') return handleGuidedTour(request, ctx);
   if (resolvedTask === 'extract_controls') return handleExtractControls(request, ctx);
   if (resolvedTask === 'preflight_audit' || resolvedTask === 'diagnose_graph') {
-    return handlePreflightAudit(request, ctx);
+    return handlePreflightAudit(request, ctx, trace);
   }
   if (resolvedTask === 'modify_workflow') {
     return handleModifyWorkflow(request, ctx, intent, services);

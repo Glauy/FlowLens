@@ -6,12 +6,18 @@
 export type TraceSpanKind =
   | 'request'
   | 'router'
+  | 'workflow'
+  | 'stage'
   | 'skill'
   | 'tool'
   | 'prompt'
   | 'llm'
   | 'proposal'
-  | 'sse';
+  | 'artifact'
+  | 'approval'
+  | 'sse'
+  | 'error'
+  | 'other';
 
 export type TraceSpanStatus = 'running' | 'completed' | 'error' | 'skipped';
 

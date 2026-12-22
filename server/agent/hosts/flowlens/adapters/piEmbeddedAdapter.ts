@@ -28,6 +28,8 @@ import {
 import { projectFlowLensPiResult } from '../../../packs/flowlens/events/replyProjection.ts';
 import { TRACE_SPANS, llmSpanName, toolSpanName } from '../observability/traceNames.ts';
 import { toTraceTokenUsage } from '../observability/traceUsage.ts';
+import { createWorkflowTraceHooks } from '../workflowTrace.ts';
+import { resolveWorkflowCatalogEntry } from '../../../packs/flowlens/registry/workflowRegistry.ts';
 import type { FlowLensAgentExecutionContext, FlowLensRuntimeAdapter } from '../types.ts';
 import { createFlowLensPackServices } from '../flowLensServices.ts';
 import {
@@ -114,10 +116,11 @@ export class PiEmbeddedAgentAdapter implements FlowLensRuntimeAdapter {
     });
 
     const preferReActReasoning = shouldSkipRuleFastPath(request, hasAttachedImages);
+    const agentWorkflow = resolveWorkflowCatalogEntry(request);
     const domainSpanId = trace?.startSpan({
       name: TRACE_SPANS.workflowFastPath,
-      label: '固定工作流匹配检查',
-      kind: 'tool',
+      label: `Agent 工作流：${agentWorkflow?.title ?? request.taskType}`,
+      kind: 'workflow',
       parentSpanId: routerSpanId,
       dependsOnSpanIds: routerSpanId ? [routerSpanId] : undefined,
       summary: hasAttachedImages
@@ -127,6 +130,8 @@ export class PiEmbeddedAgentAdapter implements FlowLensRuntimeAdapter {
         : '检查是否命中高频确定性 ComfyUI 固定工作流（导览/控制面/体检/对比/局改）',
       input: {
         taskType: request.taskType,
+        agentWorkflowId: agentWorkflow?.id ?? null,
+        agentWorkflowVersion: agentWorkflow?.version ?? null,
         workflowId: request.workflowId || null,
         preferReActReasoning,
         attachedImageCount: imagePayload.images.length
@@ -135,7 +140,11 @@ export class PiEmbeddedAgentAdapter implements FlowLensRuntimeAdapter {
 
     const domainEvents = preferReActReasoning
       ? null
-      : await runFlowLensFastPath(request, services);
+      : await runFlowLensFastPath(
+          request,
+          services,
+          createWorkflowTraceHooks(trace, domainSpanId)
+        );
 
     if (domainEvents && domainEvents.length > 0) {
       const artifactKinds = domainEvents

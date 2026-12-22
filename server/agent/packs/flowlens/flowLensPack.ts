@@ -32,6 +32,7 @@ import {
   buildPiBaseContextPayload
 } from './reactSchemaAndContext.ts';
 import type { SanitizedImageAttachmentsResult } from './attachmentSanitizer.ts';
+import type { WorkflowTraceHooks } from './workflowTrace.ts';
 
 export const FLOWLENS_PACK_ID = 'flowlens';
 export const FLOWLENS_PROMPT_ID = 'pi_copilot_core';
@@ -126,9 +127,10 @@ export function createFlowLensToolExecution(): FlowLensToolExecution {
 
 export function runFlowLensFastPath(
   request: WorkflowAssistRequest,
-  services?: FlowLensPackServices
+  services?: FlowLensPackServices,
+  trace?: WorkflowTraceHooks
 ) {
-  return executeServerComfyDomainTask(request, services);
+  return executeServerComfyDomainTask(request, services, trace);
 }
 
 export function selectFlowLensSkills(

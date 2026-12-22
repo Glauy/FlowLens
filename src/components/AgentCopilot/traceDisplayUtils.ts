@@ -45,6 +45,20 @@ export function getSpanKindMeta(kind: TraceSpanKind): {
         dotColor: 'var(--color-status-info-base)',
         accentTextClass: 'text-status-info-text'
       };
+    case 'workflow':
+      return {
+        label: 'Agent 工作流',
+        barClass: 'bg-primary-base',
+        dotColor: 'var(--color-primary-base)',
+        accentTextClass: 'text-primary-text'
+      };
+    case 'stage':
+      return {
+        label: '工作流阶段',
+        barClass: 'bg-status-info-base',
+        dotColor: 'var(--color-status-info-base)',
+        accentTextClass: 'text-status-info-text'
+      };
     case 'skill':
       return {
         label: '领域 Skill',
@@ -79,6 +93,34 @@ export function getSpanKindMeta(kind: TraceSpanKind): {
         barClass: 'bg-primary-hover',
         dotColor: 'var(--color-primary-hover)',
         accentTextClass: 'text-primary-text'
+      };
+    case 'artifact':
+      return {
+        label: '产物卡片',
+        barClass: 'bg-status-success-base',
+        dotColor: 'var(--color-status-success-base)',
+        accentTextClass: 'text-status-success-text'
+      };
+    case 'approval':
+      return {
+        label: '人工审批',
+        barClass: 'bg-status-warning-base',
+        dotColor: 'var(--color-status-warning-base)',
+        accentTextClass: 'text-status-warning-text'
+      };
+    case 'error':
+      return {
+        label: '错误',
+        barClass: 'bg-status-danger-base',
+        dotColor: 'var(--color-status-danger-base)',
+        accentTextClass: 'text-status-danger-text'
+      };
+    case 'other':
+      return {
+        label: '其他',
+        barClass: 'bg-text-muted',
+        dotColor: 'var(--color-text-muted)',
+        accentTextClass: 'text-text-muted'
       };
     case 'sse':
       return {

@@ -110,7 +110,8 @@
 - [x] 状态、开始/结束时间、耗时；
 - [x] 输入/输出摘要、attributes、token usage、cost、error；
 - [ ] 脱敏、截断、采样、保留策略；
-- [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）。
+- [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）；
+- [x] 试点：`preflight_audit` 阶段级 Trace Span（scan / rules / report）。
 
 验收：
 
