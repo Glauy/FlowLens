@@ -10,7 +10,8 @@ import type { ComfyWorkflowRaw } from '../src/types/workflow.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
 import {
   handleExtractControls,
-  handlePreflightAudit
+  handlePreflightAudit,
+  handleSemanticGroup
 } from '../server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts';
 import { runFlowLensWorkflow } from '../server/agent/packs/flowlens/workflows/workflowRunner.ts';
 import type { AgentWorkflowDefinition } from '../packages/agent-governance/src/index.ts';
@@ -198,6 +199,88 @@ test('workflow runner fails closed and marks stage trace error', async () => {
     'pending'
   );
   assert.deepEqual(finished, ['scan:completed', 'rules:error']);
+});
+
+test('semantic group emits stage trace hooks through the workflow engine', async () => {
+  const started: WorkflowStageTraceInput[] = [];
+  const finished: Array<{
+    stageId: string;
+    finish: WorkflowStageTraceFinish;
+  }> = [];
+  const stageBySpan = new Map<string, string>();
+  const trace: WorkflowTraceHooks = {
+    startStage(input) {
+      started.push(input);
+      const spanId = `span_${input.stageId}`;
+      stageBySpan.set(spanId, input.stageId);
+      return spanId;
+    },
+    finishStage(spanId, input) {
+      const stageId = spanId ? stageBySpan.get(spanId) : undefined;
+      if (stageId) finished.push({ stageId, finish: input });
+    }
+  };
+  const request: WorkflowAssistRequest = {
+    requestId: 'req_semantic_trace',
+    taskType: 'semantic_group',
+    workflowId: 'wf_semantic_trace',
+    userIntent: '按阶段分组',
+    snapshot: serializeWorkflowSnapshot(raw, {
+      workflowId: 'wf_semantic_trace',
+      workflowName: 'Semantic Trace Test',
+      modelInfo: 'TestModel'
+    })
+  };
+  const ctx = {
+    targetWfId: 'wf_semantic_trace',
+    targetWfName: 'Semantic Trace Test',
+    targetModelInfo: 'TestModel',
+    targetRaw: raw,
+    targetSnapshot: request.snapshot!,
+    linkedAssetCount: 0
+  };
+
+  const events = await handleSemanticGroup(request, ctx, false, trace);
+  assert.deepEqual(
+    started.map(item => [item.stageId, item.title]),
+    [
+      ['classify', '按阶段分类节点'],
+      ['group', '生成排他分组与报告'],
+      ['proposal', '生成分组提案']
+    ]
+  );
+  assert.deepEqual(
+    finished.map(item => [item.stageId, item.finish.status]),
+    [
+      ['classify', 'completed'],
+      ['group', 'completed'],
+      ['proposal', 'completed']
+    ]
+  );
+  const proposalFinish = finished.find(item => item.stageId === 'proposal')?.finish;
+  assert.match(proposalFinish?.summary ?? '', /^生成 \d+ 组、\d+ 项提案$/);
+  assert.deepEqual(
+    events.map(event => event.event),
+    ['tool_call', 'delta_text', 'proposal', 'stage', 'done']
+  );
+  const proposal = events.find(
+    (event): event is Extract<typeof event, { event: 'proposal' }> =>
+      event.event === 'proposal'
+  );
+  assert.deepEqual(
+    proposal?.actions.map(action => action.type),
+    ['ASSIGN_GROUPS']
+  );
+
+  const compoundEvents = await handleSemanticGroup(request, ctx, true);
+  const compoundProposal = compoundEvents.find(
+    (event): event is Extract<typeof event, { event: 'proposal' }> =>
+      event.event === 'proposal'
+  );
+  assert.deepEqual(
+    compoundProposal?.actions.slice(0, 2).map(action => action.type),
+    ['ASSIGN_GROUPS', 'DRAFT_NOTE']
+  );
 });
 
 test('extract controls emits scan/extract/surface stage hooks', () => {

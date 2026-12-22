@@ -30,7 +30,6 @@ import {
   withTracedStage,
   type WorkflowTraceHooks
 } from '../../workflowTrace.ts';
-import { buildWorkflowAnalysisReport } from './sharedHelpers.ts';
 
 function toErrorCandidates(candidates: ComfyModelSummary[]) {
   return candidates.map(candidate => ({
@@ -717,93 +716,4 @@ export function handleModifyWorkflow(
   return events;
 }
 
-export function handleSemanticGroup(
-  request: WorkflowAssistRequest,
-  ctx: ResolvedWorkflowGraphContext,
-  includeFullReport: boolean,
-  trace?: WorkflowTraceHooks
-): BackendStreamEvent[] {
-  const { targetWfId, targetWfName, targetModelInfo, targetRaw, targetSnapshot } = ctx;
-  const semantics = withTracedStage(
-    trace,
-    {
-      stageId: 'classify',
-      title: '按阶段分类节点',
-      input: { nodeCount: targetRaw.nodes.length }
-    },
-    () => classifyAndGroupWorkflow(targetRaw),
-    result => ({ assignmentCount: result.assignments.length })
-  );
-  const report = withTracedStage(
-    trace,
-    {
-      stageId: 'group',
-      title: '生成排他分组与报告',
-      input: { assignmentCount: semantics.assignments.length }
-    },
-    () => buildWorkflowAnalysisReport(targetRaw, targetSnapshot, targetWfName, targetModelInfo),
-    result => ({
-      suggestedTagCount: result.suggestedTags.length,
-      markdownLength: result.markdownNote.length
-    })
-  );
-  const proposalSpanId = trace?.startStage({
-    stageId: 'proposal',
-    title: '生成分组提案',
-    input: { assignmentCount: semantics.assignments.length }
-  });
-  const events: BackendStreamEvent[] = [];
-
-  events.push({
-    event: 'tool_call',
-    toolName: 'submit_group_plan',
-    detail: `划分 ${semantics.assignments.length} 个防重叠语义阶段`
-  });
-  events.push({
-    event: 'delta_text',
-    text: `已规划 **${semantics.assignments.length}** 个防重叠语义阶段分组（${semantics.assignments.map(g => g.title).join(' → ')}），应用后可随时撤销。`
-  });
-
-  const actions: WorkflowProposalAction[] = [
-    {
-      type: 'ASSIGN_GROUPS',
-      workflowId: targetWfId,
-      assignments: semantics.assignments,
-      rationale: '按 ComfyUI 执行阶段自动划分并防重叠重排'
-    }
-  ];
-  if (includeFullReport) {
-    actions.push({
-      type: 'DRAFT_NOTE',
-      workflowId: targetWfId,
-      workflowName: targetWfName,
-      mode: 'append',
-      markdown: report.markdownNote
-    });
-    if (report.suggestedTags.length > 0) {
-      actions.push({
-        type: 'SUGGEST_TAGS',
-        workflowId: targetWfId,
-        workflowName: targetWfName,
-        tags: report.suggestedTags
-      });
-    }
-  }
-
-  events.push({
-    event: 'proposal',
-    summary: `语义分组重排《${targetWfName}》`,
-    actions
-  });
-  trace?.finishStage(proposalSpanId, {
-    status: 'completed',
-    summary: `生成 ${semantics.assignments.length} 组、${actions.length} 项提案`,
-    output: {
-      assignmentCount: semantics.assignments.length,
-      proposalActionCount: actions.length
-    }
-  });
-  events.push({ event: 'stage', stage: 'completed' });
-  events.push({ event: 'done', requestId: request.requestId });
-  return events;
-}
+export { handleSemanticGroup } from '../../workflows/semanticGroupWorkflow.ts';

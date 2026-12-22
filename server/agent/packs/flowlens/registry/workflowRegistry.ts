@@ -191,13 +191,13 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     requiresContext: ['snapshot', 'activeRawWorkflow'],
     stages: [
       { id: 'classify', title: '按阶段分类节点' },
-      { id: 'group', title: '生成排他分组' },
+      { id: 'group', title: '生成排他分组与报告' },
       { id: 'proposal', title: '生成分组提案' }
     ],
     skills: ['comfy-graph-reading'],
     prompts: [],
-    outputs: { artifacts: [], proposals: ['ASSIGN_GROUPS'] },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    outputs: { artifacts: [], proposals: ['ASSIGN_GROUPS'], text: true },
+    source: 'server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts'
   },
   {
     id: 'semantic_group_llm',
@@ -396,7 +396,7 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
       proposals: ['ASSIGN_GROUPS', 'DRAFT_NOTE', 'SUGGEST_TAGS'],
       text: true
     },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    source: 'server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts'
   },
   {
     id: 'library_query',

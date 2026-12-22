@@ -12,6 +12,10 @@ import {
   resolveWorkflowCatalogEntry
 } from '../server/agent/packs/flowlens/registry/workflowRegistry.ts';
 import { PREFLIGHT_AUDIT_WORKFLOW } from '../server/agent/packs/flowlens/workflows/preflightAuditWorkflow.ts';
+import {
+  COMPOUND_FULL_ORGANIZE_WORKFLOW,
+  SEMANTIC_GROUP_WORKFLOW
+} from '../server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts';
 import { listSkills } from '../server/agent/packs/flowlens/registry/skillRegistry.ts';
 import { listPromptTemplates } from '../server/agent/packs/flowlens/registry/promptRegistry.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
@@ -79,6 +83,28 @@ test('preflight audit workflow definition matches the product catalog', () => {
     ['rules']
   );
   assert.deepEqual(catalogEntry.outputs.proposals, ['FOCUS_NODES', 'DRAFT_NOTE']);
+});
+
+test('semantic group workflows match the product catalog and engine completion', () => {
+  for (const workflow of [SEMANTIC_GROUP_WORKFLOW, COMPOUND_FULL_ORGANIZE_WORKFLOW]) {
+    const catalogEntry = getWorkflowCatalogEntry(workflow.id);
+    assert.ok(catalogEntry, `missing catalog entry for ${workflow.id}`);
+    assert.equal(workflow.version, catalogEntry.version);
+    assert.deepEqual(
+      workflow.stages.map(stage => ({ id: stage.id, title: stage.title })),
+      catalogEntry.stages.map(stage => ({ id: stage.id, title: stage.title }))
+    );
+    assert.deepEqual(
+      workflow.output?.proposals ?? [],
+      catalogEntry.outputs.proposals
+    );
+    assert.deepEqual(workflow.completion.requiredStages, [
+      'classify',
+      'group',
+      'proposal'
+    ]);
+    assert.deepEqual(workflow.completion.requiredChecks, ['group_plan_emitted']);
+  }
 });
 
 test('workflow catalog resolves explicit task types and free-form intents', () => {
