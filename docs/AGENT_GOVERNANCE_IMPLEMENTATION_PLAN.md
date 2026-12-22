@@ -114,7 +114,7 @@
 - [x] 状态、开始/结束时间、耗时；
 - [x] 输入/输出摘要、attributes、token usage、cost、error；
 - [x] 通用脱敏、截断、确定性采样、时间/数量保留策略（`sanitizePayload` + `InMemoryTraceStore`）；
-- [ ] 宿主 Trace 记录接入通用 `AgentTraceStore`；
+- [x] 宿主 Trace 记录投影接入通用 `AgentTraceStore`（`sanitizeTraceRecord` + 确定性采样 + 保留）；
 - [x] 支持从 Task 反查 Trace、从 Trace 反查 Task 的字段（`taskId` / `traceId`）；
 - [x] 试点：`preflight_audit` 阶段级 Trace Span（scan / rules / report）；
 - [x] 扩展到 `guided_tour` / `extract_controls` / `compare_workflows` / `create_workflow` / `modify_workflow` / `semantic_group` / `inspect_selection` / `audit_library` / `match_workflow` / `link_asset` / `library_query` 与 compound 工作流。
@@ -129,10 +129,10 @@
 
 - [x] Audit schema / contract；
 - [x] 通用 Append-only `InMemoryAuditStore`（重复 id 拒绝、脱敏/截断、保留与过滤查询）；
-- [ ] 宿主写操作、审批、配置变更、Prompt/Skill 变更接入 AuditStore；
+- [x] 宿主写操作、审批、配置变更、Prompt/Skill 变更接入 AuditStore（JSONL 落盘 + `/assistant/audit` 查询）；
 - [x] `actor` / `action` / `resource` / `decision` / `timestamp` 字段；
 - [x] 关联 `taskId` / `traceId`；
-- [ ] 覆盖写操作、审批、配置变更、Prompt/Skill 变更；
+- [x] 覆盖写操作、审批、配置变更、Prompt/Skill 变更；
 - [x] 与开发调试 Trace 分离（独立 schema）。
 
 验收：
@@ -144,9 +144,10 @@
 ### Task 3.3 Eval 规范
 
 - [x] Eval Case / Eval Run schema 与 contract；
-- [ ] 每个 Workflow / Skill 绑定 Eval Case；
-- [ ] fixture、期望 Artifact / Proposal / Check / Tool 调用；
-- [ ] 基线对比、token/cost 预算、跨运行时对比；
+- [x] 通用 Eval harness（`runEvalHarness` / `evaluateEvalAssertions`）；
+- [x] 核心固定 Workflow 与关键 Skill 绑定 Eval Case（guided_tour / preflight_audit / extract_controls / semantic_group / create_workflow，含缺模型 / 缺任务失败用例）；
+- [x] fixture、期望 Artifact / Proposal / Check / Tool / Skill / token / cost 断言；
+- [x] 基线对比、token/cost 预算、跨运行时对比（`compareEvalRuns` + Eval harness）；
 - [x] Eval 结果关联 Trace 的字段（`traceId`）。
 
 验收：
@@ -183,9 +184,9 @@
 - [x] Trace 记录并展示 agentWorkflowId / Name / Version / skillIds / promptIds；
 - [x] Trace 支持按 Agent 工作流筛选，搜索覆盖 Skill / Prompt；
 - [x] Skill / Prompt 详情可反查关联 Agent 工作流；
-- [ ] 当前发布版本与回滚版本；
-- [ ] 观测配置：采样、脱敏、保留、告警；
-- [ ] Eval 套件与最近结果；
+- [x] 当前发布版本与回滚版本（发布快照 / 回滚 / 历史保留 + 治理中心「发布与观测」页）；
+- [x] 观测配置：采样、脱敏、保留、告警（配置持久化 + 告警列表）；
+- [x] Eval 套件与最近结果；
 - [ ] 运行时能力矩阵详情。
 
 验收：
@@ -338,11 +339,11 @@
 
 ### Checkpoint B2：Phase 3 完成
 
-- [ ] Trace / Span schema
-- [ ] Audit schema
-- [ ] Eval schema
-- [ ] 脱敏 / 采样 / 保留策略
-- [ ] 能力矩阵治理侧校验
+- [x] Trace / Span schema
+- [x] Audit schema
+- [x] Eval schema
+- [x] 脱敏 / 采样 / 保留策略
+- [x] 能力矩阵治理侧校验
 
 ### Checkpoint C：Phase 4 完成
 
@@ -351,18 +352,18 @@
 - [x] Trace 展示 Agent Workflow 与 Skill
 - [x] 治理中心「Agent 任务」页 + 阶段级 Task State
 - [x] 阶段级 Trace Span 试点（preflight_audit）
-- [ ] 三个试点 Workflow 迁移到引擎后行为不变
-- [ ] 失败路径显式
-- [ ] Eval 覆盖关键路径
+- [x] 三个试点 Workflow 迁移到引擎后行为不变
+- [x] 失败路径显式
+- [x] Eval 覆盖关键路径
 
 ### Checkpoint D：Phase 5-7 完成
 
 - [ ] Prompt/Skill 文件化
-- [ ] 失败闭合
-- [ ] Task UI / 审计
-- [ ] Tooling 边界交接
-- [ ] Visuna 验证
-- [ ] 全量 lint/test/build 通过
+- [x] 失败闭合
+- [x] Task UI / 审计
+- [x] Tooling 边界交接
+- [x] Visuna 验证
+- [x] 全量 lint/test/build 通过
 
 ---
 
@@ -395,8 +396,6 @@ Agent Product Registry MVP、Agent 任务状态页、阶段级 Trace Span、提�
 
 下一步：
 
-1. 将宿主 Trace 记录接入通用 `AgentTraceStore`，并将写操作 / 审批 / Prompt/Skill 变更写入 `AgentAuditStore`；
-2. Eval harness 与基线对比；
-3. Product Registry 的发布版本 / 回滚 / 观测配置；
-4. 条件分支、`before_stage` gate、fallback 作为后续增量；
-5. Tool Manifest / 执行器 / MCP 适配器由 Core / Tooling 管理，不进入 Governance。
+1. 完成 Phase 5 Prompt / Skill 文件化迁移与版本历史；
+2. 补齐运行时能力矩阵详情与路由时 capability 校验；
+3. 按需继续扩展剩余 Workflow / Skill 的 Eval Case 覆盖。

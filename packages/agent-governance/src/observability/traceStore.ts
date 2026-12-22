@@ -218,14 +218,27 @@ export function sanitizeTraceRecord(
 
 export class InMemoryTraceStore implements AgentTraceStore {
   private traces: AgentTraceRecord[] = [];
-  private readonly retention: ResolvedTraceRetentionPolicy;
-  private readonly sanitizePolicy: ResolvedPayloadSanitizePolicy;
-  private readonly now: () => number;
+  private retention: ResolvedTraceRetentionPolicy;
+  private sanitizePolicy: ResolvedPayloadSanitizePolicy;
+  private now: () => number;
 
   constructor(options: InMemoryTraceStoreOptions = {}) {
     this.retention = resolveRetentionPolicy(options.retention);
     this.sanitizePolicy = resolvePayloadSanitizePolicy(options.sanitize);
     this.now = options.now ?? (() => Date.now());
+  }
+
+  updateOptions(options: InMemoryTraceStoreOptions): void {
+    if (options.retention) {
+      this.retention = resolveRetentionPolicy(options.retention);
+    }
+    if (options.sanitize) {
+      this.sanitizePolicy = resolvePayloadSanitizePolicy(options.sanitize);
+    }
+    if (options.now) {
+      this.now = options.now;
+    }
+    this.prune();
   }
 
   save(trace: AgentTraceRecord): AgentTraceRecord | null {

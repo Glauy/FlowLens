@@ -13,3 +13,4 @@ export * from './contracts/index.ts';
 export * from './validation/index.ts';
 export * from './workflow/index.ts';
 export * from './observability/index.ts';
+export * from './eval/index.ts';

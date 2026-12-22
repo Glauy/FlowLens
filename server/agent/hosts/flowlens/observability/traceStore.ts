@@ -13,6 +13,7 @@ import type {
 } from '../../../../../src/lib/backend/traceProtocol.ts';
 import { isDevelopmentEnv } from '../../../../config/runtimeEnv.ts';
 import type { ExtendedWorkflowAssistRequest } from '../types.ts';
+import { flowLensObservability } from './governanceObservability.ts';
 import { TRACE_SPANS } from './traceNames.ts';
 
 const MAX_TRACES = 50;
@@ -140,6 +141,8 @@ class AgentTraceCollectorStore implements IAgentTraceSink {
       }
     }
 
+    // Project into the generic governance trace store (sanitized/sampled/bounded).
+    flowLensObservability.recordTrace(trace);
     this.broadcast({ type: 'upsert', trace: cloned });
   }
 

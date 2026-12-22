@@ -183,6 +183,12 @@ export function evaluateAssertions(
           passed: observed.status === 'completed',
           actual: observed.status
         };
+      case 'status_error':
+        return {
+          assertion,
+          passed: observed.status === 'error',
+          actual: observed.status
+        };
       case 'must_emit_artifact': {
         const expected = String(assertion.expected || '');
         const passed = expected ? observed.artifactKinds.has(expected) : observed.artifactKinds.size > 0;

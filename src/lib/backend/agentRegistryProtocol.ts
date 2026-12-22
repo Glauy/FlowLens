@@ -86,6 +86,8 @@ export interface AgentWorkflowCatalogRecord {
   };
   source: string;
   aliasOf?: string;
+  /** Eval case ids bound to this workflow. */
+  evals?: string[];
 }
 
 export interface AgentProductInfo {
@@ -102,4 +104,50 @@ export interface AgentRegistrySnapshot {
   prompts: PromptTemplateRecord[];
   skills: AgentSkillRecord[];
   tools: AgentToolPublicMeta[];
+}
+
+export interface AgentRegistryReleaseSummary {
+  id: string;
+  productId: string;
+  productVersion: string;
+  label: string;
+  createdAt: string;
+  createdBy?: string;
+  active: boolean;
+  workflowCount: number;
+  promptCount: number;
+  skillCount: number;
+  toolCount: number;
+}
+
+export interface AgentObservabilityConfig {
+  traceSamplingRate: number;
+  traceMaxTraces: number;
+  traceMaxAgeMs: number;
+  auditMaxRecords: number;
+  auditMaxAgeMs: number;
+  redactedKeys: string[];
+  alertOnError: boolean;
+  latencyAlertMs: number;
+}
+
+export interface AgentObservabilityAlert {
+  id: string;
+  traceId?: string;
+  kind: 'error' | 'latency';
+  message: string;
+  createdAt: string;
+}
+
+export interface AgentRegistryReleaseState {
+  activeReleaseId: string | null;
+  releases: AgentRegistryReleaseSummary[];
+  observability: AgentObservabilityConfig;
+}
+
+export interface AgentObservabilityState {
+  config: AgentObservabilityConfig;
+  alerts: AgentObservabilityAlert[];
+  governanceTraceCount: number;
+  auditRecordCount: number;
 }

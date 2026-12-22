@@ -117,14 +117,27 @@ function sanitizeAuditRecord(
 
 export class InMemoryAuditStore implements AgentAuditStore {
   private records: AgentAuditRecord[] = [];
-  private readonly retention: ResolvedAuditRetentionPolicy;
-  private readonly sanitizePolicy: ResolvedPayloadSanitizePolicy;
-  private readonly now: () => number;
+  private retention: ResolvedAuditRetentionPolicy;
+  private sanitizePolicy: ResolvedPayloadSanitizePolicy;
+  private now: () => number;
 
   constructor(options: InMemoryAuditStoreOptions = {}) {
     this.retention = resolveRetentionPolicy(options.retention);
     this.sanitizePolicy = resolvePayloadSanitizePolicy(options.sanitize);
     this.now = options.now ?? (() => Date.now());
+  }
+
+  updateOptions(options: InMemoryAuditStoreOptions): void {
+    if (options.retention) {
+      this.retention = resolveRetentionPolicy(options.retention);
+    }
+    if (options.sanitize) {
+      this.sanitizePolicy = resolvePayloadSanitizePolicy(options.sanitize);
+    }
+    if (options.now) {
+      this.now = options.now;
+    }
+    this.prune();
   }
 
   append(record: AgentAuditRecord): AgentAuditRecord {

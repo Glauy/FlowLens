@@ -44,6 +44,12 @@ import {
   listWorkflowCatalog,
   resolveWorkflowCatalogEntry
 } from '../../packs/flowlens/registry/workflowRegistry.ts';
+import { loadRegistryOverrides, saveRegistryOverrides } from '../../packs/flowlens/registry/overrideStore.ts';
+import { flowLensReleaseStore } from './observability/releaseStore.ts';
+import {
+  configureFlowLensObservability,
+  flowLensObservability
+} from './observability/governanceObservability.ts';
 import { resolveAgentRuntime } from './runtimeRegistry.ts';
 import { listRegisteredToolsPublicMeta } from '../../packs/flowlens/tools/domainTools.ts';
 import type { ExtendedWorkflowAssistRequest } from './types.ts';
@@ -90,6 +96,7 @@ function applyTaskStreamEvent(taskId: string, ev: BackendStreamEvent): void {
 
 export function createAgentRouter(): express.Router {
   configureRegistryOverrideStore(createFlowLensRegistryOverrideFileStore());
+  configureFlowLensObservability(flowLensReleaseStore.getObservabilityConfig());
 
   const router = express.Router();
 
@@ -243,11 +250,189 @@ export function createAgentRouter(): express.Router {
       res.status(httpStatus).json({ error: result.message });
       return;
     }
+    flowLensObservability.recordAuditSafe({
+      action: `proposal.${rawResult.status}`,
+      resource: `task:${result.task.id}`,
+      taskId: result.task.id,
+      traceId: result.task.traceId ?? result.task.id,
+      actor: req.get('x-flowlens-actor') || 'registry-api',
+      ...(rawResult.status === 'applied'
+        ? { decision: 'allow' as const }
+        : rawResult.status === 'undone'
+          ? { decision: 'deny' as const }
+          : {}),
+      details: {
+        actionIndex: rawResult.actionIndex,
+        type: rawResult.type,
+        status: rawResult.status,
+        taskStatus: result.task.status,
+        ...(typeof rawResult.message === 'string' && rawResult.message
+          ? { message: rawResult.message.slice(0, 300) }
+          : {})
+      }
+    });
     res.json(result.task);
   });
 
   const canMutateRegistry = (): boolean =>
     isDevelopmentEnv() || process.env.FLOWLENS_ALLOW_REGISTRY_MUTATIONS === 'true';
+
+  router.get('/releases', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(flowLensReleaseStore.getState());
+  });
+
+  router.post('/releases', (req, res) => {
+    if (!canMutateRegistry()) {
+      res.status(403).json({
+        error: '生产环境默认锁定发布操作（如需开启请设置 FLOWLENS_ALLOW_REGISTRY_MUTATIONS=true）。'
+      });
+      return;
+    }
+    try {
+      const body = req.body as { label?: unknown; createdBy?: unknown } | undefined;
+      const release = flowLensReleaseStore.publish({
+        product: FLOWLENS_AGENT_PRODUCT,
+        workflows: listWorkflowCatalog(),
+        prompts: listPromptTemplates(),
+        skills: listSkills(),
+        tools: listRegisteredToolsPublicMeta(),
+        overrides: loadRegistryOverrides(),
+        ...(typeof body?.label === 'string' ? { label: body.label } : {}),
+        ...(typeof body?.createdBy === 'string' ? { createdBy: body.createdBy } : {})
+      });
+      flowLensObservability.recordAuditSafe({
+        action: 'registry.release.publish',
+        resource: `release:${release.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          releaseId: release.id,
+          label: release.label,
+          workflowCount: release.workflowCount,
+          promptCount: release.promptCount,
+          skillCount: release.skillCount,
+          toolCount: release.toolCount
+        }
+      });
+      res.status(201).json(flowLensReleaseStore.getState());
+    } catch (err: unknown) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : '发布注册中心失败'
+      });
+    }
+  });
+
+  router.post('/releases/:releaseId/rollback', (req, res) => {
+    if (!canMutateRegistry()) {
+      res.status(403).json({
+        error: '生产环境默认锁定版本回滚（如需开启请设置 FLOWLENS_ALLOW_REGISTRY_MUTATIONS=true）。'
+      });
+      return;
+    }
+    try {
+      const rolled = flowLensReleaseStore.rollback(req.params.releaseId);
+      saveRegistryOverrides(JSON.parse(JSON.stringify(rolled.snapshot.overrides)));
+      flowLensObservability.recordAuditSafe({
+        action: 'registry.release.rollback',
+        resource: `release:${rolled.summary.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          releaseId: rolled.summary.id,
+          label: rolled.summary.label,
+          productVersion: rolled.summary.productVersion
+        }
+      });
+      res.json({
+        ...flowLensReleaseStore.getState(),
+        rolledBackTo: rolled.summary.id
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '回滚注册中心失败';
+      res.status(message.includes('未找到') ? 404 : 400).json({ error: message });
+    }
+  });
+
+  router.get('/observability', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(flowLensObservability.getState());
+  });
+
+  router.put('/observability', (req, res) => {
+    if (!canMutateRegistry()) {
+      res.status(403).json({
+        error: '生产环境默认锁定观测配置写入（如需开启请设置 FLOWLENS_ALLOW_REGISTRY_MUTATIONS=true）。'
+      });
+      return;
+    }
+    try {
+      const body = req.body as
+        | { config?: Record<string, unknown> }
+        | Record<string, unknown>
+        | undefined;
+      const rawConfig =
+        body && typeof body === 'object' && 'config' in body && body.config
+          ? body.config
+          : body;
+      const saved = flowLensReleaseStore.saveObservabilityConfig(rawConfig ?? {});
+      const applied = configureFlowLensObservability(saved);
+      flowLensObservability.recordAuditSafe({
+        action: 'observability.update',
+        resource: 'observability:config',
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          traceSamplingRate: applied.traceSamplingRate,
+          traceMaxTraces: applied.traceMaxTraces,
+          auditMaxRecords: applied.auditMaxRecords,
+          redactedKeyCount: applied.redactedKeys.length,
+          alertOnError: applied.alertOnError,
+          latencyAlertMs: applied.latencyAlertMs
+        }
+      });
+      res.json(flowLensObservability.getState());
+    } catch (err: unknown) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : '保存观测配置失败'
+      });
+    }
+  });
+
+  router.get('/audit', (req, res) => {
+    const rawLimit = Number(req.query.limit ?? 100);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(1, Math.min(1000, Math.floor(rawLimit)))
+      : 100;
+    const readString = (key: string): string | undefined => {
+      const value = req.query[key];
+      return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+    };
+    const productId = readString('productId');
+    const taskId = readString('taskId');
+    const traceId = readString('traceId');
+    const actor = readString('actor');
+    const action = readString('action');
+    const resource = readString('resource');
+    const decision = readString('decision');
+    const since = readString('since');
+    const until = readString('until');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      records: flowLensObservability.listAudit({
+        ...(productId ? { productId } : {}),
+        ...(taskId ? { taskId } : {}),
+        ...(traceId ? { traceId } : {}),
+        ...(actor ? { actor } : {}),
+        ...(action ? { action } : {}),
+        ...(resource ? { resource } : {}),
+        ...(decision ? { decision: decision as 'allow' | 'deny' | 'ask' } : {}),
+        ...(since ? { since } : {}),
+        ...(until ? { until } : {}),
+        limit
+      })
+    });
+  });
 
   let activeReplayCount = 0;
   const MAX_CONCURRENT_REPLAYS = 2;
@@ -267,6 +452,17 @@ export function createAgentRouter(): express.Router {
         return;
       }
       const updated = updatePromptPolicy(id, body.policy);
+      flowLensObservability.recordAuditSafe({
+        action: 'prompt.update',
+        resource: `prompt:${updated.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          promptId: updated.id,
+          policyLength: updated.policy.length,
+          isCustomized: updated.isCustomized
+        }
+      });
       res.json(updated);
     } catch (err: unknown) {
       res.status(400).json({
@@ -283,6 +479,13 @@ export function createAgentRouter(): express.Router {
     try {
       const id = req.params.id as PromptTemplateId;
       const restored = resetPromptPolicy(id);
+      flowLensObservability.recordAuditSafe({
+        action: 'prompt.reset',
+        resource: `prompt:${restored.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: { promptId: restored.id }
+      });
       res.json(restored);
     } catch (err: unknown) {
       res.status(400).json({
@@ -314,6 +517,18 @@ export function createAgentRouter(): express.Router {
           ? { triggers: body.triggers.filter((t): t is string => typeof t === 'string') }
           : {})
       });
+      flowLensObservability.recordAuditSafe({
+        action: 'skill.update',
+        resource: `skill:${updated.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          skillId: updated.id,
+          enabled: updated.enabled,
+          triggerCount: updated.triggers.length,
+          isCustomized: updated.isCustomized
+        }
+      });
       res.json(updated);
     } catch (err: unknown) {
       res.status(400).json({
@@ -329,6 +544,13 @@ export function createAgentRouter(): express.Router {
     }
     try {
       const restored = resetSkill(req.params.id);
+      flowLensObservability.recordAuditSafe({
+        action: 'skill.reset',
+        resource: `skill:${restored.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: { skillId: restored.id }
+      });
       res.json(restored);
     } catch (err: unknown) {
       res.status(400).json({
@@ -506,6 +728,18 @@ export function createAgentRouter(): express.Router {
         description: typeof body.description === 'string' ? body.description : undefined,
         assertions: Array.isArray(body.assertions) ? body.assertions : undefined
       });
+      flowLensObservability.recordAuditSafe({
+        action: 'eval.case.pin',
+        resource: `eval_case:${created.id}`,
+        traceId: req.params.traceId,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: {
+          caseId: created.id,
+          workflowName: created.workflowName,
+          assertionCount: created.assertions.length
+        }
+      });
       res.status(201).json(created);
     } catch (err: unknown) {
       res.status(400).json({
@@ -525,6 +759,13 @@ export function createAgentRouter(): express.Router {
         res.status(404).json({ error: '未找到该自定义回归用例（内置用例不可删除）。' });
         return;
       }
+      flowLensObservability.recordAuditSafe({
+        action: 'eval.case.delete',
+        resource: `eval_case:${req.params.id}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: 'allow',
+        details: { caseId: req.params.id }
+      });
       res.json({ deleted: true, id: req.params.id });
     } catch (err: unknown) {
       res.status(400).json({
@@ -546,6 +787,23 @@ export function createAgentRouter(): express.Router {
         ? body.caseIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
         : undefined;
       const summary = await runEvalSuite(caseIds && caseIds.length > 0 ? { caseIds } : undefined);
+      flowLensObservability.recordAuditSafe({
+        action: 'eval.run',
+        resource: `eval_run:${summary.runId}`,
+        actor: req.get('x-flowlens-actor') || 'registry-api',
+        decision: summary.failed === 0 ? 'allow' : 'deny',
+        details: {
+          runId: summary.runId,
+          total: summary.total,
+          passed: summary.passed,
+          failed: summary.failed,
+          totalDurationMs: summary.totalDurationMs,
+          ...(summary.totalTokens !== undefined
+            ? { totalTokens: summary.totalTokens }
+            : {}),
+          caseIds: summary.results.map(item => item.caseId)
+        }
+      });
       res.json(summary);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '执行回归评测失败';

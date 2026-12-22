@@ -10,6 +10,7 @@
 
 export type EvalAssertionKind =
   | 'status_completed'
+  | 'status_error'
   | 'must_emit_artifact'
   | 'must_emit_proposal'
   | 'must_call_tool'
@@ -31,6 +32,10 @@ export interface AgentEvalCase {
   source: 'builtin' | 'trace';
   sourceTraceId?: string;
   taskType: string;
+  /** Bound Agent workflow catalog id when applicable. */
+  workflowId?: string;
+  /** Bound domain skill ids covered by this case. */
+  skillIds?: string[];
   userIntent: string;
   workflowName?: string;
   assertions: EvalAssertion[];

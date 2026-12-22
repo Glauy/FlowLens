@@ -157,6 +157,8 @@ export function getBuiltinEvalCases(): StoredEvalCaseRecord[] {
       name: '画布分步导览（结构化章节回归）',
       description: '验证分步导览稳定输出 guided_tour 章节卡片且耗时在 5s 内',
       source: 'builtin',
+      workflowId: 'guided_tour',
+      skillIds: ['comfy-graph-reading'],
       taskType: 'guided_tour',
       userIntent: '请分步导览讲解当前工作流，按阶段用画布聚光灯带我梳理核心链路',
       workflowName: sampleSnap.workflowName,
@@ -180,6 +182,8 @@ export function getBuiltinEvalCases(): StoredEvalCaseRecord[] {
       name: '加速 LoRA 与采样参数冲突体检',
       description: '验证 Lightning 4步 LoRA 配合 30步/CFG 7.5 时能检出参数冲突并产出体检卡片',
       source: 'builtin',
+      workflowId: 'preflight_audit',
+      skillIds: ['comfy-preflight-diagnostics'],
       taskType: 'preflight_audit',
       userIntent: '对当前工作流做运行前工程体检，标出风险节点和配置建议',
       workflowName: sampleSnap.workflowName,
@@ -203,6 +207,8 @@ export function getBuiltinEvalCases(): StoredEvalCaseRecord[] {
       name: '核心参数控制面抽取回归',
       description: '验证提示词、分辨率、采样器步数与 CFG 可稳定抽取为可编辑控制面',
       source: 'builtin',
+      workflowId: 'extract_controls',
+      skillIds: ['comfy-graph-reading'],
       taskType: 'extract_controls',
       userIntent: '提取当前工作流的核心可调参数面，让我直接改参并导出可运行 JSON',
       workflowName: sampleSnap.workflowName,
@@ -219,6 +225,92 @@ export function getBuiltinEvalCases(): StoredEvalCaseRecord[] {
         userIntent: '提取当前工作流的核心可调参数面，让我直接改参并导出可运行 JSON',
         snapshot: sampleSnap,
         activeRawWorkflow: sampleRaw
+      }
+    },
+    {
+      id: 'builtin_semantic_group',
+      name: '阶段语义分组与防重叠排版',
+      description: '验证确定性语义分组输出 ASSIGN_GROUPS 提案并完成引擎阶段校验',
+      source: 'builtin',
+      workflowId: 'semantic_group',
+      skillIds: ['comfy-graph-reading'],
+      taskType: 'semantic_group',
+      userIntent: '按阶段分组整理当前工作流画布',
+      workflowName: sampleSnap.workflowName,
+      assertions: [
+        { kind: 'status_completed', label: '执行成功且无异常' },
+        { kind: 'must_emit_proposal', expected: 'ASSIGN_GROUPS', label: '产出 ASSIGN_GROUPS 提案' },
+        { kind: 'max_duration_ms', expected: 5000, label: '响应耗时 ≤ 5000ms' }
+      ],
+      createdAt: 1735689603000,
+      requestPayload: {
+        requestId: 'eval_builtin_semantic_group',
+        workflowId: sampleSnap.workflowId,
+        taskType: 'semantic_group',
+        userIntent: '按阶段分组整理当前工作流画布',
+        snapshot: sampleSnap,
+        activeRawWorkflow: sampleRaw
+      }
+    },
+    {
+      id: 'builtin_create_workflow',
+      name: '创建标准骨架工作流（能力目录编译）',
+      description: '验证 create_workflow 经知识目录解析、编译并输出 CREATE_WORKFLOW 提案',
+      source: 'builtin',
+      workflowId: 'create_workflow',
+      skillIds: ['comfy-graph-authoring', 'comfy-deployment-bom'],
+      taskType: 'create_workflow',
+      userIntent: '创建一个 Z-Image 文生图工作流',
+      assertions: [
+        { kind: 'status_completed', label: '执行成功且无异常' },
+        { kind: 'must_emit_proposal', expected: 'CREATE_WORKFLOW', label: '产出 CREATE_WORKFLOW 提案' },
+        { kind: 'max_duration_ms', expected: 5000, label: '响应耗时 ≤ 5000ms' }
+      ],
+      createdAt: 1735689604000,
+      requestPayload: {
+        requestId: 'eval_builtin_create_workflow',
+        taskType: 'create_workflow',
+        userIntent: '创建一个 Z-Image 文生图工作流'
+      }
+    },
+    {
+      id: 'builtin_create_model_required',
+      name: '创建流程缺失模型（显式失败）',
+      description: '验证缺少模型时显式返回 MODEL_REQUIRED，不静默回退到默认模型',
+      source: 'builtin',
+      workflowId: 'create_workflow',
+      skillIds: ['comfy-graph-authoring'],
+      taskType: 'create_workflow',
+      userIntent: '创建一个文生图工作流',
+      assertions: [
+        { kind: 'status_error', label: '显式返回错误状态' },
+        { kind: 'max_duration_ms', expected: 5000, label: '响应耗时 ≤ 5000ms' }
+      ],
+      createdAt: 1735689605000,
+      requestPayload: {
+        requestId: 'eval_builtin_create_model_required',
+        taskType: 'create_workflow',
+        userIntent: '创建一个文生图工作流'
+      }
+    },
+    {
+      id: 'builtin_create_task_required',
+      name: '创建流程缺失任务（显式失败）',
+      description: '验证只有模型未指定任务时显式返回 TASK_REQUIRED，不静默选择任务',
+      source: 'builtin',
+      workflowId: 'create_workflow',
+      skillIds: ['comfy-graph-authoring'],
+      taskType: 'create_workflow',
+      userIntent: '创建一个 Z-Image 工作流',
+      assertions: [
+        { kind: 'status_error', label: '显式返回错误状态' },
+        { kind: 'max_duration_ms', expected: 5000, label: '响应耗时 ≤ 5000ms' }
+      ],
+      createdAt: 1735689606000,
+      requestPayload: {
+        requestId: 'eval_builtin_create_task_required',
+        taskType: 'create_workflow',
+        userIntent: '创建一个 Z-Image 工作流'
       }
     }
   ];

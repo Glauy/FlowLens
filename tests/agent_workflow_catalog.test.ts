@@ -22,6 +22,7 @@ import {
 } from '../server/agent/packs/flowlens/workflows/createWorkflow.ts';
 import { listSkills } from '../server/agent/packs/flowlens/registry/skillRegistry.ts';
 import { listPromptTemplates } from '../server/agent/packs/flowlens/registry/promptRegistry.ts';
+import { getBuiltinEvalCases } from '../server/agent/hosts/flowlens/observability/evalFixtures.ts';
 import type { WorkflowAssistRequest } from '../src/lib/backend/protocol.ts';
 
 function request(overrides: Partial<WorkflowAssistRequest>): WorkflowAssistRequest {
@@ -141,6 +142,27 @@ test('create workflow definitions match the product catalog and engine completio
         ['resolve', 'guard', 'compile', 'proposal']
       );
     }
+  }
+});
+
+test('workflow catalog eval bindings reference builtin eval cases', () => {
+  const builtinCases = getBuiltinEvalCases();
+  const byId = new Map(builtinCases.map(item => [item.id, item]));
+  let boundWorkflows = 0;
+  for (const workflow of listWorkflowCatalog()) {
+    for (const evalId of workflow.evals ?? []) {
+      const evalCase = byId.get(evalId);
+      assert.ok(evalCase, `${workflow.id} references missing eval ${evalId}`);
+      assert.equal(evalCase?.workflowId, workflow.id);
+      boundWorkflows += 1;
+    }
+  }
+  assert.ok(boundWorkflows >= 5);
+  for (const evalCase of builtinCases) {
+    if (!evalCase.workflowId) continue;
+    const workflow = getWorkflowCatalogEntry(evalCase.workflowId);
+    assert.ok(workflow, `eval ${evalCase.id} references missing workflow`);
+    assert.ok(workflow?.evals?.includes(evalCase.id));
   }
 });
 

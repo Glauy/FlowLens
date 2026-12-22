@@ -204,6 +204,20 @@ test('Eval evaluateAssertions checks status, artifact, proposal, tool, skill, du
   assert.equal(results[3].passed, true);
   assert.equal(results[4].passed, true);
   assert.equal(results[5].passed, false);
+
+  const errorResults = evaluateAssertions(
+    [{ kind: 'status_error', label: 'explicit error' }],
+    {
+      status: 'error',
+      durationMs: 10,
+      answerText: '',
+      artifactKinds: new Set(),
+      proposalTypes: new Set(),
+      calledTools: new Set(),
+      matchedSkills: new Set()
+    }
+  );
+  assert.equal(errorResults[0].passed, true);
 });
 
 test('Python proxy gateway toggles cleanly based on AGENT_RUNTIME and PYTHON_BACKEND_URL', () => {

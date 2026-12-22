@@ -14,7 +14,8 @@ import {
   Sparkles,
   Wrench,
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  ShieldCheck
 } from 'lucide-react';
 import type {
   AgentRegistrySnapshot,
@@ -36,8 +37,9 @@ import {
 } from './registry/RegistrySkillsAndToolsTabs';
 import { RegistryWorkflowsTab } from './registry/RegistryWorkflowsTab';
 import { RegistryTasksTab } from './registry/RegistryTasksTab';
+import { RegistryReleasesTab } from './registry/RegistryReleasesTab';
 
-export type RegistryTabId = 'workflows' | 'prompts' | 'skills' | 'tools' | 'tasks';
+export type RegistryTabId = 'workflows' | 'prompts' | 'skills' | 'tools' | 'tasks' | 'releases';
 
 interface AgentRegistryModalProps {
   isOpen: boolean;
@@ -366,7 +368,8 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
                   { id: 'tasks' as const, label: 'Agent 任务', count: undefined, icon: ListChecks },
                   { id: 'prompts' as const, label: '系统提示词', count: snapshot?.prompts.length, icon: FileCode2 },
                   { id: 'skills' as const, label: '领域 Skill', count: snapshot?.skills.length, icon: Sparkles },
-                  { id: 'tools' as const, label: '原子工具', count: snapshot?.tools.length, icon: Wrench }
+                  { id: 'tools' as const, label: '原子工具', count: snapshot?.tools.length, icon: Wrench },
+                  { id: 'releases' as const, label: '发布与观测', count: undefined, icon: ShieldCheck }
                 ] as const
               ).map(tab => {
                 const Icon = tab.icon;
@@ -481,6 +484,8 @@ export const AgentRegistryModal: React.FC<AgentRegistryModalProps> = ({
           />
         ) : activeTab === 'tasks' ? (
           <RegistryTasksTab />
+        ) : activeTab === 'releases' ? (
+          <RegistryReleasesTab onRegistryRestored={() => loadRegistry()} />
         ) : activeTab === 'prompts' ? (
           <RegistryPromptsTab
             prompts={snapshot.prompts}

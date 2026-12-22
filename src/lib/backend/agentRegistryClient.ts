@@ -4,6 +4,9 @@
  */
 
 import type {
+  AgentObservabilityConfig,
+  AgentObservabilityState,
+  AgentRegistryReleaseState,
   AgentRegistrySnapshot,
   AgentSkillRecord,
   PromptTemplateId,
@@ -101,4 +104,78 @@ export async function resetAgentSkill(id: string): Promise<AgentSkillRecord> {
     throw new Error(await parseErrorMessage(res, '恢复默认 Skill 失败'));
   }
   return (await res.json()) as AgentSkillRecord;
+}
+
+export async function fetchAgentReleases(
+  signal?: AbortSignal
+): Promise<AgentRegistryReleaseState> {
+  const res = await apiFetch(`${API_BASE}/assistant/releases`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    signal
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, '无法读取发布版本'));
+  }
+  return (await res.json()) as AgentRegistryReleaseState;
+}
+
+export async function publishAgentRelease(
+  label?: string
+): Promise<AgentRegistryReleaseState> {
+  const res = await apiFetch(`${API_BASE}/assistant/releases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ ...(label && label.trim() ? { label: label.trim() } : {}) })
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, '发布注册中心失败'));
+  }
+  return (await res.json()) as AgentRegistryReleaseState;
+}
+
+export async function rollbackAgentRelease(
+  releaseId: string
+): Promise<AgentRegistryReleaseState & { rolledBackTo?: string }> {
+  const res = await apiFetch(
+    `${API_BASE}/assistant/releases/${encodeURIComponent(releaseId)}/rollback`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json' }
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, '回滚注册中心失败'));
+  }
+  return (await res.json()) as AgentRegistryReleaseState & { rolledBackTo?: string };
+}
+
+export async function fetchAgentObservability(
+  signal?: AbortSignal
+): Promise<AgentObservabilityState> {
+  const res = await apiFetch(`${API_BASE}/assistant/observability`, {
+    method: 'GET',
+    cache: 'no-store',
+    headers: { Accept: 'application/json' },
+    signal
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, '无法读取观测配置'));
+  }
+  return (await res.json()) as AgentObservabilityState;
+}
+
+export async function updateAgentObservability(
+  config: Partial<AgentObservabilityConfig>
+): Promise<AgentObservabilityState> {
+  const res = await apiFetch(`${API_BASE}/assistant/observability`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ config })
+  });
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, '保存观测配置失败'));
+  }
+  return (await res.json()) as AgentObservabilityState;
 }

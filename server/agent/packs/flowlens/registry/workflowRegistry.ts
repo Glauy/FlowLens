@@ -58,7 +58,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     skills: ['comfy-graph-reading'],
     prompts: [],
     outputs: { artifacts: ['guided_tour'], proposals: ['FOCUS_NODES'] },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts',
+    evals: ['builtin_guided_tour']
   },
   {
     id: 'extract_controls',
@@ -78,7 +79,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     skills: ['comfy-graph-reading'],
     prompts: [],
     outputs: { artifacts: ['control_surface'], proposals: [] },
-    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts'
+    source: 'server/agent/packs/flowlens/tools/domain/workflowTaskHandlers.ts',
+    evals: ['builtin_control_surface']
   },
   {
     id: 'preflight_audit',
@@ -98,7 +100,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     skills: ['comfy-preflight-diagnostics'],
     prompts: [],
     outputs: { artifacts: ['preflight_audit'], proposals: ['FOCUS_NODES', 'DRAFT_NOTE'] },
-    source: 'server/agent/packs/flowlens/workflows/preflightAuditWorkflow.ts'
+    source: 'server/agent/packs/flowlens/workflows/preflightAuditWorkflow.ts',
+    evals: ['builtin_preflight_conflict']
   },
   {
     id: 'diagnose_graph',
@@ -156,7 +159,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     skills: ['comfy-graph-authoring', 'comfy-deployment-bom'],
     prompts: [],
     outputs: { artifacts: [], proposals: ['CREATE_WORKFLOW'], text: true },
-    source: 'server/agent/packs/flowlens/workflows/createWorkflow.ts'
+    source: 'server/agent/packs/flowlens/workflows/createWorkflow.ts',
+    evals: ['builtin_create_workflow', 'builtin_create_model_required', 'builtin_create_task_required']
   },
   {
     id: 'modify_workflow',
@@ -197,7 +201,8 @@ const WORKFLOW_CATALOG: AgentWorkflowCatalogRecord[] = [
     skills: ['comfy-graph-reading'],
     prompts: [],
     outputs: { artifacts: [], proposals: ['ASSIGN_GROUPS'], text: true },
-    source: 'server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts'
+    source: 'server/agent/packs/flowlens/workflows/semanticGroupWorkflow.ts',
+    evals: ['builtin_semantic_group']
   },
   {
     id: 'semantic_group_llm',
